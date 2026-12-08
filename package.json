@@ -1,0 +1,8 @@
+{
+  "name": "kaizen",
+  "private": true,
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "dev": "bun run --parallel --filter '*' dev"
+  }
+}

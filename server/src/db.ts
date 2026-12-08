@@ -1,0 +1,346 @@
+import { Database } from "bun:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import type { PullRequestMeta, PullRequestRef } from "./github.ts";
+import type {
+  AgentRun,
+  AgentRunDetail,
+  NewReviewComment,
+  PullRequest,
+  Repo,
+  ReviewComment,
+  RunEvent,
+  RunStatus,
+  Side,
+} from "./types.ts";
+
+export const dataDir = resolve(process.env.KAIZEN_DATA ?? resolve(import.meta.dir, "../../data"));
+mkdirSync(dataDir, { recursive: true });
+
+export const db = new Database(resolve(dataDir, "kaizen.sqlite"), { strict: true });
+db.run("PRAGMA journal_mode = WAL");
+db.run("PRAGMA foreign_keys = ON");
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS pull_requests (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE,
+    owner TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    state TEXT NOT NULL,
+    is_draft INTEGER NOT NULL,
+    base_ref TEXT NOT NULL,
+    head_ref TEXT NOT NULL,
+    head_sha TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS repos (
+    owner TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    clone_path TEXT NOT NULL,
+    PRIMARY KEY (owner, repo)
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS agent_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),
+    worktree_path TEXT NOT NULL,
+    start_sha TEXT,
+    end_sha TEXT,
+    result TEXT,
+    error TEXT,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS agent_run_events (
+    run_id INTEGER NOT NULL REFERENCES agent_runs (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (run_id, seq)
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS review_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    side TEXT NOT NULL CHECK (side IN ('old', 'new')),
+    line INTEGER NOT NULL,
+    commit_sha TEXT NOT NULL,
+    body TEXT NOT NULL,
+    run_id INTEGER REFERENCES agent_runs (id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
+// A run still marked running at startup lost its process when the server stopped.
+db.run(`
+  UPDATE agent_runs
+  SET status = 'failed', error = 'Server stopped during the run', finished_at = datetime('now')
+  WHERE status = 'running'
+`);
+
+type Params = Record<string, string | number | null>;
+
+type PullRequestRow = {
+  id: number;
+  url: string;
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  is_draft: number;
+  base_ref: string;
+  head_ref: string;
+  head_sha: string;
+  updated_at: string;
+};
+
+function toPullRequest(row: PullRequestRow): PullRequest {
+  return {
+    id: row.id,
+    url: row.url,
+    owner: row.owner,
+    repo: row.repo,
+    number: row.number,
+    title: row.title,
+    author: row.author,
+    state: row.state,
+    isDraft: row.is_draft === 1,
+    baseRef: row.base_ref,
+    headRef: row.head_ref,
+    headSha: row.head_sha,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRequestMeta): PullRequest {
+  const row = db
+    .query<PullRequestRow, Params>(`
+      INSERT INTO pull_requests (url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha)
+      VALUES ($url, $owner, $repo, $number, $title, $author, $state, $isDraft, $baseRef, $headRef, $headSha)
+      ON CONFLICT (url) DO UPDATE SET
+        title = excluded.title,
+        author = excluded.author,
+        state = excluded.state,
+        is_draft = excluded.is_draft,
+        base_ref = excluded.base_ref,
+        head_ref = excluded.head_ref,
+        head_sha = excluded.head_sha,
+        updated_at = datetime('now')
+      RETURNING *
+    `)
+    .get({
+      url,
+      owner: ref.owner,
+      repo: ref.repo,
+      number: ref.number,
+      title: meta.title,
+      author: meta.author,
+      state: meta.state,
+      isDraft: meta.isDraft ? 1 : 0,
+      baseRef: meta.baseRef,
+      headRef: meta.headRef,
+      headSha: meta.headSha,
+    });
+  return toPullRequest(row!);
+}
+
+export function listPullRequests(): PullRequest[] {
+  return db
+    .query<PullRequestRow, []>("SELECT * FROM pull_requests ORDER BY updated_at DESC")
+    .all()
+    .map(toPullRequest);
+}
+
+export function getPullRequest(id: number): PullRequest | null {
+  const row = db.query<PullRequestRow, [number]>("SELECT * FROM pull_requests WHERE id = ?").get(id);
+  return row ? toPullRequest(row) : null;
+}
+
+export function getRepo(owner: string, repo: string): Repo | null {
+  const row = db
+    .query<{ clone_path: string }, [string, string]>("SELECT clone_path FROM repos WHERE owner = ? AND repo = ?")
+    .get(owner, repo);
+  return row ? { owner, repo, clonePath: row.clone_path } : null;
+}
+
+export function saveRepo({ owner, repo, clonePath }: Repo): Repo {
+  db.run(
+    `INSERT INTO repos (owner, repo, clone_path) VALUES (?, ?, ?)
+     ON CONFLICT (owner, repo) DO UPDATE SET clone_path = excluded.clone_path`,
+    [owner, repo, clonePath],
+  );
+  return { owner, repo, clonePath };
+}
+
+type CommentRow = {
+  id: number;
+  pr_id: number;
+  path: string;
+  side: Side;
+  line: number;
+  commit_sha: string;
+  body: string;
+  run_id: number | null;
+  created_at: string;
+};
+
+function toComment(row: CommentRow): ReviewComment {
+  return {
+    id: row.id,
+    prId: row.pr_id,
+    path: row.path,
+    side: row.side,
+    line: row.line,
+    commitSha: row.commit_sha,
+    body: row.body,
+    runId: row.run_id,
+    createdAt: row.created_at,
+  };
+}
+
+export function listComments(prId: number): ReviewComment[] {
+  return db
+    .query<CommentRow, [number]>("SELECT * FROM review_comments WHERE pr_id = ? ORDER BY id")
+    .all(prId)
+    .map(toComment);
+}
+
+export function insertComment(pr: PullRequest, comment: NewReviewComment): ReviewComment {
+  const row = db
+    .query<CommentRow, Params>(`
+      INSERT INTO review_comments (pr_id, path, side, line, commit_sha, body)
+      VALUES ($prId, $path, $side, $line, $commitSha, $body)
+      RETURNING *
+    `)
+    .get({
+      prId: pr.id,
+      commitSha: pr.headSha,
+      path: comment.path,
+      side: comment.side,
+      line: comment.line,
+      body: comment.body,
+    });
+  return toComment(row!);
+}
+
+/** Deletes a comment that no agent run has picked up yet. */
+export function deleteComment(id: number): boolean {
+  return db.run("DELETE FROM review_comments WHERE id = ? AND run_id IS NULL", [id]).changes > 0;
+}
+
+type RunRow = {
+  id: number;
+  pr_id: number;
+  status: RunStatus;
+  worktree_path: string;
+  start_sha: string | null;
+  end_sha: string | null;
+  result: string | null;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+};
+
+function toRun(row: RunRow): AgentRun {
+  return {
+    id: row.id,
+    prId: row.pr_id,
+    status: row.status,
+    worktreePath: row.worktree_path,
+    startSha: row.start_sha,
+    endSha: row.end_sha,
+    result: row.result,
+    error: row.error,
+    startedAt: row.started_at,
+    finishedAt: row.finished_at,
+  };
+}
+
+export function listRuns(prId: number): AgentRun[] {
+  return db
+    .query<RunRow, [number]>("SELECT * FROM agent_runs WHERE pr_id = ? ORDER BY id DESC")
+    .all(prId)
+    .map(toRun);
+}
+
+export function getRunDetail(id: number): AgentRunDetail | null {
+  const row = db.query<RunRow, [number]>("SELECT * FROM agent_runs WHERE id = ?").get(id);
+  if (!row) return null;
+  const events = db
+    .query<RunEvent, [number]>("SELECT seq, kind, text FROM agent_run_events WHERE run_id = ? ORDER BY seq")
+    .all(id);
+  return { ...toRun(row), events };
+}
+
+/**
+ * Creates a running run and assigns it every comment on the PR that no run has picked up.
+ * Returns null when the PR already has a running run or has no unsent comments.
+ */
+export const startRun = db.transaction(
+  (prId: number, worktreePath: string): { run: AgentRun; comments: ReviewComment[] } | null => {
+    const running = db.query("SELECT 1 FROM agent_runs WHERE pr_id = ? AND status = 'running'").get(prId);
+    if (running) return null;
+    const pending = db
+      .query<{ n: number }, [number]>("SELECT count(*) AS n FROM review_comments WHERE pr_id = ? AND run_id IS NULL")
+      .get(prId)!;
+    if (pending.n === 0) return null;
+
+    const row = db
+      .query<RunRow, [number, string]>(
+        "INSERT INTO agent_runs (pr_id, status, worktree_path) VALUES (?, 'running', ?) RETURNING *",
+      )
+      .get(prId, worktreePath)!;
+    const comments = db
+      .query<CommentRow, [number, number]>(
+        "UPDATE review_comments SET run_id = ? WHERE pr_id = ? AND run_id IS NULL RETURNING *",
+      )
+      .all(row.id, prId)
+      .map(toComment);
+    return { run: toRun(row), comments };
+  },
+);
+
+/** Returns a run's comments to the unsent pool so the next run picks them up again. */
+export function releaseComments(runId: number): void {
+  db.run("UPDATE review_comments SET run_id = NULL WHERE run_id = ?", [runId]);
+}
+
+export function setRunStartSha(id: number, sha: string): void {
+  db.run("UPDATE agent_runs SET start_sha = ? WHERE id = ?", [sha, id]);
+}
+
+export function appendRunEvent(runId: number, kind: RunEvent["kind"], text: string): void {
+  db.run(
+    `INSERT INTO agent_run_events (run_id, seq, kind, text)
+     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM agent_run_events WHERE run_id = ?), ?, ?)`,
+    [runId, runId, kind, text],
+  );
+}
+
+export function finishRun(
+  id: number,
+  outcome: { status: Exclude<RunStatus, "running">; endSha: string | null; result: string | null; error: string | null },
+): void {
+  db.run(
+    `UPDATE agent_runs SET status = ?, end_sha = ?, result = ?, error = ?, finished_at = datetime('now') WHERE id = ?`,
+    [outcome.status, outcome.endSha, outcome.result, outcome.error, id],
+  );
+}

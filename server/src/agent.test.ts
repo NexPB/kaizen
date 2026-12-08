@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+import { buildPrompt, toEvents } from "./agent.ts";
+import type { PullRequest, ReviewComment } from "./types.ts";
+
+const pr = {
+  url: "https://github.com/o/r/pull/7",
+  title: "Add thing",
+  headRef: "feat",
+  baseRef: "main",
+} as PullRequest;
+
+const comment = (overrides: Partial<ReviewComment>): ReviewComment => ({
+  id: 1,
+  prId: 1,
+  path: "lib/a.ex",
+  side: "new",
+  line: 12,
+  commitSha: "abcdef1234",
+  body: "rename this",
+  runId: null,
+  createdAt: "",
+  ...overrides,
+});
+
+test("prompt numbers comments and says which side of the diff each is on", () => {
+  const prompt = buildPrompt(pr, [comment({}), comment({ side: "old", line: 3, body: "why\nremoved?" })]);
+  expect(prompt).toContain("1. lib/a.ex, line 12 at commit abcdef1\n   > rename this");
+  expect(prompt).toContain("2. lib/a.ex, line 3 of the base version, a line this PR removed\n   > why\n   > removed?");
+  expect(prompt).toContain("Do not push.");
+});
+
+test("assistant messages become text and tool events", () => {
+  const assistant = {
+    type: "assistant",
+    message: {
+      content: [
+        { type: "text", text: " Looking at it. " },
+        { type: "tool_use", name: "Edit", input: { file_path: "/wt/lib/a.ex", old_string: "x" } },
+        { type: "tool_use", name: "Bash", input: { command: "git commit -m 'rename'" } },
+        { type: "thinking", thinking: "…" },
+      ],
+    },
+  };
+  expect(toEvents(assistant, "/wt")).toEqual([
+    { kind: "text", text: "Looking at it." },
+    { kind: "tool", text: "Edit lib/a.ex" },
+    { kind: "tool", text: "Bash git commit -m 'rename'" },
+  ]);
+  expect(toEvents({ type: "result", result: "1. renamed", is_error: false }, "/wt")).toEqual([]);
+  expect(toEvents({ type: "system" }, "/wt")).toEqual([]);
+});

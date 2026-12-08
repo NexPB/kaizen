@@ -1,0 +1,39 @@
+import type {
+  AgentRun,
+  AgentRunDetail,
+  NewReviewComment,
+  PullRequest,
+  PullRequestDetail,
+  Repo,
+  ReviewComment,
+} from '@kaizen/server/types'
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...init?.headers },
+  })
+  if (res.status === 204) return undefined as T
+  const body = await res.json()
+  if (!res.ok) throw new Error(body.error ?? `Request failed with ${res.status}`)
+  return body as T
+}
+
+export const api = {
+  listPullRequests: () => request<PullRequest[]>('/prs'),
+  addPullRequest: (url: string) =>
+    request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
+  getPullRequest: (id: number) => request<PullRequestDetail>(`/prs/${id}`),
+  addComment: (prId: number, comment: NewReviewComment) =>
+    request<ReviewComment>(`/prs/${prId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(comment),
+    }),
+  deleteComment: (id: number) => request<void>(`/comments/${id}`, { method: 'DELETE' }),
+  listComments: (prId: number) => request<ReviewComment[]>(`/prs/${prId}/comments`),
+  saveRepo: (owner: string, repo: string, clonePath: string) =>
+    request<Repo>(`/repos/${owner}/${repo}`, { method: 'PUT', body: JSON.stringify({ clonePath }) }),
+  startRun: (prId: number) => request<AgentRun>(`/prs/${prId}/runs`, { method: 'POST' }),
+  listRuns: (prId: number) => request<AgentRun[]>(`/prs/${prId}/runs`),
+  getRun: (id: number) => request<AgentRunDetail>(`/runs/${id}`),
+}

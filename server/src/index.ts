@@ -1,0 +1,131 @@
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { sendToAgent } from "./agent.ts";
+import {
+  deleteComment,
+  getPullRequest,
+  getRepo,
+  getRunDetail,
+  insertComment,
+  listComments,
+  listPullRequests,
+  listRuns,
+  saveRepo,
+  upsertPullRequest,
+} from "./db.ts";
+import { parseUnifiedDiff } from "./diff.ts";
+import { isCloneOf } from "./git.ts";
+import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
+import type { NewReviewComment, PullRequestDetail } from "./types.ts";
+
+const port = Number(process.env.PORT ?? 4100);
+
+function error(status: number, message: string): Response {
+  return Response.json({ error: message }, { status });
+}
+
+function parseNewComment(input: unknown): NewReviewComment | null {
+  const { path, side, line, body } = (input ?? {}) as Record<string, unknown>;
+  if (typeof path !== "string" || !path) return null;
+  if (side !== "old" && side !== "new") return null;
+  if (typeof line !== "number" || !Number.isInteger(line) || line < 1) return null;
+  if (typeof body !== "string" || !body.trim()) return null;
+  return { path, side, line, body: body.trim() };
+}
+
+function expandHome(path: string): string {
+  return resolve(path.replace(/^~(?=$|\/)/, homedir()));
+}
+
+const server = Bun.serve({
+  port,
+  hostname: "127.0.0.1",
+  routes: {
+    "/api/prs": {
+      GET: () => Response.json(listPullRequests()),
+      POST: async (req) => {
+        const { url } = (await req.json()) as { url?: string };
+        const ref = url ? parsePullRequestUrl(url) : null;
+        if (!ref) return error(400, "Expected a GitHub pull request URL");
+        try {
+          const meta = await fetchPullRequestMeta(ref);
+          return Response.json(upsertPullRequest(canonicalUrl(ref), ref, meta), { status: 201 });
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+      },
+    },
+    "/api/prs/:id": {
+      GET: async (req) => {
+        const stored = getPullRequest(Number(req.params.id));
+        if (!stored) return error(404, "Pull request not found");
+        try {
+          const [meta, diff] = await Promise.all([fetchPullRequestMeta(stored), fetchPullRequestDiff(stored)]);
+          const pr = upsertPullRequest(stored.url, stored, meta);
+          return Response.json({
+            pr,
+            files: parseUnifiedDiff(diff),
+            comments: listComments(pr.id),
+            repo: getRepo(pr.owner, pr.repo),
+            runs: listRuns(pr.id),
+          } satisfies PullRequestDetail);
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+      },
+    },
+    "/api/prs/:id/comments": {
+      GET: (req) => Response.json(listComments(Number(req.params.id))),
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const comment = parseNewComment(await req.json());
+        if (!comment) return error(400, "Expected path, side (old|new), a positive line and a body");
+        return Response.json(insertComment(pr, comment), { status: 201 });
+      },
+    },
+    "/api/comments/:id": {
+      DELETE: (req) =>
+        deleteComment(Number(req.params.id))
+          ? new Response(null, { status: 204 })
+          : error(404, "No unsent comment with that id"),
+    },
+    "/api/prs/:id/runs": {
+      GET: (req) => Response.json(listRuns(Number(req.params.id))),
+      POST: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const repo = getRepo(pr.owner, pr.repo);
+        if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        const run = sendToAgent(pr, repo);
+        if (!run) return error(409, "A run is already in progress, or there are no unsent comments");
+        return Response.json(run, { status: 202 });
+      },
+    },
+    "/api/runs/:id": {
+      GET: (req) => {
+        const run = getRunDetail(Number(req.params.id));
+        return run ? Response.json(run) : error(404, "Run not found");
+      },
+    },
+    "/api/repos/:owner/:repo": {
+      GET: (req) => {
+        const repo = getRepo(req.params.owner, req.params.repo);
+        return repo ? Response.json(repo) : error(404, "No local clone set");
+      },
+      PUT: async (req) => {
+        const { owner, repo } = req.params;
+        const { clonePath } = (await req.json()) as { clonePath?: string };
+        if (!clonePath) return error(400, "Expected clonePath");
+        const path = expandHome(clonePath);
+        if (!(await isCloneOf(path, owner, repo))) {
+          return error(400, `${path} is not a clone whose origin is github.com/${owner}/${repo}`);
+        }
+        return Response.json(saveRepo({ owner, repo, clonePath: path }));
+      },
+    },
+  },
+  fetch: () => error(404, "Not found"),
+});
+
+console.log(`kaizen server on ${server.url}`);
