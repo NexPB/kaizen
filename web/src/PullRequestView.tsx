@@ -1,36 +1,29 @@
 import type {
   AgentRun,
-  DiffLine,
-  FileDiff,
   NewReviewComment,
   PullRequestDetail,
   Repo,
   ReviewComment,
-  Side,
 } from '@kaizen/server/types'
-import { Fragment, useCallback, useEffect, useState, type KeyboardEvent } from 'react'
-import { AgentPanel } from './AgentPanel.tsx'
+import { AlertIcon, FileDiffIcon, HubotIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
+import type { Crumb } from './App.tsx'
+import { FilesChanged } from './FilesChanged.tsx'
+import { PullRequestStateLabel } from './PullRequestState.tsx'
+import { Rounds } from './Rounds.tsx'
 
-type Anchor = { path: string; side: Side; line: number }
+export type Tab = 'rounds' | 'files'
 
-function anchorOf(path: string, line: DiffLine): Anchor {
-  return line.kind === 'del'
-    ? { path, side: 'old', line: line.oldLine! }
-    : { path, side: 'new', line: line.newLine! }
-}
+type Props = { id: number; tab: Tab; onCrumbs: (crumbs: Crumb[]) => void }
 
-function anchorKey({ path, side, line }: Anchor): string {
-  return `${path}:${side}:${line}`
-}
-
-export function PullRequestView({ id }: { id: number }) {
+export function PullRequestView({ id, tab, onCrumbs }: Props) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
   const [runs, setRuns] = useState<AgentRun[]>([])
-  const [composing, setComposing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
 
   useEffect(() => {
     setDetail(null)
@@ -41,178 +34,161 @@ export function PullRequestView({ id }: { id: number }) {
         setComments(d.comments)
         setRepo(d.repo)
         setRuns(d.runs)
+        onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
+        document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
       },
       (e: Error) => setError(e.message),
     )
-  }, [id])
+  }, [id, onCrumbs])
 
-  const refreshRuns = useCallback(() => {
+  const refresh = useCallback(() => {
     api.listRuns(id).then(setRuns)
     api.listComments(id).then(setComments)
   }, [id])
 
-  if (error) return <p className="error">{error}</p>
-  if (!detail) return <p className="muted">Loading…</p>
+  if (error) {
+    return (
+      <p className="flash flash-danger">
+        <AlertIcon size={16} />
+        <span className="flash-message">{error}</span>
+      </p>
+    )
+  }
+  if (!detail) return <PullRequestSkeleton />
+
+  const { pr, files } = detail
+  const pending = comments.filter((c) => c.runId === null).length
+  const running = runs.some((r) => r.status === 'running')
+  const ascendingIds = runs.map((r) => r.id).reverse()
+  const roundOf = (runId: number) => ascendingIds.indexOf(runId) + 1
+
+  async function send() {
+    setSendError(null)
+    try {
+      await api.startRun(id)
+      refresh()
+      location.hash = `#/prs/${id}`
+    } catch (e) {
+      setSendError((e as Error).message)
+    }
+  }
 
   async function addComment(comment: NewReviewComment) {
     const saved = await api.addComment(id, comment)
     setComments((cs) => [...cs, saved])
-    setComposing(null)
   }
 
-  async function removeComment(commentId: number) {
+  async function deleteComment(commentId: number) {
     await api.deleteComment(commentId)
     setComments((cs) => cs.filter((c) => c.id !== commentId))
   }
 
-  const byAnchor = Map.groupBy(comments, (c) => anchorKey(c))
-  const { pr, files } = detail
+  const sendBlocker = !repo
+    ? 'Set a local clone first'
+    : running
+      ? 'An agent is already working on this pull request'
+      : pending === 0
+        ? 'Add comments in Files changed first'
+        : undefined
 
   return (
     <section>
-      <div className="pr-header">
-        <h1>{pr.title}</h1>
-        <p className="muted">
-          <a href={pr.url} target="_blank" rel="noreferrer">{pr.owner}/{pr.repo}#{pr.number}</a>
-          {' · '}{pr.author} · {pr.headRef} → {pr.baseRef} · {pr.headSha.slice(0, 7)}
-          {' · '}{comments.length} {comments.length === 1 ? 'comment' : 'comments'}
-          {pr.isDraft && <span className="badge">draft</span>}
+      <header className="pr-header">
+        <div className="pr-title-row">
+          <h1 className="pr-title">
+            {pr.title} <span className="muted">#{pr.number}</span>
+          </h1>
+          <a className="btn btn-sm" href={pr.url} target="_blank" rel="noreferrer">
+            Open on GitHub <LinkExternalIcon size={16} />
+          </a>
+        </div>
+        <div className="pr-meta">
+          <PullRequestStateLabel pr={pr} />
+          <span>
+            <strong>{pr.author}</strong> wants to merge into <span className="ref">{pr.baseRef}</span> from{' '}
+            <span className="ref">{pr.headRef}</span>
+          </span>
+        </div>
+      </header>
+
+      {!repo && <RepoSetup owner={pr.owner} repo={pr.repo} onSaved={setRepo} />}
+      {sendError && (
+        <p className="flash flash-danger">
+          <AlertIcon size={16} />
+          <span className="flash-message">{sendError}</span>
         </p>
-      </div>
-      <AgentPanel
-        pr={pr}
-        repo={repo}
-        runs={runs}
-        unsent={comments.filter((c) => c.runId === null).length}
-        onRepoSaved={setRepo}
-        onRunsChanged={refreshRuns}
-      />
-      {files.map((file) => (
-        <FileView
-          key={file.path}
-          file={file}
-          byAnchor={byAnchor}
-          composing={composing}
-          onCompose={setComposing}
-          onSubmit={addComment}
-          onDelete={removeComment}
+      )}
+
+      <nav className="tabs" aria-label="Pull request">
+        <a className="tab" href={`#/prs/${id}`} aria-current={tab === 'rounds' ? 'page' : undefined}>
+          <IterationsIcon size={16} /> Rounds <span className="counter">{runs.length + 1}</span>
+        </a>
+        <a className="tab" href={`#/prs/${id}/files`} aria-current={tab === 'files' ? 'page' : undefined}>
+          <FileDiffIcon size={16} /> Files changed <span className="counter">{files.length}</span>
+        </a>
+        <div className="tabs-actions">
+          <button className="btn btn-primary" disabled={!!sendBlocker} title={sendBlocker} onClick={send}>
+            <HubotIcon size={16} />
+            {running ? 'Agent working…' : pending > 0 ? `Send ${pending} pending to agent` : 'Send to agent'}
+          </button>
+        </div>
+      </nav>
+
+      {tab === 'rounds' ? (
+        <Rounds
+          prId={id}
+          runs={runs}
+          comments={comments}
+          roundOf={roundOf}
+          onDelete={deleteComment}
+          onRunFinished={refresh}
         />
-      ))}
+      ) : (
+        <FilesChanged files={files} comments={comments} roundOf={roundOf} onAdd={addComment} onDelete={deleteComment} />
+      )}
     </section>
   )
 }
 
-type FileViewProps = {
-  file: FileDiff
-  byAnchor: Map<string, ReviewComment[]>
-  composing: string | null
-  onCompose: (key: string | null) => void
-  onSubmit: (comment: NewReviewComment) => Promise<void>
-  onDelete: (id: number) => Promise<void>
-}
-
-function FileView({ file, byAnchor, composing, onCompose, onSubmit, onDelete }: FileViewProps) {
-  return (
-    <article className="file">
-      <header>
-        <span className={`status status-${file.status}`}>{file.status}</span>
-        {file.status === 'renamed' ? `${file.oldPath} → ${file.path}` : file.path}
-      </header>
-      {file.binary && <p className="muted pad">Binary file</p>}
-      <table className="diff">
-        <tbody>
-          {file.hunks.map((hunk) => (
-            <Fragment key={hunk.header}>
-              <tr className="hunk">
-                <td colSpan={3}>{hunk.header}</td>
-              </tr>
-              {hunk.lines.map((line, i) => {
-                const anchor = anchorOf(file.path, line)
-                const key = anchorKey(anchor)
-                const threads = byAnchor.get(key) ?? []
-                return (
-                  <Fragment key={i}>
-                    <tr className={`line ${line.kind}`}>
-                      <td className="num" onClick={() => onCompose(key)} title="Comment on this line">
-                        {line.oldLine}
-                      </td>
-                      <td className="num" onClick={() => onCompose(key)} title="Comment on this line">
-                        {line.newLine}
-                      </td>
-                      <td className="code">{line.text}</td>
-                    </tr>
-                    {threads.map((c) => (
-                      <tr key={c.id} className="comment-row">
-                        <td colSpan={3}>
-                          <div className="comment">
-                            <p>{c.body}</p>
-                            {c.runId === null ? (
-                              <button className="link" onClick={() => onDelete(c.id)}>Delete</button>
-                            ) : (
-                              <span className="badge">sent to run #{c.runId}</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {composing === key && (
-                      <tr className="comment-row">
-                        <td colSpan={3}>
-                          <Composer
-                            onSubmit={(body) => onSubmit({ ...anchor, body })}
-                            onCancel={() => onCompose(null)}
-                          />
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                )
-              })}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
-    </article>
-  )
-}
-
-function Composer({ onSubmit, onCancel }: { onSubmit: (body: string) => Promise<void>; onCancel: () => void }) {
-  const [body, setBody] = useState('')
-  const [saving, setSaving] = useState(false)
+function RepoSetup({ owner, repo, onSaved }: { owner: string; repo: string; onSaved: (repo: Repo) => void }) {
+  const [clonePath, setClonePath] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  async function submit() {
-    if (!body.trim() || saving) return
-    setSaving(true)
+  async function save(event: FormEvent) {
+    event.preventDefault()
     setError(null)
     try {
-      await onSubmit(body)
+      onSaved(await api.saveRepo(owner, repo, clonePath))
     } catch (e) {
       setError((e as Error).message)
-      setSaving(false)
     }
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) submit()
-    if (event.key === 'Escape') onCancel()
-  }
-
   return (
-    <div className="composer">
-      <textarea
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Leave a comment for the agent (⌘↵ to save, Esc to cancel)"
-        aria-label="Comment"
-        autoFocus
+    <form className="flash flash-attention" onSubmit={save}>
+      <AlertIcon size={16} />
+      <span className="flash-message">
+        Agents work in a git worktree of your local clone of <strong>{owner}/{repo}</strong>.
+      </span>
+      <input
+        className="form-control"
+        value={clonePath}
+        onChange={(e) => setClonePath(e.target.value)}
+        placeholder={`~/code/${repo}`}
+        aria-label={`Path to your local clone of ${owner}/${repo}`}
       />
-      {error && <p className="error">{error}</p>}
-      <div className="composer-actions">
-        <button className="link" onClick={onCancel}>Cancel</button>
-        <button disabled={saving || !body.trim()} onClick={submit}>Comment</button>
-      </div>
+      <button className="btn" disabled={!clonePath.trim()}>Save clone path</button>
+      {error && <p className="inline-error">{error}</p>}
+    </form>
+  )
+}
+
+function PullRequestSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading pull request">
+      <div className="skeleton skeleton-title" />
+      <div className="skeleton skeleton-meta" />
+      <div className="skeleton skeleton-file" />
     </div>
   )
 }

@@ -13,6 +13,10 @@
 - 12-09 stream-json is mapped to `RunEvent {text|tool}` on the server so the web never parses Claude's format
 - 12-09 a failed run returns its comments to the unsent pool
 
+- 12-09 look = GitHub Primer via `@primer/primitives` CSS variables and `@primer/octicons-react`; app CSS uses no raw colours; rules live in DESIGN.md
+- 12-09 PR page tabs: Rounds (default, the signature) and Files changed; the send action sits at the right of the tab row
+- 12-09 a second instance runs beside the user's with `PORT=4200 KAIZEN_DATA=… bun src/index.ts` and `KAIZEN_SERVER_PORT=4200 bunx vite --port 4201 --bypass-lock`
+
 **Seen in the first real run:** the agent wanted `mix format` and couldn't: the allowlist is git-only and worktrees have no `deps/`/`_build`.
 
 **Next:** review the agent's local commits (start..end diff) and approve to push to the PR branch
