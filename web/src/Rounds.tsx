@@ -10,6 +10,7 @@ import {
   HubotIcon,
   IterationsIcon,
   RepoPushIcon,
+  StopIcon,
   ToolsIcon,
   TrashIcon,
   XCircleFillIcon,
@@ -136,6 +137,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
             <code>{run.startSha!.slice(0, 7)}..{run.endSha!.slice(0, 7)}</code>
           </a>
         )}
+        {shown.status === 'running' && <StopRound runId={run.id} />}
       </div>
       <div className="timeline">
         {comments.map((c) => (
@@ -255,6 +257,37 @@ function Setup({ steps, status, error, endedAt }: SetupProps) {
         </ol>
       </details>
       {status === 'failed' && <p className="round-note">The comments went back to pending, so you can send them again.</p>}
+    </>
+  )
+}
+
+function StopRound({ runId }: { runId: number }) {
+  const [stopping, setStopping] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function stop() {
+    setStopping(true)
+    setError(null)
+    try {
+      await api.stopRun(runId)
+    } catch (e) {
+      setError((e as Error).message)
+      setStopping(false)
+    }
+  }
+
+  return (
+    <>
+      {error && <span className="inline-error">{error}</span>}
+      <button
+        className="btn btn-sm round-stop"
+        disabled={stopping}
+        title="Stop the step that runs now and return the comments to pending"
+        onClick={stop}
+      >
+        <StopIcon size={16} />
+        {stopping ? 'Stopping…' : 'Stop round'}
+      </button>
     </>
   )
 }

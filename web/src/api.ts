@@ -39,6 +39,7 @@ export const api = {
   getRun: (id: number) => request<AgentRunDetail>(`/runs/${id}`),
   pushRun: (id: number) => request<AgentRun>(`/runs/${id}/push`, { method: 'POST' }),
   discardRun: (id: number) => request<AgentRun>(`/runs/${id}/discard`, { method: 'POST' }),
+  stopRun: (id: number) => request<AgentRun>(`/runs/${id}/stop`, { method: 'POST' }),
   getRunFiles: (id: number) => request<FileDiff[]>(`/runs/${id}/files`),
   addRunComment: (runId: number, comment: NewReviewComment) =>
     request<ReviewComment>(`/runs/${runId}/comments`, {

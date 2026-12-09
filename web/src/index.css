@@ -380,7 +380,9 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .round-title { font: var(--text-title-shorthand-small); white-space: nowrap; }
 .round-summary { color: var(--fgColor-muted); }
-.round-changes { margin-left: auto; }
+.round-changes, .round-stop { margin-left: auto; }
+.round-head .inline-error { margin: 0 0 0 auto; }
+.round-head .inline-error + .round-stop { margin-left: 0; }
 .round-changes code { font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
 .timeline { margin-left: var(--base-size-16); padding-left: var(--base-size-24); border-left: var(--borderWidth-thick) solid var(--borderColor-muted); }

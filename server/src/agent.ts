@@ -46,24 +46,53 @@ export function worktreePathFor(pr: PullRequest): string {
 export function sendToAgent(pr: PullRequest, repo: Repo): AgentRun | null {
   const started = startRun(pr.id, worktreePathFor(pr));
   if (!started) return null;
-  void execute(started.run, started.comments, pr, repo);
+  const stop = new AbortController();
+  stops.set(started.run.id, stop);
+  void execute(started.run, started.comments, pr, repo, stop.signal).finally(() => stops.delete(started.run.id));
   return started.run;
 }
 
-async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest, repo: Repo): Promise<void> {
+const stops = new Map<number, AbortController>();
+
+const STOPPED = "You stopped the round";
+
+/**
+ * Kills the setup step or the agent that run `id` is running; the run then fails at that step with its comments released.
+ * Returns false when this server is not running the run.
+ */
+export function stopRun(id: number): boolean {
+  const stop = stops.get(id);
+  stop?.abort();
+  return stop !== undefined;
+}
+
+async function execute(
+  run: AgentRun,
+  comments: ReviewComment[],
+  pr: PullRequest,
+  repo: Repo,
+  signal: AbortSignal,
+): Promise<void> {
+  const setup = (label: string) => {
+    appendRunEvent(run.id, "setup", label);
+    signal.throwIfAborted();
+  };
   try {
-    appendRunEvent(run.id, "setup", `Check out ${pr.headRef}`);
-    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef);
-    appendRunEvent(run.id, "setup", "Copy ignored dependencies from the clone");
-    await seedIgnored(repo.clonePath, run.worktreePath);
+    setup(`Check out ${pr.headRef}`);
+    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef, signal);
+    setup("Copy ignored dependencies from the clone");
+    await seedIgnored(repo.clonePath, run.worktreePath, signal);
     const startSha = await headSha(run.worktreePath);
     setRunStartSha(run.id, startSha);
-    appendRunEvent(run.id, "setup", "Install tools with mise");
-    const env = await agentEnv(run.worktreePath);
-    appendRunEvent(run.id, "setup", "Start the agent");
-    const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments));
+    setup("Install tools with mise");
+    const env = await agentEnv(run.worktreePath, signal);
+    setup("Start the agent");
+    const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments), signal);
     const endSha = await headSha(run.worktreePath);
-    if (outcome.ok) {
+    if (signal.aborted) {
+      releaseComments(run.id);
+      finishRun(run.id, { status: "failed", endSha, result: outcome.result, error: STOPPED });
+    } else if (outcome.ok) {
       let result = outcome.result;
       if (outcome.report !== undefined) {
         const made = (await listCommits(run.worktreePath, startSha, endSha)).map((c) => c.sha);
@@ -80,7 +109,7 @@ async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest
     }
   } catch (e) {
     releaseComments(run.id);
-    finishRun(run.id, { status: "failed", endSha: null, result: null, error: (e as Error).message });
+    finishRun(run.id, { status: "failed", endSha: null, result: null, error: signal.aborted ? STOPPED : (e as Error).message });
   }
 }
 
@@ -206,15 +235,15 @@ function checkEntry(
  * Installs the tools mise pins for `cwd` and returns the environment `mise env` gives there, for the agent to run in.
  * Throws with mise's error when an install or the config fails.
  */
-export async function agentEnv(cwd: string): Promise<Record<string, string>> {
+export async function agentEnv(cwd: string, signal?: AbortSignal): Promise<Record<string, string>> {
   const base: Record<string, string | undefined> = {
     // Inherited CLAUDE* variables would make the agent run as a child of whichever session started this server.
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))),
     // Worktrees sit outside the user's trusted clone; this trusts their config for Kaizen's processes only.
     MISE_TRUSTED_CONFIG_PATHS: cwd,
   };
-  await exec(["mise", "install", "--quiet"], { cwd, env: base });
-  const miseEnv: Record<string, string> = JSON.parse(await exec(["mise", "env", "--json"], { cwd, env: base }));
+  await exec(["mise", "install", "--quiet"], { cwd, env: base, signal });
+  const miseEnv: Record<string, string> = JSON.parse(await exec(["mise", "env", "--json"], { cwd, env: base, signal }));
   return { ...base, ...miseEnv } as Record<string, string>;
 }
 
@@ -223,7 +252,13 @@ type Outcome =
   | { ok: true; result: string | null; report?: unknown }
   | { ok: false; result: string | null; error: string };
 
-async function runClaude(runId: number, cwd: string, env: Record<string, string>, prompt: string): Promise<Outcome> {
+async function runClaude(
+  runId: number,
+  cwd: string,
+  env: Record<string, string>,
+  prompt: string,
+  signal: AbortSignal,
+): Promise<Outcome> {
   const proc = Bun.spawn(
     [
       "claude",
@@ -235,7 +270,7 @@ async function runClaude(runId: number, cwd: string, env: Record<string, string>
       "--json-schema", JSON.stringify(REPORT_SCHEMA),
       "--allowedTools", ...ALLOWED_TOOLS,
     ],
-    { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe" },
+    { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe", signal },
   );
 
   let result: string | null = null;

@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentEnv, buildPrompt, parseReport, sendToAgent, toEvents } from "./agent.ts";
-import { getRun, getRunDetail, insertComment, upsertPullRequest } from "./db.ts";
+import { agentEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
+import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
 import { git } from "./git.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
 
@@ -141,14 +141,14 @@ test("the agent's env comes from an untrusted mise.toml, without the server's CL
 
 let nextNumber = 1;
 
-/** Sends one comment on a PR of `headRef` from a clone whose origin's `feat` branch holds `mise.toml`, and waits for the run. */
-async function runSetup(headRef: string, miseToml: string) {
+/** Sends one comment on a PR of `headRef` from a clone whose origin's `feat` branch holds `files`. */
+async function send(headRef: string, files: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-setup-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
   await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
   await git(dir, ["clone", "-q", origin, clone]);
-  writeFileSync(join(clone, "mise.toml"), miseToml);
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
   await git(clone, ["add", "."]);
   await git(clone, ["commit", "-q", "-m", "base"]);
   await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
@@ -160,9 +160,16 @@ async function runSetup(headRef: string, miseToml: string) {
     { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef, headSha: "" },
   );
   insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
-  const { id } = sendToAgent(pr, { owner: "o", repo: "setup", clonePath: clone })!;
+  return { pr, run: sendToAgent(pr, { owner: "o", repo: "setup", clonePath: clone })! };
+}
+
+async function finished(id: number) {
   while (getRun(id)!.status === "running") await Bun.sleep(20);
   return getRunDetail(id)!;
+}
+
+async function runSetup(headRef: string, miseToml: string) {
+  return finished((await send(headRef, { "mise.toml": miseToml })).run.id);
 }
 
 test("each setup step is logged as it starts, and a run that fails in setup ends on the step that failed", async () => {
@@ -180,4 +187,20 @@ test("each setup step is logged as it starts, and a run that fails in setup ends
     ["setup", "Copy ignored dependencies from the clone"],
     ["setup", "Install tools with mise"],
   ]);
+});
+
+test("stopping a run kills the step it is on and returns its comments to pending", async () => {
+  const { pr, run } = await send("feat", { "mise.toml": '[env]\n_.source = "./slow.sh"\n', "slow.sh": "sleep 30\n" });
+  while (getRunDetail(run.id)!.events.at(-1)?.text !== "Install tools with mise") await Bun.sleep(20);
+
+  const asked = Date.now();
+  expect(stopRun(run.id)).toBe(true);
+  const stopped = await finished(run.id);
+
+  expect(Date.now() - asked).toBeLessThan(2000);
+  expect(stopped.status).toBe("failed");
+  expect(stopped.error).toBe("You stopped the round");
+  expect(stopped.events.at(-1)?.text).toBe("Install tools with mise");
+  expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
+  expect(stopRun(run.id)).toBe(false);
 });

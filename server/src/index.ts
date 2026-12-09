@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { sendToAgent } from "./agent.ts";
+import { sendToAgent, stopRun } from "./agent.ts";
 import {
   deleteComment,
   getPullRequest,
@@ -136,6 +136,13 @@ const server = Bun.serve({
         const run = getRunDetail(Number(req.params.id));
         if (!run) return error(404, "Run not found");
         return Response.json({ ...run, commits: await commitsOf(run) } satisfies AgentRunDetail);
+      },
+    },
+    "/api/runs/:id/stop": {
+      POST: (req) => {
+        const id = Number(req.params.id);
+        if (!stopRun(id)) return error(409, "The run is not running");
+        return Response.json(getRun(id), { status: 202 });
       },
     },
     "/api/runs/:id/files": {
