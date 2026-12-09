@@ -16,14 +16,33 @@ export type PullRequest = {
 
 export type FileStatus = "added" | "deleted" | "modified" | "renamed";
 
-/** `oldPath` differs from `path` only when the file was renamed. `patch` is the file's section of `git diff`, headers included. */
+/**
+ * `oldPath` differs from `path` only when the file was renamed. `patch` is the file's section of `git diff`, headers included.
+ * `digest` is the SHA-1 of `patch`, in hex.
+ */
 export type FileDiff = {
   path: string;
   oldPath: string;
   status: FileStatus;
   binary: boolean;
   patch: string;
+  digest: string;
 };
+
+/** The reviewer marked the change `digest` to file `path` as viewed; a new change to the file has a new digest. */
+export type ViewedFile = { path: string; digest: string };
+
+/** A viewed change and the view it was marked in: null for the PR's diff, else the run whose round it is. */
+export type ViewedChange = ViewedFile & { runId: number | null };
+
+/** A change the triage agent judged to need no review, and marked viewed; `reason` is a short phrase. */
+export type SkippedFile = ViewedFile & { reason: string };
+
+/** The triage agent's work on the PR's diff. `error` is why its last attempt failed, null otherwise. */
+export type Triage = { running: boolean; error: string | null; skipped: SkippedFile[] };
+
+/** `viewed` includes the changes the triage agent marked viewed. */
+export type TriageStatus = { triage: Triage; viewed: ViewedChange[] };
 
 /** `old` anchors to a deleted line's old number; `new` anchors to an added or context line's new number. */
 export type Side = "old" | "new";
@@ -123,5 +142,7 @@ export type PullRequestDetail = {
   comments: ReviewComment[];
   repo: Repo | null;
   runs: AgentRun[];
+  viewed: ViewedChange[];
+  triage: Triage;
   cached: boolean;
 };

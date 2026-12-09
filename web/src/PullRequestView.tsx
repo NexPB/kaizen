@@ -5,6 +5,8 @@ import type {
   PullRequestDetail,
   Repo,
   ReviewComment,
+  Triage,
+  ViewedChange,
 } from '@kaizen/server/types'
 import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, TrashIcon } from '@primer/octicons-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
@@ -30,6 +32,8 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
   const [runs, setRuns] = useState<AgentRun[]>([])
+  const [viewed, setViewed] = useState<ViewedChange[]>([])
+  const [triage, setTriage] = useState<Triage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
   const [staleError, setStaleError] = useState<string | null>(null)
@@ -42,6 +46,7 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
     let current = true
     const showPullRequest = (d: PullRequestDetail) => {
       setDetail(d)
+      setTriage(d.triage)
       onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
       document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
     }
@@ -55,6 +60,7 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
         setComments(d.comments)
         setRepo(d.repo)
         setRuns(d.runs)
+        setViewed(d.viewed)
         if (d.runs.length === 0 && location.hash === `#/prs/${id}`) location.replace(`#/prs/${id}/files`)
         if (d.cached) {
           api.getPullRequest(id, true).then(
@@ -71,6 +77,27 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
     }
   }, [id, onCrumbs, loadWorktree])
 
+  const triageRunning = triage?.running ?? false
+  useEffect(() => {
+    if (!triageRunning) return
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    const poll = () =>
+      api.getTriage(id).then((t) => {
+        if (!current) return
+        if (t.triage.running) timer = setTimeout(poll, 2000)
+        else {
+          setTriage(t.triage)
+          setViewed(t.viewed)
+        }
+      })
+    timer = setTimeout(poll, 2000)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [id, triageRunning])
+
   const refresh = useCallback(() => {
     api.listRuns(id).then(setRuns)
     api.listComments(id).then(setComments)
@@ -82,6 +109,8 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
       setDetail(d)
       setComments(d.comments)
       setRuns(d.runs)
+      setViewed(d.viewed)
+      setTriage(d.triage)
     })
     loadWorktree()
   }, [id, loadWorktree])
@@ -121,6 +150,16 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
   async function addRoundComment(runId: number, comment: NewReviewComment) {
     const saved = await api.addRunComment(runId, comment)
     setComments((cs) => [...cs, saved])
+  }
+
+  async function markViewed(file: ViewedChange, next: boolean) {
+    const others = (vs: ViewedChange[]) => vs.filter((v) => v.digest !== file.digest)
+    setViewed((vs) => (next ? [...others(vs), file] : others(vs)))
+    try {
+      await api.setViewed(id, file, next)
+    } catch {
+      setViewed((vs) => (next ? others(vs) : [...others(vs), file]))
+    }
   }
 
   async function deleteComment(commentId: number) {
@@ -208,8 +247,10 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
           comments={comments}
           roundOf={roundOf}
           focusComment={focusComment}
+          viewed={viewed}
           onAdd={addRoundComment}
           onDelete={deleteComment}
+          onViewed={markViewed}
         />
       ) : (
         <FilesChanged
@@ -217,8 +258,12 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
           comments={comments.filter((c) => c.baseSha === null)}
           roundOf={roundOf}
           focusComment={focusComment}
+          runId={null}
+          viewed={viewed}
+          triage={triage}
           onAdd={addComment}
           onDelete={deleteComment}
+          onViewed={markViewed}
         />
       )}
     </section>
@@ -231,11 +276,14 @@ type RoundFilesChangedProps = {
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   focusComment: number | null
+  viewed: ViewedChange[]
   onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onViewed: (change: ViewedChange, viewed: boolean) => void
 }
 
-function RoundFilesChanged({ prId, run, comments, roundOf, focusComment, onAdd, onDelete }: RoundFilesChangedProps) {
+function RoundFilesChanged(props: RoundFilesChangedProps) {
+  const { prId, run, comments, roundOf, focusComment, viewed, onAdd, onDelete, onViewed } = props
   const [files, setFiles] = useState<FileDiff[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const runId = run?.id
@@ -276,11 +324,14 @@ function RoundFilesChanged({ prId, run, comments, roundOf, focusComment, onAdd, 
       {files && (
         <FilesChanged
           files={files}
+          runId={run.id}
           comments={comments.filter((c) => c.baseSha === run.startSha && c.commitSha === run.endSha)}
           roundOf={roundOf}
           focusComment={focusComment}
+          viewed={viewed}
           onAdd={(comment) => onAdd(run.id, comment)}
           onDelete={onDelete}
+          onViewed={onViewed}
         />
       )}
     </div>

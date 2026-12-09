@@ -19,10 +19,24 @@ test("splits files and reads their status", () => {
   const added = ["diff --git a/new.ts b/new.ts", "new file mode 100644", "--- /dev/null", "+++ b/new.ts", "@@ -0,0 +1 @@", "+hello"];
   const diff = [...changed, ...renamed, ...binary, ...added, ""].join("\n");
 
+  const file = (lines: string[]) => {
+    const patch = `${lines.join("\n")}\n`;
+    return { patch, digest: new Bun.CryptoHasher("sha1").update(patch).digest("hex") };
+  };
+
   expect(parseUnifiedDiff(diff)).toEqual([
-    { path: "lib/a.ex", oldPath: "lib/a.ex", status: "modified", binary: false, patch: `${changed.join("\n")}\n` },
-    { path: "c.txt", oldPath: "b.txt", status: "renamed", binary: false, patch: `${renamed.join("\n")}\n` },
-    { path: "i.png", oldPath: "i.png", status: "modified", binary: true, patch: `${binary.join("\n")}\n` },
-    { path: "new.ts", oldPath: "new.ts", status: "added", binary: false, patch: `${added.join("\n")}\n` },
+    { path: "lib/a.ex", oldPath: "lib/a.ex", status: "modified", binary: false, ...file(changed) },
+    { path: "c.txt", oldPath: "b.txt", status: "renamed", binary: false, ...file(renamed) },
+    { path: "i.png", oldPath: "i.png", status: "modified", binary: true, ...file(binary) },
+    { path: "new.ts", oldPath: "new.ts", status: "added", binary: false, ...file(added) },
   ]);
+});
+
+test("a file's digest changes only with its own patch", () => {
+  const a = ["diff --git a/a.ts b/a.ts", "@@ -1 +1 @@", "-x", "+y"];
+  const b = (line: string) => ["diff --git a/b.ts b/b.ts", "@@ -1 +1 @@", "-x", line];
+  const [a1, b1] = parseUnifiedDiff([...a, ...b("+y")].join("\n"));
+  const [a2, b2] = parseUnifiedDiff([...a, ...b("+z")].join("\n"));
+  expect(a2!.digest).toBe(a1!.digest);
+  expect(b2!.digest).not.toBe(b1!.digest);
 });

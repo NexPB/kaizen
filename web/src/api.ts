@@ -7,6 +7,8 @@ import type {
   PullRequestDetail,
   Repo,
   ReviewComment,
+  TriageStatus,
+  ViewedChange,
   Worktree,
 } from '@kaizen/server/types'
 
@@ -34,6 +36,9 @@ export const api = {
     }),
   deleteComment: (id: number) => request<void>(`/comments/${id}`, { method: 'DELETE' }),
   listComments: (prId: number) => request<ReviewComment[]>(`/prs/${prId}/comments`),
+  getTriage: (prId: number) => request<TriageStatus>(`/prs/${prId}/triage`),
+  setViewed: (prId: number, change: ViewedChange, viewed: boolean) =>
+    request<void>(`/prs/${prId}/viewed`, { method: 'PUT', body: JSON.stringify({ ...change, viewed }) }),
   saveRepo: (owner: string, repo: string, clonePath: string) =>
     request<Repo>(`/repos/${owner}/${repo}`, { method: 'PUT', body: JSON.stringify({ clonePath }) }),
   getWorktree: (prId: number) => request<Worktree>(`/prs/${prId}/worktree`),

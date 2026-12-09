@@ -12,14 +12,17 @@ import {
   listComments,
   listPullRequests,
   listRuns,
+  listViewed,
   savePullRequestDiff,
   saveRepo,
+  setViewed,
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
 import { approveAndPush, discard, discardUncommitted, isReviewing, ReviewError } from "./review.ts";
+import { startTriage, triageState } from "./triage.ts";
 import type {
   AgentRun,
   AgentRunDetail,
@@ -27,6 +30,7 @@ import type {
   PullRequestDetail,
   RunCommit,
   Side,
+  TriageStatus,
   Worktree,
 } from "./types.ts";
 
@@ -99,7 +103,8 @@ const server = Bun.serve({
         let pr = getPullRequest(id);
         if (!pr) return error(404, "Pull request not found");
         let diff = getPullRequestDiff(id);
-        const cached = diff !== null && !new URL(req.url).searchParams.has("refresh");
+        const refresh = new URL(req.url).searchParams.has("refresh");
+        const cached = diff !== null && !refresh;
         if (!cached) {
           try {
             const [meta, fetched] = await Promise.all([
@@ -113,14 +118,40 @@ const server = Bun.serve({
             return error(502, (e as Error).message);
           }
         }
+        const files = parseUnifiedDiff(diff!);
+        startTriage(pr, files, { retry: refresh });
         return Response.json({
           pr,
-          files: parseUnifiedDiff(diff!),
+          files,
           comments: listComments(id),
           repo: getRepo(pr.owner, pr.repo),
           runs: listRuns(id),
+          viewed: listViewed(id),
+          triage: triageState(id),
           cached,
         } satisfies PullRequestDetail);
+      },
+    },
+    "/api/prs/:id/triage": {
+      GET: (req) => {
+        const id = Number(req.params.id);
+        if (!getPullRequest(id)) return error(404, "Pull request not found");
+        return Response.json({ triage: triageState(id), viewed: listViewed(id) } satisfies TriageStatus);
+      },
+    },
+    "/api/prs/:id/viewed": {
+      PUT: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const { path, digest, viewed, runId = null } = (await req.json()) as Record<string, unknown>;
+        if (typeof path !== "string" || !path || typeof digest !== "string" || !digest || typeof viewed !== "boolean") {
+          return error(400, "Expected path, digest, viewed (true|false) and an optional runId");
+        }
+        if (runId !== null && (typeof runId !== "number" || getRun(runId)?.prId !== pr.id)) {
+          return error(400, "runId is not a run of this pull request");
+        }
+        setViewed(pr.id, { path, digest }, viewed, runId);
+        return new Response(null, { status: 204 });
       },
     },
     "/api/prs/:id/comments": {

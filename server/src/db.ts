@@ -15,6 +15,9 @@ import type {
   RunOutcome,
   RunStatus,
   Side,
+  SkippedFile,
+  ViewedChange,
+  ViewedFile,
 } from "./types.ts";
 
 export const dataDir = resolve(process.env.KAIZEN_DATA ?? resolve(import.meta.dir, "../../data"));
@@ -116,6 +119,29 @@ db.run("INSERT OR IGNORE INTO comment_runs (comment_id, run_id) SELECT id, run_i
 addColumn("comment_runs", "action", "TEXT CHECK (action IN ('changed', 'no_change', 'declined'))");
 addColumn("comment_runs", "reason", "TEXT");
 addColumn("comment_runs", "commits", "TEXT");
+
+// One row per change the reviewer marked viewed, so a file's later change is unviewed until marked again.
+db.run(`
+  CREATE TABLE IF NOT EXISTS viewed_files (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (pr_id, path, digest)
+  )
+`);
+
+addColumn("viewed_files", "run_id", "INTEGER REFERENCES agent_runs (id) ON DELETE CASCADE");
+
+// The triage agent's verdict on each change it was shown; reason is null on a change that needs review.
+db.run(`
+  CREATE TABLE IF NOT EXISTS file_triage (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    path TEXT NOT NULL,
+    reason TEXT,
+    PRIMARY KEY (pr_id, digest)
+  )
+`);
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -301,6 +327,61 @@ export function insertComment(
 export function deleteComment(id: number): boolean {
   return db.run("DELETE FROM review_comments WHERE id = ? AND run_id IS NULL", [id]).changes > 0;
 }
+
+export function listViewed(prId: number): ViewedChange[] {
+  return db
+    .query<ViewedChange, [number]>(
+      "SELECT path, digest, run_id AS runId FROM viewed_files WHERE pr_id = ? ORDER BY path, digest",
+    )
+    .all(prId);
+}
+
+/** Marks or unmarks one change viewed; `runId` names the round it was viewed in, null for the PR's diff. */
+export function setViewed(prId: number, { path, digest }: ViewedFile, viewed: boolean, runId: number | null = null): void {
+  if (viewed) {
+    db.run("INSERT OR IGNORE INTO viewed_files (pr_id, path, digest, run_id) VALUES (?, ?, ?, ?)", [
+      prId,
+      path,
+      digest,
+      runId,
+    ]);
+  } else {
+    db.run("DELETE FROM viewed_files WHERE pr_id = ? AND path = ? AND digest = ?", [prId, path, digest]);
+  }
+}
+
+export function listSkipped(prId: number): SkippedFile[] {
+  return db
+    .query<SkippedFile, [number]>(
+      "SELECT path, digest, reason FROM file_triage WHERE pr_id = ? AND reason IS NOT NULL ORDER BY path",
+    )
+    .all(prId);
+}
+
+/** Returns the digests of `digests` the triage agent has given a verdict on. */
+export function triagedDigests(prId: number, digests: string[]): Set<string> {
+  const rows = db
+    .query<{ digest: string }, [number, string]>(
+      "SELECT digest FROM file_triage WHERE pr_id = ? AND digest IN (SELECT value FROM json_each(?))",
+    )
+    .all(prId, JSON.stringify(digests));
+  return new Set(rows.map((r) => r.digest));
+}
+
+/** Saves a verdict per change shown to the triage agent and marks viewed each change it skipped. */
+export const recordTriage = db.transaction(
+  (prId: number, verdicts: (ViewedFile & { reason: string | null })[]): void => {
+    for (const v of verdicts) {
+      db.run("INSERT OR REPLACE INTO file_triage (pr_id, digest, path, reason) VALUES (?, ?, ?, ?)", [
+        prId,
+        v.digest,
+        v.path,
+        v.reason,
+      ]);
+      if (v.reason !== null) setViewed(prId, v, true);
+    }
+  },
+);
 
 type RunRow = {
   id: number;

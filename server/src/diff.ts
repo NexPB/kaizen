@@ -6,7 +6,9 @@ export function parseUnifiedDiff(diff: string): FileDiff[] {
   let file: FileDiff | null = null;
   let patch: string[] = [];
   const close = () => {
-    if (file) file.patch = `${patch.join("\n")}\n`;
+    if (!file) return;
+    file.patch = `${patch.join("\n")}\n`;
+    file.digest = new Bun.CryptoHasher("sha1").update(file.patch).digest("hex");
   };
 
   for (const raw of diff.replace(/\n$/, "").split("\n")) {
@@ -15,7 +17,7 @@ export function parseUnifiedDiff(diff: string): FileDiff[] {
       const match = raw.match(/^diff --git a\/(.+) b\/(.+)$/);
       const oldPath = match?.[1] ?? "";
       const path = match?.[2] ?? oldPath;
-      file = { path, oldPath, status: "modified", binary: false, patch: "" };
+      file = { path, oldPath, status: "modified", binary: false, patch: "", digest: "" };
       patch = [raw];
       files.push(file);
       continue;

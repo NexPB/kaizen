@@ -52,7 +52,7 @@ function filePatch(path: string, file: number, size: FixtureSize): string {
 export function pullRequest(size: FixtureSize): PullRequestDetail {
   const files: FileDiff[] = Array.from({ length: size.files }, (_, i) => {
     const path = `src/features/module${i}/handler${i}.ts`
-    return { path, oldPath: path, status: 'modified', binary: false, patch: filePatch(path, i, size) }
+    return { path, oldPath: path, status: 'modified', binary: false, patch: filePatch(path, i, size), digest: `d${i}` }
   })
   const comments: ReviewComment[] = Array.from({ length: size.comments }, (_, i) => {
     const file = files[(i * 3) % files.length]!
@@ -91,6 +91,8 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     comments,
     repo: null,
     runs: [],
+    viewed: [],
+    triage: { running: false, error: null, skipped: [] },
     cached: true,
   }
 }

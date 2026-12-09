@@ -1,4 +1,4 @@
-import type { FileDiff as FileChange, NewReviewComment, ReviewComment } from '@kaizen/server/types'
+import type { FileDiff as FileChange, NewReviewComment, ReviewComment, Triage, ViewedChange } from '@kaizen/server/types'
 import {
   getFiletypeFromFileName,
   preloadHighlighter,
@@ -9,7 +9,7 @@ import {
   type SelectedLineRange,
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
-import { ChevronDownIcon, ChevronRightIcon } from '@primer/octicons-react'
+import { ChevronDownIcon, ChevronRightIcon, HubotIcon } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer } from './Comment.tsx'
 import {
@@ -52,23 +52,40 @@ function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
 /** The lines picked in one file, where the comment composer opens. */
 type Selection = Lines & { path: string }
 
-/** `focusComment` is scrolled into view and highlighted. */
+/**
+ * `runId` is the round these files are the diff of, null for the PR's diff. `focusComment` is scrolled into view
+ * and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
+ * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
+ */
 type Props = {
   files: FileChange[]
+  runId: number | null
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   focusComment: number | null
+  viewed: ViewedChange[]
+  triage?: Triage | null
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onViewed: (change: ViewedChange, viewed: boolean) => void
 }
 
-export function FilesChanged({ files, comments, roundOf, focusComment, onAdd, onDelete }: Props) {
+export function FilesChanged(props: Props) {
+  const { files, runId, comments, roundOf, focusComment, viewed, triage = null, onAdd, onDelete, onViewed } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
   const [diffStyle, setDiffStyle] = useDiffStyle()
   const byPath = useMemo(() => Map.groupBy(comments, (c) => c.path), [comments])
   const highlighterReady = useHighlighter(files)
+  const viewedDigests = useMemo(() => new Set(viewed.map((v) => v.digest)), [viewed])
+  const viewedCount = files.filter((f) => viewedDigests.has(f.digest)).length
+  const viewedPaths = useMemo(
+    () => new Set(viewed.filter((v) => v.runId === runId).map((v) => v.path)),
+    [viewed, runId],
+  )
+  const skipReasons = useMemo(() => new Map(triage?.skipped.map((s) => [s.digest, s.reason])), [triage])
+  const skippedCount = files.filter((f) => skipReasons.has(f.digest)).length
 
   function select(path: string, lines: Lines | null) {
     setSelection(lines && { ...lines, path })
@@ -84,6 +101,8 @@ export function FilesChanged({ files, comments, roundOf, focusComment, onAdd, on
   return (
     <WindowVirtualizer>
       <div className="files-toolbar">
+        <ViewedProgress viewed={viewedCount} total={files.length} />
+        {triage && <TriageNote triage={triage} skipped={skippedCount} />}
         <div className="segmented" role="group" aria-label="Diff view">
           {(['unified', 'split'] as const).map((style) => (
             <button key={style} className="segmented-item" aria-pressed={diffStyle === style} onClick={() => setDiffStyle(style)}>
@@ -102,12 +121,43 @@ export function FilesChanged({ files, comments, roundOf, focusComment, onAdd, on
           draft={draft}
           roundOf={roundOf}
           focusComment={focusComment}
+          viewed={viewedDigests.has(file.digest)}
+          changed={!viewedDigests.has(file.digest) && viewedPaths.has(file.path)}
+          skipReason={skipReasons.get(file.digest) ?? null}
           onSelect={(lines) => select(file.path, lines)}
           onAdd={add}
           onDelete={onDelete}
+          onViewed={(next) => onViewed({ path: file.path, digest: file.digest, runId }, next)}
         />
       ))}
     </WindowVirtualizer>
+  )
+}
+
+function ViewedProgress({ viewed, total }: { viewed: number; total: number }) {
+  return (
+    <div className="files-progress">
+      <span className="progress" aria-hidden="true">
+        <span className="progress-fill" style={{ width: `${total ? (viewed / total) * 100 : 0}%` }} />
+      </span>
+      <span>
+        <strong>{viewed}</strong> / {total} files viewed
+      </span>
+    </div>
+  )
+}
+
+function TriageNote({ triage, skipped }: { triage: Triage; skipped: number }) {
+  if (!triage.running && !triage.error && skipped === 0) return null
+  return (
+    <p className="files-triage" title={triage.error ?? undefined}>
+      <HubotIcon size={16} />
+      {triage.running
+        ? 'Agent is checking off files that need no review…'
+        : triage.error
+          ? 'Agent could not sort the files. Reload to try again.'
+          : `Agent checked off ${skipped} file${skipped === 1 ? '' : 's'} that need no review`}
+    </p>
   )
 }
 
@@ -158,15 +208,24 @@ type FileViewProps = {
   draft: RefObject<string>
   roundOf: (runId: number) => number
   focusComment: number | null
+  viewed: boolean
+  changed: boolean
+  skipReason: string | null
   onSelect: (lines: Lines | null) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onViewed: (viewed: boolean) => void
 }
 
 function FileView(props: FileViewProps) {
-  const { file, diffStyle, comments, selection, draft, roundOf, focusComment } = props
-  const { onSelect, onAdd, onDelete } = props
-  const [open, setOpen] = useState(true)
+  const { file, diffStyle, comments, selection, draft, roundOf, focusComment, viewed, changed, skipReason } = props
+  const { onSelect, onAdd, onDelete, onViewed } = props
+  const [open, setOpen] = useState(() => !viewed || comments.some((c) => c.id === focusComment))
+  const [wasViewed, setWasViewed] = useState(viewed)
+  if (viewed !== wasViewed) {
+    setWasViewed(viewed)
+    setOpen(!viewed)
+  }
   const article = useRef<HTMLElement>(null)
   const instance = useRef<VirtualizedFileDiff<Thread> | null>(null)
   const pendingScroll = useRef<number | null>(null)
@@ -256,6 +315,21 @@ function FileView(props: FileViewProps) {
           )}
         </span>
         {file.status !== 'modified' && <span className="label">{file.status}</span>}
+        {changed && <span className="label label-attention">Changed since last view</span>}
+        {skipReason && (
+          <span className="file-skip" title={`The agent checked this off: ${skipReason}`}>
+            <HubotIcon size={16} />
+            <span className="file-skip-reason">{skipReason}</span>
+          </span>
+        )}
+        <label className="file-viewed">
+          <input
+            type="checkbox"
+            checked={viewed}
+            onChange={(e) => onViewed(e.target.checked)}
+          />
+          Viewed
+        </label>
       </header>
       {open && file.binary && <p className="file-note">Binary file not shown.</p>}
       {open && diff?.hunks.length === 0 && <p className="file-note">File renamed without changes.</p>}

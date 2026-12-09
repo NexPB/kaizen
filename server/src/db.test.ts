@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { getPullRequestDiff, listPullRequests, savePullRequestDiff, upsertPullRequest } from "./db.ts";
+import {
+  getPullRequestDiff,
+  insertComment,
+  listPullRequests,
+  listViewed,
+  savePullRequestDiff,
+  setViewed,
+  startRun,
+  upsertPullRequest,
+} from "./db.ts";
 
 const ref = { owner: "o", repo: "cache", number: 1 };
 const url = "https://github.com/o/cache/pull/1";
@@ -28,4 +37,17 @@ test("keeps the stored diff until the head or the base changes", () => {
   savePullRequestDiff(id, "diff at bbb");
   upsertPullRequest(url, ref, { ...meta, headSha: "bbb", baseRef: "release" });
   expect(getPullRequestDiff(id)).toBeNull();
+});
+
+test("keeps the view each change was marked viewed in", () => {
+  const pr = upsertPullRequest("https://github.com/o/viewed/pull/1", { ...ref, repo: "viewed" }, meta);
+  insertComment(pr, { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" });
+  const { run } = startRun(pr.id, "/nowhere")!;
+
+  setViewed(pr.id, { path: "a.ts", digest: "pr" }, true);
+  setViewed(pr.id, { path: "a.ts", digest: "round" }, true, run.id);
+  expect(listViewed(pr.id)).toEqual([
+    { path: "a.ts", digest: "pr", runId: null },
+    { path: "a.ts", digest: "round", runId: run.id },
+  ]);
 });
