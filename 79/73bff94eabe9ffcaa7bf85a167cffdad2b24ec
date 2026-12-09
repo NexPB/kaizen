@@ -1,0 +1,72 @@
+server/src/agent.ts
+  s_adecd42ddab430::t_8c255fc21d70fa 65-67
+server/src/agent.test.ts
+  s_adecd42ddab430::t_249564eb0d8dcc 18,33-35
+  s_adecd42ddab430::t_2af63b131645c9 36-37
+web/src/Rounds.tsx
+  s_adecd42ddab430::t_de7eaef905b1d3 1,158,175-178,183,185-192,265
+  s_adecd42ddab430::t_dd41668959808c 44,87,179-181
+  s_adecd42ddab430::t_d57d53f8efba4c 3,261
+  s_adecd42ddab430::t_411f8a2777b222 2,4-12,19,22,28,31,33-35,48-52,75-78,83-84,91,95,97,99,107-110,161,172-174,182,184,193-260,262-264,266-267
+  s_adecd42ddab430::t_e7f83a1e6e38e0 85,268
+server/src/types.ts
+  s_adecd42ddab430::t_9395d6ec327451 101-108
+  s_adecd42ddab430::t_61023541b7003d 73-79,84
+  s_adecd42ddab430::t_8c255fc21d70fa 44-48,55
+web/src/api.ts
+  s_adecd42ddab430::t_411f8a2777b222 40-41
+  s_adecd42ddab430::t_ebb53f718b1e78 4,42-47
+server/src/db.ts
+  s_adecd42ddab430::t_0ef148d90ef2ba 308
+  s_adecd42ddab430::t_8c255fc21d70fa 91-96,98,208,222,237-242,245-246,251-252,303-305
+  s_adecd42ddab430::t_61023541b7003d 13,97,270,285,306,371-373,375-377,379-385
+  s_adecd42ddab430::t_375072f3050fa1 374,378
+  s_adecd42ddab430::t_a1909d3a03ea6c 307
+web/src/PullRequestView.tsx
+  s_adecd42ddab430::t_dd41668959808c 3,9,19-20,22,91-95,162-164,166-171,174-180,186-242,244
+  s_adecd42ddab430::t_63f8ac34d91951 165
+  s_adecd42ddab430::t_411f8a2777b222 51-58,155,161
+  s_adecd42ddab430::t_e635f0df7b74dd 243,245
+server/src/review.test.ts
+  s_adecd42ddab430::t_fc8c11bf6e5273 1-102,115-127
+  s_adecd42ddab430::t_de8645373935ee 103-114
+web/src/index.css
+  s_adecd42ddab430::t_411f8a2777b222 121-136,446-448
+  s_adecd42ddab430::t_de7eaef905b1d3 442-445,449-450
+  s_adecd42ddab430::t_dd41668959808c 485-502
+web/src/App.tsx
+  s_adecd42ddab430::t_ebb53f718b1e78 19,23,51
+server/src/index.ts
+  s_adecd42ddab430::t_0ef148d90ef2ba 21,42-47,123,125-126
+  s_adecd42ddab430::t_249564eb0d8dcc 8,18,129-150
+  s_adecd42ddab430::t_e58e6de0ec1b39 20,48-55,116,151-157
+notes/kaizen.md
+  s_adecd42ddab430::t_c30982869a35de 25
+  s_adecd42ddab430::t_160451b022540f 17-20
+server/src/git.ts
+  s_adecd42ddab430::t_9395d6ec327451 3,53-63
+  s_adecd42ddab430::t_d57d53f8efba4c 34,88
+  s_adecd42ddab430::t_8c255fc21d70fa 65-69
+  s_adecd42ddab430::t_451b8b1401996a 85-86,95
+  s_adecd42ddab430::t_61023541b7003d 64,70-84,87,89-94,96-98
+DESIGN.md
+  s_adecd42ddab430::t_160451b022540f 178,182,203
+server/src/review.ts
+  s_adecd42ddab430::t_9b7672f4b26126 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7973bff94eabe9ffcaa7bf85a167cffdad2b24ec",
+  "prompts": {},
+  "sessions": {
+    "s_adecd42ddab430": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7ef2515c-d7d3-4058-b8e8-1f803594e238",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
