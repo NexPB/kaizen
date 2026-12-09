@@ -1,0 +1,71 @@
+web/src/Rounds.tsx
+  s_9da21d495bc22c::t_2769c63f9edf23 136-140
+server/src/types.ts
+  s_9da21d495bc22c::t_b82d628bbb7466 110-119,121
+server/src/agent.ts
+  s_9da21d495bc22c::t_bdeb67689c3638 217-220
+  s_9da21d495bc22c::t_352deca04e3c60 57-58,63-72
+  s_9da21d495bc22c::t_eca80f89e0191b 6,12-22
+  s_9da21d495bc22c::t_75ce5ec0f0d111 290
+  s_9da21d495bc22c::t_b7685a00ed9532 238
+  s_9da21d495bc22c::t_f24b4c0f496d72 231
+  s_9da21d495bc22c::t_640f44e7c04d4a 105,107
+  s_9da21d495bc22c::t_41e1d0af4af9c8 121,123-124,128-165,167,172-173,175-176
+  s_9da21d495bc22c::t_15eb49a29b16d6 302-303
+  s_9da21d495bc22c::t_a13ecf562cd76c 166,168-171,174,177-199
+  s_9da21d495bc22c::t_37fdba2908381d 252,260
+  s_9da21d495bc22c::t_86aaf6ad4b8a35 200
+web/src/index.css
+  s_9da21d495bc22c::t_7784ca233073b9 530-544
+notes/kaizen.md
+  s_9da21d495bc22c::t_c14ad622175ee9 24
+  s_9da21d495bc22c::t_c2fd6aa4f4c4d5 25
+server/src/agent.test.ts
+  s_9da21d495bc22c::t_c3981768e659ce 76-118
+  s_9da21d495bc22c::t_2075641bb6a612 5
+  s_9da21d495bc22c::t_aef1be1c5a79cb 63
+  s_9da21d495bc22c::t_0d3582e4da465b 31-34,40,46-47,49-51
+web/src/Comment.tsx
+  s_9da21d495bc22c::t_c50dd72c3a6fed 64,69-95
+  s_9da21d495bc22c::t_812881ef287920 1-3
+  s_9da21d495bc22c::t_c4784021c940fb 11,18,22
+  s_51e0f7ca734055::t_4b933318e7fddc 97-98
+server/src/review.test.ts
+  s_9da21d495bc22c::t_6ff5938d45c393 149-160
+  s_9da21d495bc22c::t_f52d4d4fdbbc62 11-12
+  s_9da21d495bc22c::t_f6738242bc884e 5-10,13-16
+  s_9da21d495bc22c::t_c0a9ade0e9e24b 139-148
+server/src/db.ts
+  s_9da21d495bc22c::t_262f98d28a62cb 395-401
+  s_9da21d495bc22c::t_df61cd06712f14 8
+  s_9da21d495bc22c::t_46eece51370aeb 103-111,116
+  s_9da21d495bc22c::t_7798c349b0a13d 11
+  s_9da21d495bc22c::t_c1f2644c637b8f 338-360
+  s_9da21d495bc22c::t_bbfe1585eb58a9 394
+  s_9da21d495bc22c::t_e1541337b4d783 387-389
+  s_9da21d495bc22c::t_b1b83fe50eb774 112-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9e0b8344412870999501ff19b619469756b8dbb",
+  "prompts": {},
+  "sessions": {
+    "s_51e0f7ca734055": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92b6c5e9-cf50-4bb3-a1b4-17ddbf1e3b7e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    },
+    "s_9da21d495bc22c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "57b6afac-a81a-419b-a689-00ebd128dc1b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
