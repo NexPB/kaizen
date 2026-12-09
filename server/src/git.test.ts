@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, seedIgnored } from "./git.ts";
+import { git, headSha, listCommits, seedIgnored } from "./git.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -43,4 +43,20 @@ test("a worktree gets the clone's ignored deps, builds and .env, and keeps what 
   expect(existsSync(join(wt, "node_modules/own"))).toBe(true);
   expect(existsSync(join(wt, "node_modules/clone"))).toBe(false);
   expect((await git(wt, ["status", "--porcelain"])).trim()).toBe("");
+});
+
+test("a run's commits list oldest first, each with its parent", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "kaizen-git-"));
+  await git(repo, ["init", "-q", "-b", "main"]);
+  await git(repo, ["commit", "-q", "--allow-empty", "-m", "base"]);
+  const base = await headSha(repo);
+  await git(repo, ["commit", "-q", "--allow-empty", "-m", "first"]);
+  const first = await headSha(repo);
+  await git(repo, ["commit", "-q", "--allow-empty", "-m", "second\n\nbody"]);
+  const second = await headSha(repo);
+
+  expect(await listCommits(repo, base, second)).toEqual([
+    { sha: first, parent: base, subject: "first" },
+    { sha: second, parent: first, subject: "second" },
+  ]);
 });

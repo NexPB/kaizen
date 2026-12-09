@@ -1,5 +1,6 @@
 import type {
   AgentRun,
+  CommitDetail,
   FileDiff,
   NewReviewComment,
   PullRequestDetail,
@@ -15,19 +16,24 @@ import type { Crumb } from './App.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Rounds } from './Rounds.tsx'
+import { Text } from './Text.tsx'
 
 export type Tab = 'rounds' | 'files'
 
-/** `roundRunId` scopes Files changed to the diff of that run's round; Files changed scrolls to `focusComment`. */
+/**
+ * `roundRunId` scopes Files changed to the diff of that run's round, `commitSha` to the diff of that round commit.
+ * Files changed scrolls to `focusComment`.
+ */
 type Props = {
   id: number
   tab: Tab
   roundRunId: number | null
+  commitSha: string | null
   focusComment: number | null
   onCrumbs: (crumbs: Crumb[]) => void
 }
 
-export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }: Props) {
+export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, onCrumbs }: Props) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -152,6 +158,11 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
     setComments((cs) => [...cs, saved])
   }
 
+  async function addCommitComment(sha: string, comment: NewReviewComment) {
+    const saved = await api.addCommitComment(id, sha, comment)
+    setComments((cs) => [...cs, saved])
+  }
+
   async function markViewed(file: ViewedChange, next: boolean) {
     const others = (vs: ViewedChange[]) => vs.filter((v) => v.digest !== file.digest)
     setViewed((vs) => (next ? [...others(vs), file] : others(vs)))
@@ -238,6 +249,17 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
           onDelete={deleteComment}
           onRunFinished={refresh}
           onReviewed={reload}
+        />
+      ) : commitSha !== null ? (
+        <CommitFilesChanged
+          key={commitSha}
+          prId={id}
+          sha={commitSha}
+          comments={comments}
+          roundOf={roundOf}
+          focusComment={focusComment}
+          onAdd={addCommitComment}
+          onDelete={deleteComment}
         />
       ) : roundRunId !== null ? (
         <RoundFilesChanged
@@ -337,6 +359,63 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
     </div>
   )
 }
+
+type CommitFilesChangedProps = {
+  prId: number
+  sha: string
+  comments: ReviewComment[]
+  roundOf: (runId: number) => number
+  focusComment: number | null
+  onAdd: (sha: string, comment: NewReviewComment) => Promise<void>
+  onDelete: (id: number) => void
+}
+
+function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd, onDelete }: CommitFilesChangedProps) {
+  const [detail, setDetail] = useState<CommitDetail | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.getCommit(prId, sha).then(setDetail, (e: Error) => setError(e.message))
+  }, [prId, sha])
+
+  if (error) {
+    return (
+      <p className="flash flash-danger">
+        <AlertIcon size={16} />
+        <span className="flash-message">
+          {error}. <a href={`#/prs/${prId}/files`}>Show all changes</a>
+        </span>
+      </p>
+    )
+  }
+  if (!detail) return <div className="skeleton skeleton-file" aria-busy="true" aria-label="Loading changes" />
+
+  const { runId, commit, files } = detail
+  return (
+    <div>
+      <p className="files-scope">
+        <GitCommitIcon size={16} />
+        <span>
+          Changes from <strong><Text>{commit.subject}</Text></strong> <code title={commit.sha}>{commit.sha.slice(0, 7)}</code>
+        </span>
+        <a href={`#/prs/${prId}/files/${runId}`}>Show all of Round {roundOf(runId)}</a>
+        <a href={`#/prs/${prId}/files`}>Show all changes</a>
+      </p>
+      <FilesChanged
+        files={files}
+        runId={runId}
+        comments={comments.filter((c) => c.baseSha === commit.parent && c.commitSha === commit.sha)}
+        roundOf={roundOf}
+        focusComment={focusComment}
+        viewed={NO_VIEWED}
+        onAdd={(comment) => onAdd(commit.sha, comment)}
+        onDelete={onDelete}
+      />
+    </div>
+  )
+}
+
+const NO_VIEWED: ViewedChange[] = []
 
 type UncommittedChangesProps = { prId: number; paths: string[]; onDiscarded: (uncommitted: string[]) => void }
 

@@ -83,13 +83,13 @@ export async function headSha(cwd: string): Promise<string> {
 
 /** Lists the commits in `from..to`, oldest first. */
 export async function listCommits(cwd: string, from: string, to: string): Promise<RunCommit[]> {
-  const log = await git(cwd, ["log", "--reverse", "--format=%H%x1f%s", `${from}..${to}`]);
+  const log = await git(cwd, ["log", "--reverse", "--format=%H%x1f%P%x1f%s", `${from}..${to}`]);
   return log
     .split("\n")
     .filter(Boolean)
     .map((line) => {
-      const [sha, subject] = line.split("\x1f");
-      return { sha: sha!, subject: subject ?? "" };
+      const [sha, parents, subject] = line.split("\x1f");
+      return { sha: sha!, parent: parents!.split(" ")[0]!, subject: subject ?? "" };
     });
 }
 

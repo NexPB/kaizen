@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentRunDetail,
+  CommitDetail,
   FileDiff,
   NewReviewComment,
   PullRequest,
@@ -52,6 +53,12 @@ export const api = {
   getRunFiles: (id: number) => request<FileDiff[]>(`/runs/${id}/files`),
   addRunComment: (runId: number, comment: NewReviewComment) =>
     request<ReviewComment>(`/runs/${runId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(comment),
+    }),
+  getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
+  addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
+    request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {
       method: 'POST',
       body: JSON.stringify(comment),
     }),

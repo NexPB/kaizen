@@ -56,6 +56,7 @@ type Selection = Lines & { path: string }
  * `runId` is the round these files are the diff of, null for the PR's diff. `focusComment` is scrolled into view
  * and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
  * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
+ * Without `onViewed`, files have no Viewed checkbox and no progress.
  */
 type Props = {
   files: FileChange[]
@@ -67,7 +68,7 @@ type Props = {
   triage?: Triage | null
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
-  onViewed: (change: ViewedChange, viewed: boolean) => void
+  onViewed?: (change: ViewedChange, viewed: boolean) => void
 }
 
 export function FilesChanged(props: Props) {
@@ -101,7 +102,7 @@ export function FilesChanged(props: Props) {
   return (
     <WindowVirtualizer>
       <div className="files-toolbar">
-        <ViewedProgress viewed={viewedCount} total={files.length} />
+        {onViewed && <ViewedProgress viewed={viewedCount} total={files.length} />}
         {triage && <TriageNote triage={triage} skipped={skippedCount} />}
         <div className="segmented" role="group" aria-label="Diff view">
           {(['unified', 'split'] as const).map((style) => (
@@ -127,7 +128,7 @@ export function FilesChanged(props: Props) {
           onSelect={(lines) => select(file.path, lines)}
           onAdd={add}
           onDelete={onDelete}
-          onViewed={(next) => onViewed({ path: file.path, digest: file.digest, runId }, next)}
+          onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
         />
       ))}
     </WindowVirtualizer>
@@ -214,7 +215,7 @@ type FileViewProps = {
   onSelect: (lines: Lines | null) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
-  onViewed: (viewed: boolean) => void
+  onViewed: ((viewed: boolean) => void) | undefined
 }
 
 function FileView(props: FileViewProps) {
@@ -322,14 +323,16 @@ function FileView(props: FileViewProps) {
             <span className="file-skip-reason">{skipReason}</span>
           </span>
         )}
-        <label className="file-viewed">
-          <input
-            type="checkbox"
-            checked={viewed}
-            onChange={(e) => onViewed(e.target.checked)}
-          />
-          Viewed
-        </label>
+        {onViewed && (
+          <label className="file-viewed">
+            <input
+              type="checkbox"
+              checked={viewed}
+              onChange={(e) => onViewed(e.target.checked)}
+            />
+            Viewed
+          </label>
+        )}
       </header>
       {open && file.binary && <p className="file-note">Binary file not shown.</p>}
       {open && diff?.hunks.length === 0 && <p className="file-note">File renamed without changes.</p>}

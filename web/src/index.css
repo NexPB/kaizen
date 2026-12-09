@@ -468,7 +468,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .commits { margin: 0; padding: 0; list-style: none; }
 .commit-row { display: flex; align-items: center; gap: var(--base-size-8); padding: var(--base-size-4) 0; color: var(--fgColor-default); }
 .commit-row > svg { flex: none; color: var(--fgColor-muted); }
-.commit-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fgColor-default); }
+.commit-subject:hover, .commits .commit-sha:hover { color: var(--fgColor-accent); }
 .commits-discarded .commit-subject { color: var(--fgColor-muted); text-decoration: line-through; }
 .round-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); }
 .round-note { font-size: var(--text-body-size-small); }
@@ -588,7 +589,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   background: var(--bgColor-neutral-muted);
   border-radius: var(--borderRadius-medium);
 }
-.files-scope a { margin-left: auto; }
+.files-scope > a:first-of-type { margin-left: auto; }
 
 .file {
   margin-bottom: var(--base-size-16);
@@ -652,6 +653,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .file-viewed input { margin: 0; accent-color: var(--bgColor-accent-emphasis); cursor: pointer; }
 
 .files-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--base-size-16); margin-bottom: var(--base-size-16); }
+.files-toolbar .segmented { margin-left: auto; }
 .files-progress { display: flex; align-items: center; gap: var(--base-size-8); color: var(--fgColor-muted); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
 .files-progress strong { color: var(--fgColor-default); font-weight: var(--base-text-weight-semibold); }

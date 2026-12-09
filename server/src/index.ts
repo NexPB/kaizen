@@ -26,6 +26,7 @@ import { startTriage, triageState } from "./triage.ts";
 import type {
   AgentRun,
   AgentRunDetail,
+  CommitDetail,
   NewReviewComment,
   PullRequestDetail,
   RunCommit,
@@ -69,6 +70,15 @@ function expandHome(path: string): string {
 async function commitsOf(run: AgentRun): Promise<RunCommit[]> {
   if (run.status === "running" || !run.startSha || !run.endSha || run.startSha === run.endSha) return [];
   return listCommits(run.worktreePath, run.startSha, run.endSha).catch(() => []);
+}
+
+/** Finds the round of PR `prId` that made commit `sha`. */
+async function findCommit(prId: number, sha: string): Promise<{ run: AgentRun; commit: RunCommit } | null> {
+  for (const run of listRuns(prId)) {
+    const commit = (await commitsOf(run)).find((c) => c.sha === sha);
+    if (commit) return { run, commit };
+  }
+  return null;
 }
 
 async function review(action: () => Promise<AgentRun>): Promise<Response> {
@@ -200,6 +210,33 @@ const server = Bun.serve({
           return error(e instanceof ReviewError ? e.status : 502, (e as Error).message);
         }
         return Response.json({ uncommitted: await uncommittedPaths(worktreePathFor(pr)) } satisfies Worktree);
+      },
+    },
+    "/api/prs/:id/commits/:sha": {
+      GET: async (req) => {
+        const found = await findCommit(Number(req.params.id), req.params.sha);
+        if (!found) return error(404, "No round of this pull request made that commit");
+        const { run, commit } = found;
+        try {
+          const files = parseUnifiedDiff(await diffRange(run.worktreePath, commit.parent, commit.sha));
+          return Response.json({ runId: run.id, commit, files } satisfies CommitDetail);
+        } catch (e) {
+          return error(410, `The commit is no longer in its worktree: ${(e as Error).message}`);
+        }
+      },
+    },
+    "/api/prs/:id/commits/:sha/comments": {
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const found = await findCommit(pr.id, req.params.sha);
+        if (!found) return error(404, "No round of this pull request made that commit");
+        const comment = parseNewComment(await req.json());
+        if (!comment) return error(400, BAD_COMMENT);
+        const { commit } = found;
+        return Response.json(insertComment(pr, comment, { baseSha: commit.parent, commitSha: commit.sha }), {
+          status: 201,
+        });
       },
     },
     "/api/runs/:id": {

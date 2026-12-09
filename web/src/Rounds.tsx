@@ -43,8 +43,11 @@ export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRun
   const pending = byRun.get(0) ?? []
 
   function hrefOf(comment: ReviewComment): string {
-    const round = comment.baseSha && runs.find((r) => r.startSha === comment.baseSha && r.endSha === comment.commitSha)
-    return `#/prs/${prId}/files${round ? `/${round.id}` : ''}?comment=${comment.id}`
+    if (!comment.baseSha) return `#/prs/${prId}/files?comment=${comment.id}`
+    const round = runs.find((r) => r.startSha === comment.baseSha && r.endSha === comment.commitSha)
+    // A comment whose range is no round's is on one commit of a round.
+    const scope = round ? `files/${round.id}` : `commits/${comment.commitSha}`
+    return `#/prs/${prId}/${scope}?comment=${comment.id}`
   }
 
   return (
@@ -220,7 +223,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
         {shown.status !== 'running' && (!changed || detail) && (
           <TimelineItem icon={<GitCommitIcon size={16} />}>
             {changed ? (
-              <RoundCommits run={shown} commits={shown.commits} review={review} />
+              <RoundCommits prId={prId} run={shown} commits={shown.commits} review={review} />
             ) : (
               <span>No new commits.</span>
             )}
@@ -309,9 +312,9 @@ function StopRound({ runId }: { runId: number }) {
   )
 }
 
-type RoundCommitsProps = { run: AgentRun; commits: RunCommit[]; review: Review | null }
+type RoundCommitsProps = { prId: number; run: AgentRun; commits: RunCommit[]; review: Review | null }
 
-function RoundCommits({ run, commits, review }: RoundCommitsProps) {
+function RoundCommits({ prId, run, commits, review }: RoundCommitsProps) {
   return (
     <>
       <div className="timeline-line">
@@ -322,8 +325,8 @@ function RoundCommits({ run, commits, review }: RoundCommitsProps) {
         {commits.map((c) => (
           <li key={c.sha} className="commit-row">
             <GitCommitIcon size={16} />
-            <span className="commit-subject"><Text>{c.subject}</Text></span>
-            <code className="commit-sha" title={c.sha}>{c.sha.slice(0, 7)}</code>
+            <a className="commit-subject" href={`#/prs/${prId}/commits/${c.sha}`}><Text>{c.subject}</Text></a>
+            <a className="commit-sha" href={`#/prs/${prId}/commits/${c.sha}`} title={c.sha}>{c.sha.slice(0, 7)}</a>
           </li>
         ))}
       </ol>

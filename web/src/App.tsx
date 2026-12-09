@@ -28,11 +28,12 @@ export type Crumb = { label: string; href?: string }
 
 export default function App() {
   const [path, query] = useHashRoute().split('?')
-  const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?)?$/)
+  const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40}))?$/)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
   const tab: Tab = route?.[2] ? 'files' : 'rounds'
   const roundRunId = route?.[3] ? Number(route[3]) : null
+  const commitSha = route?.[4] ?? null
   const focusComment = Number(new URLSearchParams(query).get('comment')) || null
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {prId === null ? <PullRequestList /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} focusComment={focusComment} onCrumbs={setCrumbs} />}
+        {prId === null ? <PullRequestList /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} onCrumbs={setCrumbs} />}
       </main>
     </>
   )

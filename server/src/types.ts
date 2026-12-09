@@ -113,11 +113,15 @@ export type RunEvent = {
   at: string | null;
 };
 
-/** A commit an agent run made; `subject` is the first line of its message. */
+/** A commit an agent run made; `parent` is its first parent and `subject` the first line of its message. */
 export type RunCommit = {
   sha: string;
+  parent: string;
   subject: string;
 };
+
+/** One commit of a round, with its diff against its first parent. */
+export type CommitDetail = { runId: number; commit: RunCommit; files: FileDiff[] };
 
 export type ReplyAction = "changed" | "no_change" | "declined";
 
