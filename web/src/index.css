@@ -430,6 +430,28 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .step { padding: var(--base-size-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fgColor-default); }
 .step-tool { font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
+.steps .checks {
+  padding: 0;
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+.check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); padding: var(--base-size-8) var(--base-size-12); color: var(--fgColor-default); }
+.check + .check { border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
+.check > svg { flex: none; }
+.check-succeeded > svg { color: var(--fgColor-success); }
+.check-running > svg { color: var(--fgColor-attention); }
+.check-failed > svg { color: var(--fgColor-danger); }
+.check-error {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--base-size-24);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .commits { margin: 0; padding: 0; list-style: none; }
 .commit-row { display: flex; align-items: center; gap: var(--base-size-8); padding: var(--base-size-4) 0; color: var(--fgColor-default); }
 .commit-row > svg { flex: none; color: var(--fgColor-muted); }

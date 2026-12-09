@@ -52,11 +52,15 @@ export function sendToAgent(pr: PullRequest, repo: Repo): AgentRun | null {
 
 async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest, repo: Repo): Promise<void> {
   try {
+    appendRunEvent(run.id, "setup", `Check out ${pr.headRef}`);
     await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef);
+    appendRunEvent(run.id, "setup", "Copy ignored dependencies from the clone");
     await seedIgnored(repo.clonePath, run.worktreePath);
     const startSha = await headSha(run.worktreePath);
     setRunStartSha(run.id, startSha);
+    appendRunEvent(run.id, "setup", "Install tools with mise");
     const env = await agentEnv(run.worktreePath);
+    appendRunEvent(run.id, "setup", "Start the agent");
     const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments));
     const endSha = await headSha(run.worktreePath);
     if (outcome.ok) {

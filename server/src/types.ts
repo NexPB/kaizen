@@ -94,10 +94,13 @@ export type AgentRun = {
   finishedAt: string | null;
 };
 
-/** One step of an agent run: what it said, or a tool call. */
+/**
+ * One entry of a run's log, in order: a `setup` step Kaizen starts before the agent can work,
+ * or what the agent said (`text`) or called (`tool`). A failed run whose last event is `setup` failed at that step.
+ */
 export type RunEvent = {
   seq: number;
-  kind: "text" | "tool";
+  kind: "setup" | "text" | "tool";
   text: string;
 };
 

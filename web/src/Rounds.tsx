@@ -1,14 +1,18 @@
-import type { AgentRun, AgentRunDetail, ReviewComment, RunCommit } from '@kaizen/server/types'
+import type { AgentRun, AgentRunDetail, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
 import {
   AlertIcon,
+  CheckCircleFillIcon,
   ChevronRightIcon,
   CommentIcon,
+  DotFillIcon,
   FileDiffIcon,
   GitCommitIcon,
   HubotIcon,
   IterationsIcon,
   RepoPushIcon,
+  ToolsIcon,
   TrashIcon,
+  XCircleFillIcon,
 } from '@primer/octicons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
@@ -104,7 +108,10 @@ type RoundProps = {
 function Round({ prId, number, run, comments, hrefOf, review, onFinished }: RoundProps) {
   const detail = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
-  const steps = shown.events.filter((e) => e.kind === 'tool' || e.text !== shown.result)
+  const setup = shown.events.filter((e) => e.kind === 'setup')
+  const steps = shown.events.filter((e) => e.kind === 'tool' || (e.kind === 'text' && e.text !== shown.result))
+  // Until the agent logs its first event, the run is still in setup, or failed there.
+  const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
   const changed = hasCommits(shown)
 
   return (
@@ -140,45 +147,52 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
             />
           </TimelineItem>
         ))}
-        <TimelineItem icon={<HubotIcon size={16} />}>
-          <div className="timeline-line">
-            <strong>Agent</strong>
-            <span>
-              {shown.status === 'running' && `is working${shown.startSha ? ` from ${shown.startSha.slice(0, 7)}` : ''}`}
-              {shown.status === 'succeeded' && `worked for ${duration(shown.startedAt, shown.finishedAt!)}`}
-              {shown.status === 'failed' && 'run failed'}
-            </span>
-            <RunStatus status={shown.status} />
-          </div>
-          {shown.error && (
-            <p className="flash flash-danger">
-              <span className="flash-message">
-                {shown.error}. The comments went back to pending, so you can send them again.
+        {setup.length > 0 && (
+          <TimelineItem icon={<ToolsIcon size={16} />}>
+            <Setup steps={setup} status={inSetup ? shown.status : 'succeeded'} error={inSetup ? shown.error : null} />
+          </TimelineItem>
+        )}
+        {!inSetup && (
+          <TimelineItem icon={<HubotIcon size={16} />}>
+            <div className="timeline-line">
+              <strong>Agent</strong>
+              <span>
+                {shown.status === 'running' && `is working${shown.startSha ? ` from ${shown.startSha.slice(0, 7)}` : ''}`}
+                {shown.status === 'succeeded' && `worked for ${duration(shown.startedAt, shown.finishedAt!)}`}
+                {shown.status === 'failed' && 'run failed'}
               </span>
-            </p>
-          )}
-          {steps.length > 0 && (
-            <details className="steps" open={shown.status === 'running'}>
-              <summary>
-                <ChevronRightIcon size={16} className="steps-chevron" />
-                {plural(steps.length, 'step')}
-              </summary>
-              <ol>
-                {steps.map((e) => (
-                  <li key={e.seq} className={`step step-${e.kind}`}>{e.text}</li>
-                ))}
-              </ol>
-            </details>
-          )}
-          {shown.result && (
-            <article className="comment comment-agent">
-              <header className="comment-header">
-                <div className="comment-meta"><strong>Agent</strong> summarised the round</div>
-              </header>
-              <div className="comment-body markdown"><Markdown>{shown.result}</Markdown></div>
-            </article>
-          )}
-        </TimelineItem>
+              <RunStatus status={shown.status} />
+            </div>
+            {shown.error && (
+              <p className="flash flash-danger">
+                <span className="flash-message">
+                  {shown.error}. The comments went back to pending, so you can send them again.
+                </span>
+              </p>
+            )}
+            {steps.length > 0 && (
+              <details className="steps" open={shown.status === 'running'}>
+                <summary>
+                  <ChevronRightIcon size={16} className="steps-chevron" />
+                  {plural(steps.length, 'step')}
+                </summary>
+                <ol>
+                  {steps.map((e) => (
+                    <li key={e.seq} className={`step step-${e.kind}`}>{e.text}</li>
+                  ))}
+                </ol>
+              </details>
+            )}
+            {shown.result && (
+              <article className="comment comment-agent">
+                <header className="comment-header">
+                  <div className="comment-meta"><strong>Agent</strong> summarised the round</div>
+                </header>
+                <div className="comment-body markdown"><Markdown>{shown.result}</Markdown></div>
+              </article>
+            )}
+          </TimelineItem>
+        )}
         {shown.status !== 'running' && (!changed || detail) && (
           <TimelineItem icon={<GitCommitIcon size={16} />}>
             {changed ? (
@@ -190,6 +204,45 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
         )}
       </div>
     </div>
+  )
+}
+
+/** `status` is the setup's own: running or failed at its last step, else succeeded. */
+function Setup({ steps, status, error }: { steps: RunEvent[]; status: AgentRun['status']; error: string | null }) {
+  const last = steps.length - 1
+  return (
+    <>
+      <div className="timeline-line">
+        <strong>Kaizen</strong>
+        <span>
+          {status === 'running' && 'is preparing the worktree'}
+          {status === 'succeeded' && 'prepared the worktree'}
+          {status === 'failed' && 'could not prepare the worktree'}
+        </span>
+        {status !== 'succeeded' && <RunStatus status={status} />}
+      </div>
+      <details className="steps" open={status !== 'succeeded'}>
+        <summary>
+          <ChevronRightIcon size={16} className="steps-chevron" />
+          {plural(steps.length, 'setup step')}
+        </summary>
+        <ol className="checks">
+          {steps.map((step, i) => {
+            const state = i < last ? 'succeeded' : status
+            return (
+              <li key={step.seq} className={`check check-${state}`}>
+                {state === 'succeeded' && <CheckCircleFillIcon size={16} aria-label="Done" />}
+                {state === 'running' && <DotFillIcon size={16} aria-label="In progress" />}
+                {state === 'failed' && <XCircleFillIcon size={16} aria-label="Failed" />}
+                <span>{step.text}</span>
+                {state === 'failed' && error && <p className="check-error">{error}</p>}
+              </li>
+            )
+          })}
+        </ol>
+      </details>
+      {status === 'failed' && <p className="round-note">The comments went back to pending, so you can send them again.</p>}
+    </>
   )
 }
 

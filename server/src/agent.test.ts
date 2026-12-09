@@ -2,8 +2,19 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentEnv, buildPrompt, parseReport, toEvents } from "./agent.ts";
+import { agentEnv, buildPrompt, parseReport, sendToAgent, toEvents } from "./agent.ts";
+import { getRun, getRunDetail, insertComment, upsertPullRequest } from "./db.ts";
+import { git } from "./git.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
+
+Object.assign(process.env, {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+});
 
 const pr = {
   url: "https://github.com/o/r/pull/7",
@@ -126,4 +137,45 @@ test("the agent's env comes from an untrusted mise.toml, without the server's CL
   expect(env.KAIZEN_PROBE).toBe("from mise");
   expect(env.MISE_TRUSTED_CONFIG_PATHS).toBe(dir);
   expect(env.CLAUDE_PROBE).toBeUndefined();
+});
+
+let nextNumber = 1;
+
+/** Sends one comment on a PR of `headRef` from a clone whose origin's `feat` branch holds `mise.toml`, and waits for the run. */
+async function runSetup(headRef: string, miseToml: string) {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-setup-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, "mise.toml"), miseToml);
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+
+  const number = nextNumber++;
+  const pr = upsertPullRequest(
+    `https://github.com/o/setup/pull/${number}`,
+    { owner: "o", repo: "setup", number },
+    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef, headSha: "" },
+  );
+  insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+  const { id } = sendToAgent(pr, { owner: "o", repo: "setup", clonePath: clone })!;
+  while (getRun(id)!.status === "running") await Bun.sleep(20);
+  return getRunDetail(id)!;
+}
+
+test("each setup step is logged as it starts, and a run that fails in setup ends on the step that failed", async () => {
+  const checkout = await runSetup("gone", "");
+  expect(checkout.status).toBe("failed");
+  expect(checkout.events).toEqual([{ seq: 1, kind: "setup", text: "Check out gone" }]);
+  expect(checkout.error).toContain("gone");
+
+  const mise = await runSetup("feat", "not toml");
+  expect(mise.status).toBe("failed");
+  expect(mise.events.map((e) => [e.kind, e.text])).toEqual([
+    ["setup", "Check out feat"],
+    ["setup", "Copy ignored dependencies from the clone"],
+    ["setup", "Install tools with mise"],
+  ]);
 });
