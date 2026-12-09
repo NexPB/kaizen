@@ -13,6 +13,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
 import { CommentBox } from './Comment.tsx'
+import { Markdown } from './Markdown.tsx'
 import { Text } from './Text.tsx'
 import { duration, timeAgo } from './time.ts'
 
@@ -151,7 +152,7 @@ function Round({ prId, number, run, comments, review, onFinished }: RoundProps) 
               <header className="comment-header">
                 <div className="comment-meta"><strong>Agent</strong> summarised the round</div>
               </header>
-              <p className="comment-body"><Text>{shown.result}</Text></p>
+              <div className="comment-body markdown"><Markdown>{shown.result}</Markdown></div>
             </article>
           )}
         </TimelineItem>

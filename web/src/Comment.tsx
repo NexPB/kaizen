@@ -1,7 +1,7 @@
 import type { ReviewComment } from '@kaizen/server/types'
 import { TrashIcon } from '@primer/octicons-react'
 import { useState, type KeyboardEvent } from 'react'
-import { Text } from './Text.tsx'
+import { Markdown } from './Markdown.tsx'
 import { timeAgo } from './time.ts'
 
 /** `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen. */
@@ -48,7 +48,7 @@ export function CommentBox({ comment, roundOf, showLocation, onDelete }: Comment
           </button>
         )}
       </header>
-      <p className="comment-body"><Text>{comment.body}</Text></p>
+      <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
     </article>
   )
 }
