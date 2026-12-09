@@ -1,0 +1,19 @@
+web/public/favicon.svg
+  s_c1277d08c2c5b0::t_90f03872c96f81 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf355e789518c844952dc9ee48170737b48df9d9",
+  "prompts": {},
+  "sessions": {
+    "s_c1277d08c2c5b0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "428d9308-9ef7-49cc-b542-f6921e1729a3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
