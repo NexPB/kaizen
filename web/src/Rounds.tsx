@@ -19,12 +19,17 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
 import { CommentBox } from './Comment.tsx'
 import { Markdown } from './Markdown.tsx'
+import { Steps, ToolCall } from './Steps.tsx'
 import { Text } from './Text.tsx'
 import { duration, timeAgo } from './time.ts'
 
-/** `onReviewed` fires after the reviewer pushes or discards a round's commits. */
+/**
+ * `showPending` shows the next round, empty or not, after the sent ones.
+ * `onReviewed` fires after the reviewer pushes or discards a round's commits.
+ */
 type Props = {
   prId: number
+  showPending: boolean
   headRef: string
   runs: AgentRun[]
   comments: ReviewComment[]
@@ -34,7 +39,8 @@ type Props = {
   onReviewed: () => void
 }
 
-export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed }: Props) {
+export function Rounds(props: Props) {
+  const { prId, showPending, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   // Rounds stack on one branch, so only the latest unreviewed round's commits are the worktree's HEAD.
@@ -68,13 +74,15 @@ export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRun
           onFinished={onRunFinished}
         />
       ))}
-      <PendingRound
-        prId={prId}
-        number={ascending.length + 1}
-        comments={pending}
-        hrefOf={hrefOf}
-        onDelete={onDelete}
-      />
+      {showPending && (
+        <PendingRound
+          prId={prId}
+          number={ascending.length + 1}
+          comments={pending}
+          hrefOf={hrefOf}
+          onDelete={onDelete}
+        />
+      )}
     </section>
   )
 }
@@ -114,6 +122,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
   const refused = shown.events.filter((e) => e.kind === 'refused')
+  const refusedTexts = new Set(refused.map((e) => e.text))
   const steps = shown.events.filter((e) => e.kind === 'tool' || (e.kind === 'text' && e.text !== shown.result))
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
@@ -189,26 +198,22 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
               <div className="flash flash-attention">
                 <AlertIcon size={16} />
                 <span className="flash-message">
-                  The agent was refused {plural(refused.length, 'tool call')}. Allow the ones it needs in the
+                  Permissions refused {plural(refused.length, 'tool call')}. Allow the ones the agent needs in the
                   repository&apos;s <code>.claude/settings.json</code>.
                 </span>
-                <ul className="flash-list">
-                  {refused.map((e) => <li key={e.seq}>{e.text}</li>)}
-                </ul>
+                <details className="steps flash-details">
+                  <summary>
+                    <ChevronRightIcon size={16} className="steps-chevron" />
+                    Show the refused calls
+                  </summary>
+                  <ol className="step-list">
+                    {refused.map((e) => <ToolCall key={e.seq} text={e.text} />)}
+                  </ol>
+                </details>
               </div>
             )}
             {steps.length > 0 && (
-              <details className="steps" open={shown.status === 'running'}>
-                <summary>
-                  <ChevronRightIcon size={16} className="steps-chevron" />
-                  {plural(steps.length, 'step')}
-                </summary>
-                <ol>
-                  {steps.map((e) => (
-                    <li key={e.seq} className={`step step-${e.kind}`}>{e.text}</li>
-                  ))}
-                </ol>
-              </details>
+              <Steps events={steps} refused={refusedTexts} live={shown.status === 'running'} />
             )}
             {shown.result && (
               <article className="comment comment-agent">

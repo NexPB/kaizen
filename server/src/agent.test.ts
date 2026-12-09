@@ -73,6 +73,9 @@ test("assistant messages become text and tool events", () => {
         { type: "tool_use", name: "Bash", input: { command: "git commit -m 'rename'" } },
         { type: "thinking", thinking: "…" },
         { type: "tool_use", name: "StructuredOutput", input: { comments: [] } },
+        { type: "tool_use", name: "WebFetch", input: { url: "https://example.com", prompt: "p" } },
+        { type: "tool_use", name: "Agent", input: { description: "Find the callers", prompt: "p" } },
+        { type: "tool_use", name: "TodoWrite", input: { todos: [] } },
       ],
     },
   };
@@ -80,6 +83,9 @@ test("assistant messages become text and tool events", () => {
     { kind: "text", text: "Looking at it." },
     { kind: "tool", text: "Edit lib/a.ex" },
     { kind: "tool", text: "Bash git commit -m 'rename'" },
+    { kind: "tool", text: "WebFetch https://example.com" },
+    { kind: "tool", text: "Agent Find the callers" },
+    { kind: "tool", text: 'TodoWrite {"todos":[]}' },
   ]);
   expect(toEvents({ type: "result", result: "1. renamed", is_error: false }, "/wt")).toEqual([]);
   expect(toEvents({ type: "system" }, "/wt")).toEqual([]);

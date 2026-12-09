@@ -133,6 +133,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
   const { pr, files } = detail
   const pending = comments.filter((c) => c.runId === null).length
+  // The next round shows once it holds a comment; before the first round it shows empty, to explain how to start.
+  const showPending = runs.length === 0 || pending > 0
   const running = runs.some((r) => r.status === 'running')
   const ascendingIds = runs.map((r) => r.id).reverse()
   const roundOf = (runId: number) => ascendingIds.indexOf(runId) + 1
@@ -226,7 +228,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
       <nav className="tabs" aria-label="Pull request">
         <a className="tab" href={`#/prs/${id}`} aria-current={tab === 'rounds' ? 'page' : undefined}>
-          <IterationsIcon size={16} /> Rounds <span className="counter">{runs.length + 1}</span>
+          <IterationsIcon size={16} /> Rounds{' '}
+          <span className="counter">{runs.length + (showPending ? 1 : 0)}</span>
         </a>
         <a className="tab" href={`#/prs/${id}/files`} aria-current={tab === 'files' ? 'page' : undefined}>
           <FileDiffIcon size={16} /> Files changed <span className="counter">{files.length}</span>
@@ -242,6 +245,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
       {tab === 'rounds' ? (
         <Rounds
           prId={id}
+          showPending={showPending}
           headRef={pr.headRef}
           runs={runs}
           comments={comments}

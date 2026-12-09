@@ -364,7 +364,8 @@ function describeCall(name: string, input: Record<string, unknown>, cwd: string)
 
 function describeInput(input: Record<string, unknown>, cwd: string): string {
   if (typeof input.file_path === "string") return relative(cwd, input.file_path);
-  if (typeof input.command === "string") return input.command;
-  if (typeof input.pattern === "string") return input.pattern;
+  for (const key of ["command", "pattern", "url", "query", "skill", "description"]) {
+    if (typeof input[key] === "string") return input[key];
+  }
   return JSON.stringify(input).slice(0, 200);
 }
