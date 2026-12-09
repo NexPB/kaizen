@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
-import { git } from "./git.ts";
+import { git, headSha } from "./git.ts";
+import { discard } from "./review.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
 
 Object.assign(process.env, {
@@ -220,4 +221,38 @@ test("stopping a run kills the step it is on and returns its comments to pending
   expect(stopped.events.at(-1)?.text).toBe("Install tools with mise");
   expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
   expect(stopRun(run.id)).toBe(false);
+});
+
+test("a failed round that committed keeps its comments until its commits are discarded", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "claude"),
+    `#!/bin/sh
+cat > /dev/null
+git commit -q --allow-empty -m "agent change"
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Committed."}]}}'
+echo "the agent crashed" >&2
+exit 1
+`,
+  );
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const { pr, run } = await send("feat", { "a.txt": "a\n" });
+    const failed = await finished(run.id);
+
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe("the agent crashed");
+    expect(failed.endSha).not.toBe(failed.startSha);
+    expect(listComments(pr.id).map((c) => c.runId)).toEqual([run.id]);
+
+    await discard(run.id);
+
+    expect(await headSha(failed.worktreePath)).toBe(failed.startSha!);
+    expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
+  } finally {
+    process.env.PATH = path;
+  }
 });

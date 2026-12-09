@@ -174,7 +174,11 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
             {shown.error && (
               <p className="flash flash-danger">
                 <span className="flash-message">
-                  {shown.error}. The comments went back to pending, so you can send them again.
+                  {shown.error}.{' '}
+                  {!changed || shown.outcome === 'discarded'
+                    ? 'The comments went back to pending, so you can send them again.'
+                    : shown.outcome === null &&
+                      'The round keeps its comments with its commits. Push the commits, or discard them to send the comments again.'}
                 </span>
               </p>
             )}

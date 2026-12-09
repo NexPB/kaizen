@@ -57,7 +57,8 @@ const stops = new Map<number, AbortController>();
 const STOPPED = "You stopped the round";
 
 /**
- * Kills the setup step or the agent that run `id` is running; the run then fails at that step with its comments released.
+ * Kills the setup step or the agent that run `id` is running; the run then fails at that step,
+ * and its comments return to pending unless it committed.
  * Returns false when this server is not running the run.
  */
 export function stopRun(id: number): boolean {
@@ -89,9 +90,13 @@ async function execute(
     setup("Start the agent");
     const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments), signal);
     const endSha = await headSha(run.worktreePath);
+    // A round that committed keeps its comments, as a successful one does; discarding its commits releases them.
+    const fail = (error: string) => {
+      if (endSha === startSha) releaseComments(run.id);
+      finishRun(run.id, { status: "failed", endSha, result: outcome.result, error });
+    };
     if (signal.aborted) {
-      releaseComments(run.id);
-      finishRun(run.id, { status: "failed", endSha, result: outcome.result, error: STOPPED });
+      fail(STOPPED);
     } else if (outcome.ok) {
       let result = outcome.result;
       if (outcome.report !== undefined) {
@@ -104,8 +109,7 @@ async function execute(
       }
       finishRun(run.id, { status: "succeeded", endSha, result, error: null });
     } else {
-      releaseComments(run.id);
-      finishRun(run.id, { status: "failed", endSha, result: outcome.result, error: outcome.error });
+      fail(outcome.error);
     }
   } catch (e) {
     releaseComments(run.id);
