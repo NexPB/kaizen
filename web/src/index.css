@@ -616,69 +616,65 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .diffstat .del { color: var(--fgColor-danger); }
 .file-note { padding: var(--base-size-8) var(--base-size-16); color: var(--fgColor-muted); }
 
-.diff {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--fontStack-monospace);
-  font-size: var(--text-body-size-small);
-  line-height: var(--base-size-20);
-  tab-size: 4;
-}
-.diff .num {
-  width: 1%;
-  min-width: 50px;
-  padding: 0 var(--base-size-8);
-  text-align: right;
-  vertical-align: top;
-  color: var(--fgColor-muted);
-  user-select: none;
-  cursor: pointer;
-}
-.diff .num:hover { color: var(--fgColor-default); }
-.diff .code { position: relative; padding: 0 var(--base-size-16) 0 var(--base-size-24); white-space: pre-wrap; overflow-wrap: anywhere; }
-.diff .marker { position: absolute; left: var(--base-size-8); user-select: none; }
-
-.diff .add .code { background: var(--diffBlob-additionLine-bgColor); }
-.diff .add .num { background: var(--diffBlob-additionNum-bgColor); }
-.diff .del .code { background: var(--diffBlob-deletionLine-bgColor); }
-.diff .del .num { background: var(--diffBlob-deletionNum-bgColor); }
-.diff .selected :is(.code, .num) { background: var(--bgColor-attention-muted); }
-.diff .selected .num { color: var(--fgColor-default); }
-.diff-selecting, .diff-selecting .num { cursor: ns-resize; }
-.diff .hunk td { color: var(--diffBlob-hunkLine-fgColor); background: var(--diffBlob-hunkLine-bgColor); }
-.diff .hunk .num { background: var(--diffBlob-hunkNum-bgColor-rest); cursor: default; }
-.diff .hunk .code { padding-block: var(--base-size-4); }
-
-.add-line-comment {
-  position: absolute;
-  top: 0;
-  left: var(--base-size-2);
-  z-index: 1;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--base-size-20);
-  height: var(--base-size-20);
-  padding: 0;
-  color: var(--fgColor-onEmphasis);
-  background: var(--bgColor-accent-emphasis);
-  border: 0;
+.files-toolbar { display: flex; justify-content: flex-end; margin-bottom: var(--base-size-16); }
+.segmented {
+  display: inline-flex;
+  padding: var(--base-size-2);
+  background: var(--controlTrack-bgColor-rest);
+  border: var(--borderWidth-thin) solid var(--controlTrack-borderColor-rest);
   border-radius: var(--borderRadius-medium);
-  cursor: pointer;
-  transition: transform 80ms cubic-bezier(0.33, 1, 0.68, 1);
 }
-.diff tr:hover .add-line-comment, .add-line-comment:focus-visible { display: inline-flex; }
-.add-line-comment:hover { transform: scale(1.15); }
+.segmented-item {
+  height: var(--base-size-28);
+  padding: 0 var(--base-size-12);
+  font: inherit;
+  font-size: var(--text-body-size-medium);
+  color: var(--fgColor-default);
+  background: transparent;
+  border: var(--borderWidth-thin) solid transparent;
+  border-radius: var(--borderRadius-small);
+  cursor: pointer;
+}
+.segmented-item:hover:not([aria-pressed='true']) { background: var(--controlTrack-bgColor-hover); }
+.segmented-item[aria-pressed='true'] {
+  font-weight: var(--base-text-weight-semibold);
+  background: var(--controlKnob-bgColor-rest);
+  border-color: var(--controlKnob-borderColor-rest);
+}
 
-.thread-row > td {
+/* Pierre draws the diff in a shadow root; these custom properties reach into it. */
+.diff {
+  --diffs-font-family: var(--fontStack-monospace);
+  --diffs-header-font-family: var(--fontStack-sansSerif);
+  --diffs-font-size: var(--text-body-size-small);
+  --diffs-line-height: var(--base-size-20);
+  --diffs-tab-size: 4;
+  --diffs-fg-number-override: var(--fgColor-muted);
+  --diffs-bg-addition-override: var(--diffBlob-additionLine-bgColor);
+  --diffs-bg-addition-number-override: var(--diffBlob-additionNum-bgColor);
+  --diffs-bg-addition-emphasis-override: var(--diffBlob-additionWord-bgColor);
+  --diffs-fg-number-addition-override: var(--diffBlob-additionNum-fgColor);
+  --diffs-bg-deletion-override: var(--diffBlob-deletionLine-bgColor);
+  --diffs-bg-deletion-number-override: var(--diffBlob-deletionNum-bgColor);
+  --diffs-bg-deletion-emphasis-override: var(--diffBlob-deletionWord-bgColor);
+  --diffs-fg-number-deletion-override: var(--diffBlob-deletionNum-fgColor);
+  --diffs-bg-separator-override: var(--diffBlob-hunkLine-bgColor);
+  --diffs-bg-selection-override: var(--bgColor-attention-muted);
+  --diffs-bg-selection-number-override: var(--bgColor-attention-muted);
+  border-radius: 0 0 var(--borderRadius-medium) var(--borderRadius-medium);
+  overflow: hidden;
+}
+
+.thread {
   padding: var(--base-size-8) var(--base-size-16);
   font-family: var(--fontStack-sansSerif);
   font-size: var(--text-body-size-medium);
   line-height: var(--text-body-lineHeight-medium);
+  white-space: normal;
   background: var(--bgColor-default);
   border-block: var(--borderWidth-thin) solid var(--borderColor-default);
 }
-.thread { position: sticky; left: var(--base-size-16); max-width: min(760px, calc(100vw - var(--base-size-64))); }
+.thread > * { max-width: 760px; }
 .thread > * + * { margin-top: var(--base-size-8); }
 .composer-range { margin-bottom: var(--base-size-8); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 .composer-actions { display: flex; justify-content: flex-end; gap: var(--base-size-8); margin-top: var(--base-size-8); }
@@ -697,9 +693,6 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   .crumbs { flex-wrap: nowrap; min-width: 0; }
   .crumbs > .crumb:first-child:not(:last-child), .crumbs > .crumb:first-child:not(:last-child) + .sep { display: none; }
   .crumb { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .diff-scroll { overflow-x: auto; overflow-y: hidden; }
-  .diff .code { white-space: pre; overflow-wrap: normal; }
-  .diff .num { min-width: 32px; padding: 0 var(--base-size-4); }
 }
 
 /* Loading */

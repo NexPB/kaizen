@@ -1,6 +1,6 @@
 import type { CommentReply, ReplyAction, ReviewComment } from '@kaizen/server/types'
 import { HubotIcon, TrashIcon } from '@primer/octicons-react'
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { timeAgo } from './time.ts'
@@ -97,17 +97,31 @@ function AgentReply({ reply }: { reply: CommentReply }) {
 }
 
 // The parent owns `body` so the draft survives the composer moving when the range's last line changes.
+/** `initialBody` fills the box when it mounts; `onBody` reports each edit, so a later mount can restore it. */
 type ComposerProps = {
   range: string | null
-  body: string
+  initialBody: string
   onBody: (body: string) => void
   onSubmit: (body: string) => Promise<void>
   onCancel: () => void
 }
 
-export function Composer({ range, body, onBody, onSubmit, onCancel }: ComposerProps) {
+export function Composer({ range, initialBody, onBody, onSubmit, onCancel }: ComposerProps) {
+  const [body, setBody] = useState(initialBody)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+
+  // The diff view attaches the composer to the page a few frames after it mounts; focus() does nothing before.
+  useEffect(() => {
+    let frames = 0
+    let frame = requestAnimationFrame(function focus() {
+      const el = textarea.current
+      if (el?.isConnected && el.getClientRects().length > 0) el.focus()
+      else if (frames++ < 30) frame = requestAnimationFrame(focus)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   async function submit() {
     if (!body.trim() || saving) return
@@ -132,11 +146,14 @@ export function Composer({ range, body, onBody, onSubmit, onCancel }: ComposerPr
       <textarea
         className="form-control"
         value={body}
-        onChange={(e) => onBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value)
+          onBody(e.target.value)
+        }}
         onKeyDown={onKeyDown}
+        ref={textarea}
         placeholder="Leave a comment for the agent"
         aria-label="Comment"
-        autoFocus
       />
       {error && <p className="inline-error">{error}</p>}
       <div className="composer-actions">

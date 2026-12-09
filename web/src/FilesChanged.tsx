@@ -1,40 +1,60 @@
-import type { DiffLine, FileDiff, Hunk, NewReviewComment, ReviewComment, Side } from '@kaizen/server/types'
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from '@primer/octicons-react'
-import { Fragment, useEffect, useState, type MouseEvent } from 'react'
+import type { FileDiff as FileChange, NewReviewComment, ReviewComment } from '@kaizen/server/types'
+import {
+  getFiletypeFromFileName,
+  preloadHighlighter,
+  processFile,
+  VirtualizedFileDiff,
+  Virtualizer,
+  type DiffLineAnnotation,
+  type SelectedLineRange,
+} from '@pierre/diffs'
+import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
+import { ChevronDownIcon, ChevronRightIcon } from '@primer/octicons-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer } from './Comment.tsx'
-import { lineRange } from './lines.ts'
+import {
+  indexLines,
+  lineRange,
+  scrollTarget,
+  selectedLines,
+  toAnnotationSide,
+  toSelectedLineRange,
+  type Lines,
+} from './lines.ts'
 
-type Anchor = { path: string; side: Side; line: number }
+type DiffStyle = 'unified' | 'split'
 
-function anchorOf(path: string, line: DiffLine): Anchor {
-  return line.kind === 'del'
-    ? { path, side: 'old', line: line.oldLine! }
-    : { path, side: 'new', line: line.newLine! }
+const THEME = 'github-light-default'
+const HIGHLIGHTER = 'highlights' as const
+
+// Styles inside Pierre's shadow root. Pierre mixes each diff colour with the background; at 0% the Primer
+// tokens set in index.css apply unchanged.
+const PRIMER_CSS = `
+  [data-background] :is([data-line], [data-column-number], [data-gutter-buffer], [data-no-newline]) { --mix-light: 0%; }
+  [data-utility-button] { color: var(--fgColor-onEmphasis); background-color: var(--bgColor-accent-emphasis); }
+`
+
+const DIFF_STYLE_KEY = 'kaizen:diff-style'
+
+const NO_COMMENTS: ReviewComment[] = []
+
+function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
+  const [style, setStyle] = useState<DiffStyle>(() =>
+    localStorage.getItem(DIFF_STYLE_KEY) === 'split' ? 'split' : 'unified',
+  )
+  const save = (next: DiffStyle) => {
+    localStorage.setItem(DIFF_STYLE_KEY, next)
+    setStyle(next)
+  }
+  return [style, save]
 }
 
-function anchorKey({ path, side, line }: Anchor): string {
-  return `${path}:${side}:${line}`
-}
-
-/** Lines `from` to `to` of one hunk, by index; `from` is where the selection started, so `to` can come before it. */
-type Selection = { path: string; hunk: number; from: number; to: number }
-
-function bounds({ from, to }: Selection): [number, number] {
-  return [Math.min(from, to), Math.max(from, to)]
-}
-
-function commentOn(path: string, hunk: Hunk, selection: Selection, body: string): NewReviewComment {
-  const [lo, hi] = bounds(selection)
-  const end = anchorOf(path, hunk.lines[hi])
-  const start = lo < hi ? anchorOf(path, hunk.lines[lo]) : null
-  return { ...end, startSide: start?.side ?? null, startLine: start?.line ?? null, body }
-}
-
-const MARKERS = { add: '+', del: '-', context: ' ' } as const
+/** The lines picked in one file, where the comment composer opens. */
+type Selection = Lines & { path: string }
 
 /** `focusComment` is scrolled into view and highlighted. */
 type Props = {
-  files: FileDiff[]
+  files: FileChange[]
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   focusComment: number | null
@@ -44,90 +64,175 @@ type Props = {
 
 export function FilesChanged({ files, comments, roundOf, focusComment, onAdd, onDelete }: Props) {
   const [selection, setSelection] = useState<Selection | null>(null)
-  const [dragging, setDragging] = useState(false)
-  const [draft, setDraft] = useState('')
-  const byAnchor = Map.groupBy(comments, (c) => anchorKey(c))
+  // Held outside state so typing re-renders only the composer.
+  const draft = useRef('')
+  const [diffStyle, setDiffStyle] = useDiffStyle()
+  const byPath = useMemo(() => Map.groupBy(comments, (c) => c.path), [comments])
+  const highlighterReady = useHighlighter(files)
 
-  useEffect(() => {
-    if (focusComment !== null) document.getElementById(`comment-${focusComment}`)?.scrollIntoView({ block: 'center' })
-  }, [focusComment])
-
-  useEffect(() => {
-    if (!dragging) return
-    const stop = () => setDragging(false)
-    addEventListener('mouseup', stop)
-    return () => removeEventListener('mouseup', stop)
-  }, [dragging])
-
-  function select(path: string, hunk: number, index: number, extend: boolean) {
-    if (extend && selection?.path === path && selection.hunk === hunk) {
-      setSelection({ ...selection, to: index })
-    } else {
-      setSelection({ path, hunk, from: index, to: index })
-      setDraft('')
-    }
-  }
-
-  function close() {
-    setSelection(null)
-    setDraft('')
+  function select(path: string, lines: Lines | null) {
+    setSelection(lines && { ...lines, path })
+    draft.current = ''
   }
 
   async function add(comment: NewReviewComment) {
     await onAdd(comment)
-    close()
+    setSelection(null)
+    draft.current = ''
   }
 
   return (
-    <div>
-      {files.map((file) => (
+    <WindowVirtualizer>
+      <div className="files-toolbar">
+        <div className="segmented" role="group" aria-label="Diff view">
+          {(['unified', 'split'] as const).map((style) => (
+            <button key={style} className="segmented-item" aria-pressed={diffStyle === style} onClick={() => setDiffStyle(style)}>
+              {style === 'unified' ? 'Unified' : 'Split'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {highlighterReady && files.map((file) => (
         <FileView
           key={file.path}
           file={file}
-          byAnchor={byAnchor}
+          diffStyle={diffStyle}
+          comments={byPath.get(file.path) ?? NO_COMMENTS}
           selection={selection?.path === file.path ? selection : null}
-          dragging={dragging}
           draft={draft}
           roundOf={roundOf}
           focusComment={focusComment}
-          onSelect={(hunk, index, extend) => select(file.path, hunk, index, extend)}
-          onDragStart={() => setDragging(true)}
-          onDraft={setDraft}
-          onClose={close}
+          onSelect={(lines) => select(file.path, lines)}
           onAdd={add}
           onDelete={onDelete}
         />
       ))}
-    </div>
+    </WindowVirtualizer>
   )
 }
 
+/**
+ * True once the theme and the files' languages have loaded. A file that mounts before then has no height,
+ * so the virtualizer counts every file as on screen and renders them all.
+ */
+function useHighlighter(files: FileChange[]): boolean {
+  const langs = useMemo(() => [...new Set(files.map((f) => getFiletypeFromFileName(f.path)))].sort(), [files])
+  const key = langs.join(' ')
+  const [loaded, setLoaded] = useState<string | null>(null)
+  useEffect(() => {
+    let current = true
+    // A failed load still shows the files, unhighlighted.
+    preloadHighlighter({ themes: [THEME], langs, preferredHighlighter: HIGHLIGHTER }).finally(
+      () => current && setLoaded(key),
+    )
+    return () => {
+      current = false
+    }
+  }, [langs, key])
+  return loaded === key
+}
+
+/** Renders only the diff lines near the window's viewport. */
+function WindowVirtualizer({ children }: { children: ReactNode }) {
+  const [virtualizer] = useState(() => new Virtualizer())
+  // A new ref callback on each render would reattach, and cleanUp() forgets every connected file.
+  const attach = useCallback(() => {
+    virtualizer.setup(document)
+    return () => virtualizer.cleanUp()
+  }, [virtualizer])
+  return (
+    <VirtualizerContext.Provider value={virtualizer}>
+      <div ref={attach}>{children}</div>
+    </VirtualizerContext.Provider>
+  )
+}
+
+/** The comments that end on one line, and whether the composer opens under it. */
+type Thread = { comments: ReviewComment[]; composing: boolean }
+
 type FileViewProps = {
-  file: FileDiff
-  byAnchor: Map<string, ReviewComment[]>
-  selection: Selection | null
-  dragging: boolean
-  draft: string
+  file: FileChange
+  diffStyle: DiffStyle
+  comments: ReviewComment[]
+  selection: Lines | null
+  draft: RefObject<string>
   roundOf: (runId: number) => number
   focusComment: number | null
-  onSelect: (hunk: number, index: number, extend: boolean) => void
-  onDragStart: () => void
-  onDraft: (body: string) => void
-  onClose: () => void
+  onSelect: (lines: Lines | null) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
 }
 
 function FileView(props: FileViewProps) {
-  const { file, byAnchor, selection, dragging, draft, roundOf, focusComment } = props
-  const { onSelect, onDragStart, onDraft, onClose, onAdd, onDelete } = props
+  const { file, diffStyle, comments, selection, draft, roundOf, focusComment } = props
+  const { onSelect, onAdd, onDelete } = props
   const [open, setOpen] = useState(true)
-  const lines = file.hunks.flatMap((h) => h.lines)
-  const added = lines.filter((l) => l.kind === 'add').length
-  const removed = lines.filter((l) => l.kind === 'del').length
+  const article = useRef<HTMLElement>(null)
+  const instance = useRef<VirtualizedFileDiff<Thread> | null>(null)
+  const pendingScroll = useRef<number | null>(null)
+  const diff = useMemo(() => (file.binary ? null : (processFile(file.patch) ?? null)), [file.binary, file.patch])
+  const index = useMemo(() => diff && indexLines(diff), [diff])
+  const added = diff?.hunks.reduce((sum, h) => sum + h.additionLines, 0) ?? 0
+  const removed = diff?.hunks.reduce((sum, h) => sum + h.deletionLines, 0) ?? 0
+
+  const pick = useStableCallback((range: SelectedLineRange | null) => {
+    onSelect(range && index && selectedLines(range, index))
+  })
+
+  // Lines far from the viewport are not rendered, so a linked comment is reached through Pierre's scroll.
+  const focused = comments.find((c) => c.id === focusComment)
+  const focusLine = focused && index ? scrollTarget(focused, index) : null
+  useEffect(() => {
+    if (focusLine === null) return
+    if (instance.current) instance.current.scrollToLine(focusLine, 'center', () => {})
+    else {
+      pendingScroll.current = focusLine
+      article.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [focusLine])
+  const rendered = useStableCallback((_: HTMLElement, rendered: unknown) => {
+    if (!(rendered instanceof VirtualizedFileDiff)) return
+    instance.current = rendered
+    if (pendingScroll.current !== null) rendered.scrollToLine(pendingScroll.current, 'center', () => {})
+    pendingScroll.current = null
+  })
+  const options = useMemo<FileDiffOptions<Thread, undefined>>(
+    () => ({
+      theme: THEME,
+      themeType: 'light',
+      preferredHighlighter: HIGHLIGHTER,
+      diffStyle,
+      diffIndicators: 'classic',
+      overflow: 'wrap',
+      unsafeCSS: PRIMER_CSS,
+      disableFileHeader: true,
+      enableLineSelection: true,
+      enableGutterUtility: true,
+      onGutterUtilityClick: pick,
+      onLineSelectionEnd: pick,
+      onPostRender: rendered,
+    }),
+    [diffStyle, pick, rendered],
+  )
+
+  const annotations = useMemo(() => {
+    const threads = new Map<string, DiffLineAnnotation<Thread>>()
+    const at = ({ side, line }: Pick<Lines, 'side' | 'line'>) => {
+      const key = `${side}:${line}`
+      if (!threads.has(key)) {
+        threads.set(key, { side: toAnnotationSide(side), lineNumber: line, metadata: { comments: [], composing: false } })
+      }
+      return threads.get(key)!.metadata
+    }
+    for (const comment of comments) at(comment).comments.push(comment)
+    if (selection) at(selection).composing = true
+    return [...threads.values()]
+  }, [comments, selection])
+
+  const selected = useMemo(() => selection && toSelectedLineRange(selection), [selection])
 
   return (
-    <article className={`file ${open ? '' : 'file-collapsed'}`}>
+    <article ref={article} className={`file ${open ? '' : 'file-collapsed'}`}>
       <header className="file-header">
         <button
           className="btn btn-invisible btn-sm"
@@ -153,88 +258,37 @@ function FileView(props: FileViewProps) {
         {file.status !== 'modified' && <span className="label">{file.status}</span>}
       </header>
       {open && file.binary && <p className="file-note">Binary file not shown.</p>}
-      {open && !file.binary && file.hunks.length === 0 && <p className="file-note">File renamed without changes.</p>}
-      {open && file.hunks.length > 0 && (
-        <div className="diff-scroll">
-        <table className={`diff ${dragging ? 'diff-selecting' : ''}`}>
-          <tbody>
-            {file.hunks.map((hunk, h) => {
-              const picked = selection?.hunk === h ? selection : null
-              const [lo, hi] = picked ? bounds(picked) : [-1, -1]
-              return (
-                <Fragment key={hunk.header}>
-                  <tr className="hunk">
-                    <td className="num" colSpan={2} />
-                    <td className="code">{hunk.header}</td>
-                  </tr>
-                  {hunk.lines.map((line, i) => {
-                    const anchor = anchorOf(file.path, line)
-                    const thread = byAnchor.get(anchorKey(anchor)) ?? []
-                    const composing = picked && !dragging && i === hi
-                    // Selecting starts on mouse down so a drag can extend it; preventDefault stops it selecting text.
-                    const press = (event: MouseEvent) => {
-                      if (event.button !== 0) return
-                      event.preventDefault()
-                      onSelect(h, i, event.shiftKey)
-                      if (!event.shiftKey) onDragStart()
-                    }
-                    return (
-                      <Fragment key={i}>
-                        <tr
-                          className={`${line.kind} ${i >= lo && i <= hi ? 'selected' : ''}`}
-                          onMouseEnter={dragging && picked ? () => onSelect(h, i, true) : undefined}
-                        >
-                          <td className="num" onMouseDown={press}>{line.oldLine}</td>
-                          <td className="num" onMouseDown={press}>{line.newLine}</td>
-                          <td className="code">
-                            <button
-                              className="add-line-comment"
-                              onMouseDown={press}
-                              onClick={(event) => event.detail === 0 && onSelect(h, i, event.shiftKey)}
-                              aria-label={`Comment on line ${anchor.line}`}
-                              title="Drag or shift-click to comment on several lines"
-                            >
-                              <PlusIcon size={16} />
-                            </button>
-                            <span className="marker">{MARKERS[line.kind]}</span>
-                            {line.text}
-                          </td>
-                        </tr>
-                        {(thread.length > 0 || composing) && (
-                          <tr className="thread-row">
-                            <td colSpan={3}>
-                              <div className="thread">
-                                {thread.map((c) => (
-                                  <CommentBox
-                                    key={c.id}
-                                    comment={c}
-                                    roundOf={roundOf}
-                                    focused={c.id === focusComment}
-                                    onDelete={onDelete}
-                                  />
-                                ))}
-                                {composing && (
-                                  <Composer
-                                    range={lineRange(commentOn(file.path, hunk, picked, ''))}
-                                    body={draft}
-                                    onBody={onDraft}
-                                    onSubmit={(body) => onAdd(commentOn(file.path, hunk, picked, body))}
-                                    onCancel={onClose}
-                                  />
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    )
-                  })}
-                </Fragment>
-              )
-            })}
-          </tbody>
-        </table>
-        </div>
+      {open && diff?.hunks.length === 0 && <p className="file-note">File renamed without changes.</p>}
+      {open && diff && diff.hunks.length > 0 && (
+        <FileDiff<Thread>
+          className="diff"
+          fileDiff={diff}
+          options={options}
+          selectedLines={selected}
+          lineAnnotations={annotations}
+          renderAnnotation={({ metadata }) => (
+            <div className="thread">
+              {metadata.comments.map((c) => (
+                <CommentBox
+                  key={c.id}
+                  comment={c}
+                  roundOf={roundOf}
+                  focused={c.id === focusComment}
+                  onDelete={onDelete}
+                />
+              ))}
+              {metadata.composing && selection && (
+                <Composer
+                  range={lineRange(selection)}
+                  initialBody={draft.current}
+                  onBody={(body) => (draft.current = body)}
+                  onSubmit={(body) => onAdd({ ...selection, path: file.path, body })}
+                  onCancel={() => onSelect(null)}
+                />
+              )}
+            </div>
+          )}
+        />
       )}
     </article>
   )

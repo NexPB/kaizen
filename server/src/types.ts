@@ -16,26 +16,13 @@ export type PullRequest = {
 
 export type FileStatus = "added" | "deleted" | "modified" | "renamed";
 
-/** `oldLine` is null for additions and `newLine` is null for deletions. */
-export type DiffLine = {
-  kind: "context" | "add" | "del";
-  oldLine: number | null;
-  newLine: number | null;
-  text: string;
-};
-
-export type Hunk = {
-  header: string;
-  lines: DiffLine[];
-};
-
-/** `oldPath` differs from `path` only when the file was renamed. */
+/** `oldPath` differs from `path` only when the file was renamed. `patch` is the file's section of `git diff`, headers included. */
 export type FileDiff = {
   path: string;
   oldPath: string;
   status: FileStatus;
   binary: boolean;
-  hunks: Hunk[];
+  patch: string;
 };
 
 /** `old` anchors to a deleted line's old number; `new` anchors to an added or context line's new number. */

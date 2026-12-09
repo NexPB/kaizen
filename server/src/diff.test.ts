@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { parseUnifiedDiff } from "./diff.ts";
 
-test("numbers lines on both sides and reads file status", () => {
-  const diff = [
+test("splits files and reads their status", () => {
+  const changed = [
     "diff --git a/lib/a.ex b/lib/a.ex",
     "index 1..2 100644",
     "--- a/lib/a.ex",
@@ -10,31 +10,19 @@ test("numbers lines on both sides and reads file status", () => {
     "@@ -10,3 +10,3 @@ defmodule A do",
     " keep",
     "-old",
-    "+new",
+    "+new file mode",
     " keep",
     "\\ No newline at end of file",
-    "diff --git a/b.txt b/c.txt",
-    "similarity index 90%",
-    "rename from b.txt",
-    "rename to c.txt",
-    "diff --git a/new.ts b/new.ts",
-    "new file mode 100644",
-    "--- /dev/null",
-    "+++ b/new.ts",
-    "@@ -0,0 +1 @@",
-    "+hello",
-    "",
-  ].join("\n");
+  ];
+  const renamed = ["diff --git a/b.txt b/c.txt", "similarity index 90%", "rename from b.txt", "rename to c.txt"];
+  const binary = ["diff --git a/i.png b/i.png", "index 1..2 100644", "Binary files a/i.png and b/i.png differ"];
+  const added = ["diff --git a/new.ts b/new.ts", "new file mode 100644", "--- /dev/null", "+++ b/new.ts", "@@ -0,0 +1 @@", "+hello"];
+  const diff = [...changed, ...renamed, ...binary, ...added, ""].join("\n");
 
-  const [a, renamed, added] = parseUnifiedDiff(diff);
-
-  expect(a!.hunks[0]!.lines).toEqual([
-    { kind: "context", oldLine: 10, newLine: 10, text: "keep" },
-    { kind: "del", oldLine: 11, newLine: null, text: "old" },
-    { kind: "add", oldLine: null, newLine: 11, text: "new" },
-    { kind: "context", oldLine: 12, newLine: 12, text: "keep" },
+  expect(parseUnifiedDiff(diff)).toEqual([
+    { path: "lib/a.ex", oldPath: "lib/a.ex", status: "modified", binary: false, patch: `${changed.join("\n")}\n` },
+    { path: "c.txt", oldPath: "b.txt", status: "renamed", binary: false, patch: `${renamed.join("\n")}\n` },
+    { path: "i.png", oldPath: "i.png", status: "modified", binary: true, patch: `${binary.join("\n")}\n` },
+    { path: "new.ts", oldPath: "new.ts", status: "added", binary: false, patch: `${added.join("\n")}\n` },
   ]);
-  expect(renamed).toMatchObject({ status: "renamed", oldPath: "b.txt", path: "c.txt", hunks: [] });
-  expect(added).toMatchObject({ status: "added", path: "new.ts" });
-  expect(added!.hunks[0]!.lines).toEqual([{ kind: "add", oldLine: null, newLine: 1, text: "hello" }]);
 });
