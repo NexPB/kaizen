@@ -527,6 +527,21 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 
 .comment-focused { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
 .comment-focused .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-emphasis); }
+.comment-reply {
+  padding: var(--base-size-8) var(--base-size-16);
+  overflow-wrap: anywhere;
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.comment-reply .comment-meta { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.comment-reply .comment-meta > svg { color: var(--fgColor-muted); }
+.comment-reply .comment-meta strong { color: var(--fgColor-default); }
+.comment-reply .comment-meta code {
+  padding: 0.2em 0.4em;
+  font-size: 85%;
+  background: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.comment-reply .markdown { margin-top: var(--base-size-4); }
 .comment-agent { border-color: var(--borderColor-accent-muted); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
 

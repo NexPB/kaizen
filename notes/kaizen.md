@@ -21,5 +21,7 @@
 - 12-09 a second instance runs beside the user's with `PORT=4200 KAIZEN_DATA=… bun src/index.ts` and `KAIZEN_SERVER_PORT=4200 bunx vite --port 4201 --bypass-lock`
 - 12-09 agent env = `mise install` + `mise env --json` in the worktree with `MISE_TRUSTED_CONFIG_PATHS=<worktree>`, never `mise trust`; mise is required like `gh` and `claude`
 - 12-09 worktrees get the clone's gitignored `deps`/`_build`/`node_modules`/`.env` via `cp -cR` (APFS clone) where missing; what the agent may run comes from the repo's committed `.claude/settings.json`, Kaizen's own list stays git-only
+- 12-09 `comment_runs` records every run a comment was sent to and is never cleared; whether a comment was accepted, followed up or discarded is derived from it, `agent_runs.outcome` and round comments' SHAs, not stored
+- 12-09 agent reports per comment via `--json-schema`; the CLI puts it in the result message's `structured_output` (and JSON in `result`) through a `StructuredOutput` tool call that needs no allow-listing; reply lives on `comment_runs` (action, reason, commits JSON of full SHAs); entries whose id or commits don't match the round are dropped and logged as run events
 
 **Next:** a real round on PR 216; env prep (seed ~11s first time, `mise install` up to ~11s) shows nothing in the round until the agent's first event

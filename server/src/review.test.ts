@@ -2,7 +2,18 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishRun, getRun, insertComment, listComments, setRunStartSha, startRun, upsertPullRequest } from "./db.ts";
+import {
+  finishRun,
+  getRun,
+  insertComment,
+  listCommentRuns,
+  listComments,
+  listReplies,
+  recordReplies,
+  setRunStartSha,
+  startRun,
+  upsertPullRequest,
+} from "./db.ts";
 import { git, headSha } from "./git.ts";
 import { approveAndPush, discard, ReviewError } from "./review.ts";
 
@@ -124,4 +135,26 @@ test("discarding resets the worktree to the round's start and returns its commen
   expect(comments.find((c) => c.path === "c.txt")!.runId).toBeNull();
   expect(comments.find((c) => c.path === "b.txt")!.runId).toBe(round1.id);
   expect((await refusal(discard(round2.id))).message).toBe("This round was already discarded");
+});
+
+test("a comment keeps every run it was sent to after a discard and a re-send", async () => {
+  const { pr, wt, round2 } = await setup();
+  await discard(round2.id);
+  const comment = listComments(pr.id).find((c) => c.path === "c.txt")!;
+
+  const { run: resent } = startRun(pr.id, wt)!;
+
+  expect(listCommentRuns(comment.id)).toEqual([round2.id, resent.id]);
+});
+
+test("a run's replies are kept on the attempt they describe", async () => {
+  const { pr, round1, round2 } = await setup();
+  const [b, c] = listComments(pr.id);
+  recordReplies(round2.id, [
+    { commentId: c!.id, action: "changed", reason: "Done.", commits: [round2.end] },
+    { commentId: b!.id, action: "declined", reason: "Not in this run.", commits: [] },
+  ]);
+
+  expect(listReplies(round2.id)).toEqual([{ commentId: c!.id, action: "changed", reason: "Done.", commits: [round2.end] }]);
+  expect(listReplies(round1.id)).toEqual([]);
 });

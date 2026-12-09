@@ -133,7 +133,11 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
       <div className="timeline">
         {comments.map((c) => (
           <TimelineItem key={c.id} icon={<CommentIcon size={16} />}>
-            <CommentBox comment={c} locationHref={hrefOf(c)} />
+            <CommentBox
+              comment={c}
+              locationHref={hrefOf(c)}
+              reply={detail?.replies.find((r) => r.commentId === c.id)}
+            />
           </TimelineItem>
         ))}
         <TimelineItem icon={<HubotIcon size={16} />}>

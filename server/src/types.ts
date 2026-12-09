@@ -107,8 +107,18 @@ export type RunCommit = {
   subject: string;
 };
 
+export type ReplyAction = "changed" | "no_change" | "declined";
+
+/** What the agent reported doing with one comment in one run. `commits` holds full SHAs and is empty unless `changed`. */
+export type CommentReply = {
+  commentId: number;
+  action: ReplyAction;
+  reason: string;
+  commits: string[];
+};
+
 /** `commits` lists the run's commits oldest first, read from its worktree. */
-export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[] };
+export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[]; replies: CommentReply[] };
 
 export type PullRequestDetail = {
   pr: PullRequest;

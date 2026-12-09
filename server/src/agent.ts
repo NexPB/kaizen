@@ -3,13 +3,23 @@ import {
   appendRunEvent,
   dataDir,
   finishRun,
+  recordReplies,
   releaseComments,
   setRunStartSha,
   startRun,
 } from "./db.ts";
 import { exec } from "./exec.ts";
-import { headSha, prepareWorktree, seedIgnored } from "./git.ts";
-import type { AgentRun, PullRequest, Repo, ReviewComment, RunEvent, Side } from "./types.ts";
+import { headSha, listCommits, prepareWorktree, seedIgnored } from "./git.ts";
+import type {
+  AgentRun,
+  CommentReply,
+  PullRequest,
+  ReplyAction,
+  Repo,
+  ReviewComment,
+  RunEvent,
+  Side,
+} from "./types.ts";
 
 const ALLOWED_TOOLS = [
   "Read",
@@ -44,12 +54,22 @@ async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest
   try {
     await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef);
     await seedIgnored(repo.clonePath, run.worktreePath);
-    setRunStartSha(run.id, await headSha(run.worktreePath));
+    const startSha = await headSha(run.worktreePath);
+    setRunStartSha(run.id, startSha);
     const env = await agentEnv(run.worktreePath);
     const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments));
     const endSha = await headSha(run.worktreePath);
     if (outcome.ok) {
-      finishRun(run.id, { status: "succeeded", endSha, result: outcome.result, error: null });
+      let result = outcome.result;
+      if (outcome.report !== undefined) {
+        const made = (await listCommits(run.worktreePath, startSha, endSha)).map((c) => c.sha);
+        const { replies, problems } = parseReport(outcome.report, comments.map((c) => c.id), made);
+        recordReplies(run.id, replies);
+        for (const problem of problems) appendRunEvent(run.id, "text", problem);
+        // With a report, `result` is the report's JSON; the replies stand in for it.
+        result = null;
+      }
+      finishRun(run.id, { status: "succeeded", endSha, result, error: null });
     } else {
       releaseComments(run.id);
       finishRun(run.id, { status: "failed", endSha, result: outcome.result, error: outcome.error });
@@ -82,9 +102,9 @@ function location(c: ReviewComment): string {
 }
 
 export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string {
-  const items = comments.map((c, i) => {
+  const items = comments.map((c) => {
     const body = c.body.split("\n").map((l) => `   > ${l}`).join("\n");
-    return `${i + 1}. ${c.path}, ${location(c)}\n${body}`;
+    return `#${c.id} ${c.path}, ${location(c)}\n${body}`;
   });
 
   return [
@@ -98,10 +118,84 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
     "",
     "For each comment:",
     "- Change the code to address it, then commit only that change with a message that says what changed.",
-    "- If it needs no code change, or you disagree with it, change nothing and say why in your final reply.",
+    "- If it needs no code change, or you disagree with it, change nothing.",
     "",
-    "Do not push. End with one line per comment number saying what you did.",
+    "Do not push. Report on every comment by its # id: `changed` with the SHAs of the commits you made for it,",
+    "or `no_change` or `declined` with no commits, and a reason of one or two sentences.",
   ].join("\n");
+}
+
+const ACTIONS: readonly ReplyAction[] = ["changed", "no_change", "declined"];
+
+export const REPORT_SCHEMA = {
+  type: "object",
+  properties: {
+    comments: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "integer", description: "The comment's # id" },
+          action: { type: "string", enum: ACTIONS },
+          commits: { type: "array", items: { type: "string" }, description: "SHAs of this comment's commits" },
+          reason: { type: "string" },
+        },
+        required: ["id", "action", "commits", "reason"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["comments"],
+  additionalProperties: false,
+};
+
+/**
+ * Checks the agent's report against the comments it was sent and the full SHAs of the commits it `made`.
+ * Returns a reply per entry that passes, with SHAs expanded, and one problem per entry dropped or comment missed.
+ */
+export function parseReport(
+  report: unknown,
+  sentIds: number[],
+  made: string[],
+): { replies: CommentReply[]; problems: string[] } {
+  const entries = (report as { comments?: unknown } | null)?.comments;
+  if (!Array.isArray(entries)) return { replies: [], problems: ["The agent's report has no comments list"] };
+
+  const replies: CommentReply[] = [];
+  const problems: string[] = [];
+  const reported = new Set<unknown>();
+  for (const entry of entries as Record<string, unknown>[]) {
+    const checked = checkEntry(entry ?? {}, sentIds, made, reported);
+    reported.add(entry?.id);
+    if (typeof checked === "string") problems.push(`Ignored the agent's report on #${entry?.id}: ${checked}`);
+    else replies.push(checked);
+  }
+  for (const id of sentIds) {
+    if (!reported.has(id)) problems.push(`The agent did not report on #${id}`);
+  }
+  return { replies, problems };
+}
+
+/** Returns the reply `entry` describes, or why it cannot be trusted. */
+function checkEntry(
+  { id, action, reason, commits }: Record<string, unknown>,
+  sentIds: number[],
+  made: string[],
+  reported: Set<unknown>,
+): CommentReply | string {
+  if (typeof id !== "number" || !sentIds.includes(id)) return "no such comment in this round";
+  if (reported.has(id)) return "reported twice";
+  if (!ACTIONS.includes(action as ReplyAction)) return `unknown action ${String(action)}`;
+  if (typeof reason !== "string" || !Array.isArray(commits)) return "missing reason or commits";
+  if ((action === "changed") !== (commits.length > 0)) return `${action} with ${commits.length} commits`;
+
+  const full: string[] = [];
+  for (const sha of commits) {
+    const matches = typeof sha === "string" && sha.length >= 7 ? made.filter((m) => m.startsWith(sha.toLowerCase())) : [];
+    if (matches.length !== 1) return `commit ${String(sha)} is not one this round made`;
+    full.push(matches[0]!);
+  }
+  return { commentId: id, action: action as ReplyAction, reason: reason.trim(), commits: full };
 }
 
 /**
@@ -120,7 +214,10 @@ export async function agentEnv(cwd: string): Promise<Record<string, string>> {
   return { ...base, ...miseEnv } as Record<string, string>;
 }
 
-type Outcome = { ok: true; result: string | null } | { ok: false; result: string | null; error: string };
+/** `report` is the structured output, absent when the CLI gave none. */
+type Outcome =
+  | { ok: true; result: string | null; report?: unknown }
+  | { ok: false; result: string | null; error: string };
 
 async function runClaude(runId: number, cwd: string, env: Record<string, string>, prompt: string): Promise<Outcome> {
   const proc = Bun.spawn(
@@ -131,12 +228,14 @@ async function runClaude(runId: number, cwd: string, env: Record<string, string>
       "--verbose",
       "--permission-mode", "acceptEdits",
       "--disallowedTools", "Bash(git push:*)",
+      "--json-schema", JSON.stringify(REPORT_SCHEMA),
       "--allowedTools", ...ALLOWED_TOOLS,
     ],
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe" },
   );
 
   let result: string | null = null;
+  let report: unknown;
   let isError = false;
   const stderr = new Response(proc.stderr).text();
 
@@ -150,6 +249,7 @@ async function runClaude(runId: number, cwd: string, env: Record<string, string>
     for (const event of toEvents(message, cwd)) appendRunEvent(runId, event.kind, event.text);
     if (message.type === "result") {
       result = message.result ?? null;
+      report = message.structured_output;
       isError = message.is_error === true;
     }
   }
@@ -157,7 +257,7 @@ async function runClaude(runId: number, cwd: string, env: Record<string, string>
   const code = await proc.exited;
   if (code !== 0) return { ok: false, result, error: (await stderr).trim() || `claude exited with ${code}` };
   if (isError) return { ok: false, result, error: "The agent ended with an error" };
-  return { ok: true, result };
+  return { ok: true, result, report };
 }
 
 async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -187,6 +287,7 @@ type StreamMessage = {
   type: string;
   message?: { content?: ContentBlock[] };
   result?: string;
+  structured_output?: unknown;
   is_error?: boolean;
 };
 
@@ -198,7 +299,8 @@ export function toEvents(message: StreamMessage, cwd: string): Omit<RunEvent, "s
     if (block.type === "text" && block.text?.trim()) {
       return [{ kind: "text", text: block.text.trim() }];
     }
-    if (block.type === "tool_use" && block.name) {
+    // The CLI delivers --json-schema output as a StructuredOutput tool call; the run keeps it as the report.
+    if (block.type === "tool_use" && block.name && block.name !== "StructuredOutput") {
       return [{ kind: "tool", text: `${block.name} ${describeInput(block.input ?? {}, cwd)}`.trim() }];
     }
     return [];

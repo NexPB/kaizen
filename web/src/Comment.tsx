@@ -1,6 +1,6 @@
-import type { ReviewComment } from '@kaizen/server/types'
-import { TrashIcon } from '@primer/octicons-react'
-import { useState, type KeyboardEvent } from 'react'
+import type { CommentReply, ReplyAction, ReviewComment } from '@kaizen/server/types'
+import { HubotIcon, TrashIcon } from '@primer/octicons-react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { timeAgo } from './time.ts'
@@ -8,16 +8,18 @@ import { timeAgo } from './time.ts'
 /**
  * `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen.
  * `locationHref` shows the comment's file and line, linked to the diff it was made on.
+ * `reply` shows what the agent reported doing with the comment, under it in the same box.
  */
 type CommentBoxProps = {
   comment: ReviewComment
   roundOf?: (runId: number) => number
   locationHref?: string
   focused?: boolean
+  reply?: CommentReply
   onDelete?: (id: number) => void
 }
 
-export function CommentBox({ comment, roundOf, locationHref, focused, onDelete }: CommentBoxProps) {
+export function CommentBox({ comment, roundOf, locationHref, focused, reply, onDelete }: CommentBoxProps) {
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
   return (
@@ -59,7 +61,38 @@ export function CommentBox({ comment, roundOf, locationHref, focused, onDelete }
         )}
       </header>
       <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
+      {reply && <AgentReply reply={reply} />}
     </article>
+  )
+}
+
+const ACTION_LABELS: Record<ReplyAction, ReactNode> = {
+  changed: <span className="label label-success">Changed</span>,
+  no_change: <span className="label">No change</span>,
+  declined: <span className="label label-attention">Declined</span>,
+}
+
+function AgentReply({ reply }: { reply: CommentReply }) {
+  return (
+    <div className="comment-reply">
+      <div className="comment-meta">
+        <HubotIcon size={16} />
+        <strong>Agent</strong>
+        {ACTION_LABELS[reply.action]}
+        {reply.commits.length > 0 && (
+          <span>
+            in{' '}
+            {reply.commits.map((sha, i) => (
+              <span key={sha}>
+                {i > 0 && ', '}
+                <code title={sha}>{sha.slice(0, 7)}</code>
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="markdown"><Markdown>{reply.reason}</Markdown></div>
+    </div>
   )
 }
 

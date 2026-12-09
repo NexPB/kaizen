@@ -5,8 +5,10 @@ import type { PullRequestMeta, PullRequestRef } from "./github.ts";
 import type {
   AgentRun,
   AgentRunDetail,
+  CommentReply,
   NewReviewComment,
   PullRequest,
+  ReplyAction,
   Repo,
   ReviewComment,
   RunEvent,
@@ -97,6 +99,20 @@ addColumn("review_comments", "base_sha", "TEXT");
 addColumn("review_comments", "start_side", "TEXT CHECK (start_side IN ('old', 'new'))");
 addColumn("review_comments", "start_line", "INTEGER");
 addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
+
+// Every run a comment was sent to; review_comments.run_id holds only the current one and is cleared on release.
+db.run(`
+  CREATE TABLE IF NOT EXISTS comment_runs (
+    comment_id INTEGER NOT NULL REFERENCES review_comments (id) ON DELETE CASCADE,
+    run_id INTEGER NOT NULL REFERENCES agent_runs (id) ON DELETE CASCADE,
+    PRIMARY KEY (comment_id, run_id)
+  )
+`);
+// Attempts released before this table existed are lost.
+db.run("INSERT OR IGNORE INTO comment_runs (comment_id, run_id) SELECT id, run_id FROM review_comments WHERE run_id IS NOT NULL");
+addColumn("comment_runs", "action", "TEXT CHECK (action IN ('changed', 'no_change', 'declined'))");
+addColumn("comment_runs", "reason", "TEXT");
+addColumn("comment_runs", "commits", "TEXT");
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -319,7 +335,29 @@ export function getRunDetail(id: number): Omit<AgentRunDetail, "commits"> | null
   const events = db
     .query<RunEvent, [number]>("SELECT seq, kind, text FROM agent_run_events WHERE run_id = ? ORDER BY seq")
     .all(id);
-  return { ...toRun(row), events };
+  return { ...toRun(row), events, replies: listReplies(id) };
+}
+
+type ReplyRow = { comment_id: number; action: ReplyAction; reason: string; commits: string };
+
+export function listReplies(runId: number): CommentReply[] {
+  return db
+    .query<ReplyRow, [number]>(
+      "SELECT comment_id, action, reason, commits FROM comment_runs WHERE run_id = ? AND action IS NOT NULL ORDER BY comment_id",
+    )
+    .all(runId)
+    .map((r) => ({ commentId: r.comment_id, action: r.action, reason: r.reason, commits: JSON.parse(r.commits) }));
+}
+
+export function recordReplies(runId: number, replies: CommentReply[]): void {
+  const update = db.query<unknown, Params>(
+    "UPDATE comment_runs SET action = $action, reason = $reason, commits = $commits WHERE comment_id = $commentId AND run_id = $runId",
+  );
+  db.transaction(() => {
+    for (const r of replies) {
+      update.run({ runId, commentId: r.commentId, action: r.action, reason: r.reason, commits: JSON.stringify(r.commits) });
+    }
+  })();
 }
 
 /**
@@ -346,9 +384,20 @@ export const startRun = db.transaction(
       )
       .all(row.id, prId)
       .map(toComment);
+    db.run("INSERT INTO comment_runs (comment_id, run_id) SELECT id, run_id FROM review_comments WHERE run_id = ?", [
+      row.id,
+    ]);
     return { run: toRun(row), comments };
   },
 );
+
+/** Returns the ids of every run that comment `commentId` was sent to, oldest first, released runs included. */
+export function listCommentRuns(commentId: number): number[] {
+  return db
+    .query<{ run_id: number }, [number]>("SELECT run_id FROM comment_runs WHERE comment_id = ? ORDER BY run_id")
+    .all(commentId)
+    .map((r) => r.run_id);
+}
 
 /** Returns a run's comments to the unsent pool so the next run picks them up again. */
 export function releaseComments(runId: number): void {
