@@ -304,15 +304,14 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 /* Pull request page */
 
 .pr-header { padding-bottom: var(--base-size-8); }
-.pr-title-row { display: flex; align-items: flex-start; gap: var(--base-size-16); }
 .pr-title {
-  flex: 1;
   font-size: var(--text-title-size-large);
   font-weight: var(--base-text-weight-normal);
   line-height: var(--text-title-lineHeight-large);
   overflow-wrap: break-word;
 }
-.pr-title .muted { font-weight: var(--base-text-weight-light); }
+.pr-number { font-weight: var(--base-text-weight-light); color: var(--fgColor-muted); }
+.pr-number:hover { color: var(--fgColor-accent); }
 .pr-meta {
   display: flex;
   flex-wrap: wrap;
@@ -593,7 +592,6 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 @media (max-width: 768px) {
   .app-header { padding: var(--base-size-12) var(--base-size-16); }
   main { padding: var(--base-size-16) var(--base-size-16) var(--base-size-32); }
-  .pr-title-row { flex-direction: column; gap: var(--base-size-8); }
   .pr-title { font-size: var(--text-title-size-medium); }
   .tabs { flex-wrap: wrap; }
   .tabs-actions { order: -1; width: 100%; margin: 0 0 var(--base-size-8); }

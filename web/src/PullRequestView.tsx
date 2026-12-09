@@ -6,7 +6,7 @@ import type {
   Repo,
   ReviewComment,
 } from '@kaizen/server/types'
-import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
+import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon } from '@primer/octicons-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
@@ -38,6 +38,7 @@ export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
         setRuns(d.runs)
         onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
         document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
+        if (d.runs.length === 0 && location.hash === `#/prs/${id}`) location.replace(`#/prs/${id}/files`)
       },
       (e: Error) => setError(e.message),
     )
@@ -109,14 +110,12 @@ export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
   return (
     <section>
       <header className="pr-header">
-        <div className="pr-title-row">
-          <h1 className="pr-title">
-            {pr.title} <span className="muted">#{pr.number}</span>
-          </h1>
-          <a className="btn btn-sm" href={pr.url} target="_blank" rel="noreferrer">
-            Open on GitHub <LinkExternalIcon size={16} />
+        <h1 className="pr-title">
+          {pr.title}{' '}
+          <a className="pr-number" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+            #{pr.number}
           </a>
-        </div>
+        </h1>
         <div className="pr-meta">
           <PullRequestStateLabel pr={pr} />
           <span>
