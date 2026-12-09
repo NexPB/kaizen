@@ -1,4 +1,6 @@
 import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { exec } from "./exec.ts";
 import type { RunCommit } from "./types.ts";
 
@@ -45,6 +47,25 @@ export async function prepareWorktree(
   await git(worktreePath, ["merge", "--ff-only", `origin/${headRef}`]).catch(() => {
     throw new Error(`Worktree branch ${branch} has diverged from origin/${headRef}`);
   });
+}
+
+const SEEDED = new Set(["deps", "_build", "node_modules", ".env"]);
+
+/**
+ * Copies the gitignored `deps`, `_build`, `node_modules` and `.env` paths of `clonePath`, at any depth,
+ * into `worktreePath` where it lacks them. Paths the worktree already has are left alone.
+ */
+export async function seedIgnored(clonePath: string, worktreePath: string): Promise<void> {
+  const listed = await git(clonePath, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]);
+  for (const entry of listed.split("\0")) {
+    const path = entry.replace(/\/$/, "");
+    if (!SEEDED.has(basename(path))) continue;
+    const target = join(worktreePath, path);
+    if (existsSync(target)) continue;
+    await mkdir(dirname(target), { recursive: true });
+    // `-c` clones through APFS clonefile, so copies are near-free; it fails when the two paths sit on different volumes.
+    await exec(["cp", "-cR", join(clonePath, path), target]);
+  }
 }
 
 export async function headSha(cwd: string): Promise<string> {

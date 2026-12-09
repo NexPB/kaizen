@@ -19,7 +19,7 @@
 - 12-09 push = forced-refspec fetch, `merge-base --is-ancestor`, plain `git push <sha>:refs/heads/<headRef>`, never `--force`; discard = `reset --hard` + `clean -fd`, comments back to pending
 - 12-09 new columns go through `addColumn` (PRAGMA table_info) so existing DBs migrate on start
 - 12-09 a second instance runs beside the user's with `PORT=4200 KAIZEN_DATA=… bun src/index.ts` and `KAIZEN_SERVER_PORT=4200 bunx vite --port 4201 --bypass-lock`
+- 12-09 agent env = `mise install` + `mise env --json` in the worktree with `MISE_TRUSTED_CONFIG_PATHS=<worktree>`, never `mise trust`; mise is required like `gh` and `claude`
+- 12-09 worktrees get the clone's gitignored `deps`/`_build`/`node_modules`/`.env` via `cp -cR` (APFS clone) where missing; what the agent may run comes from the repo's committed `.claude/settings.json`, Kaizen's own list stays git-only
 
-**Seen in the first real run:** the agent wanted `mix format` and couldn't: the allowlist is git-only and worktrees have no `deps/`/`_build`.
-
-**Next:** give the agent the toolchain it lacks in worktrees (`mix format` needs `deps/` and `_build`)
+**Next:** a real round on PR 216; env prep (seed ~11s first time, `mise install` up to ~11s) shows nothing in the round until the agent's first event

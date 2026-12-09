@@ -7,7 +7,8 @@ import {
   setRunStartSha,
   startRun,
 } from "./db.ts";
-import { headSha, prepareWorktree } from "./git.ts";
+import { exec } from "./exec.ts";
+import { headSha, prepareWorktree, seedIgnored } from "./git.ts";
 import type { AgentRun, PullRequest, Repo, ReviewComment, RunEvent } from "./types.ts";
 
 const ALLOWED_TOOLS = [
@@ -42,8 +43,10 @@ export function sendToAgent(pr: PullRequest, repo: Repo): AgentRun | null {
 async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest, repo: Repo): Promise<void> {
   try {
     await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef);
+    await seedIgnored(repo.clonePath, run.worktreePath);
     setRunStartSha(run.id, await headSha(run.worktreePath));
-    const outcome = await runClaude(run.id, run.worktreePath, buildPrompt(pr, comments));
+    const env = await agentEnv(run.worktreePath);
+    const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments));
     const endSha = await headSha(run.worktreePath);
     if (outcome.ok) {
       finishRun(run.id, { status: "succeeded", endSha, result: outcome.result, error: null });
@@ -73,6 +76,7 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
     `You are addressing review comments on pull request ${pr.url} ("${pr.title}"), branch ${pr.headRef} into ${pr.baseRef}.`,
     "The working directory is a checkout of the PR branch. Commit on the current branch; the reviewer pushes it.",
     "Line numbers can be stale if the branch moved since the comment.",
+    "The tools mise pins for this checkout are on PATH: run project commands directly, not through `mise exec`.",
     "",
     "Comments:",
     ...items,
@@ -85,12 +89,25 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
   ].join("\n");
 }
 
+/**
+ * Installs the tools mise pins for `cwd` and returns the environment `mise env` gives there, for the agent to run in.
+ * Throws with mise's error when an install or the config fails.
+ */
+export async function agentEnv(cwd: string): Promise<Record<string, string>> {
+  const base: Record<string, string | undefined> = {
+    // Inherited CLAUDE* variables would make the agent run as a child of whichever session started this server.
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))),
+    // Worktrees sit outside the user's trusted clone; this trusts their config for Kaizen's processes only.
+    MISE_TRUSTED_CONFIG_PATHS: cwd,
+  };
+  await exec(["mise", "install", "--quiet"], { cwd, env: base });
+  const miseEnv: Record<string, string> = JSON.parse(await exec(["mise", "env", "--json"], { cwd, env: base }));
+  return { ...base, ...miseEnv } as Record<string, string>;
+}
+
 type Outcome = { ok: true; result: string | null } | { ok: false; result: string | null; error: string };
 
-async function runClaude(runId: number, cwd: string, prompt: string): Promise<Outcome> {
-  // Inherited CLAUDE* variables would make the agent run as a child of whichever session started this server.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
-
+async function runClaude(runId: number, cwd: string, env: Record<string, string>, prompt: string): Promise<Outcome> {
   const proc = Bun.spawn(
     [
       "claude",

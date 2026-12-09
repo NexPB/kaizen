@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { buildPrompt, toEvents } from "./agent.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { agentEnv, buildPrompt, toEvents } from "./agent.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
 
 const pr = {
@@ -54,4 +57,16 @@ test("assistant messages become text and tool events", () => {
   ]);
   expect(toEvents({ type: "result", result: "1. renamed", is_error: false }, "/wt")).toEqual([]);
   expect(toEvents({ type: "system" }, "/wt")).toEqual([]);
+});
+
+test("the agent's env comes from an untrusted mise.toml, without the server's CLAUDE variables", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-mise-"));
+  writeFileSync(join(dir, "mise.toml"), '[env]\nKAIZEN_PROBE = "from mise"\n');
+  process.env.CLAUDE_PROBE = "1";
+
+  const env = await agentEnv(dir);
+
+  expect(env.KAIZEN_PROBE).toBe("from mise");
+  expect(env.MISE_TRUSTED_CONFIG_PATHS).toBe(dir);
+  expect(env.CLAUDE_PROBE).toBeUndefined();
 });
