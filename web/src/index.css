@@ -118,6 +118,22 @@ main {
 .btn-invisible:hover:not(:disabled) { background: var(--button-invisible-bgColor-hover); }
 .btn-invisible:disabled { background: transparent; }
 
+.btn-danger { color: var(--button-danger-fgColor-rest); }
+.btn-danger svg { color: var(--button-danger-iconColor-rest); }
+.btn-danger:hover:not(:disabled) {
+  color: var(--button-danger-fgColor-hover);
+  background: var(--button-danger-bgColor-hover);
+  border-color: var(--button-danger-borderColor-hover);
+}
+.btn-danger:hover:not(:disabled) svg { color: var(--button-danger-iconColor-hover); }
+.btn-danger:active:not(:disabled) {
+  color: var(--button-danger-fgColor-active);
+  background: var(--button-danger-bgColor-active);
+  border-color: var(--button-danger-borderColor-active);
+}
+.btn-danger:disabled { color: var(--button-danger-fgColor-disabled); }
+.btn-danger:disabled svg { color: var(--button-danger-iconColor-disabled); }
+
 .btn-danger-invisible { color: var(--fgColor-danger); }
 .btn-danger-invisible svg { color: inherit; }
 
@@ -423,6 +439,15 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .step { padding: var(--base-size-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fgColor-default); }
 .step-tool { font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
+.commits { margin: 0; padding: 0; list-style: none; }
+.commit-row { display: flex; align-items: center; gap: var(--base-size-8); padding: var(--base-size-4) 0; color: var(--fgColor-default); }
+.commit-row > svg { flex: none; color: var(--fgColor-muted); }
+.commit-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commits-discarded .commit-subject { color: var(--fgColor-muted); text-decoration: line-through; }
+.round-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); }
+.round-note { font-size: var(--text-body-size-small); }
+.commits .commit-sha { flex: none; padding: 0; font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); background: none; }
+
 /* Comments */
 
 .comment {
@@ -456,6 +481,24 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
 
 /* Files changed */
+
+.files-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-bottom: var(--base-size-16);
+  color: var(--fgColor-muted);
+}
+.files-scope strong { color: var(--fgColor-default); font-weight: var(--base-text-weight-semibold); }
+.files-scope code {
+  padding: 0.2em 0.4em;
+  font-family: var(--fontStack-monospace);
+  font-size: 85%;
+  background: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.files-scope a { margin-left: auto; }
 
 .file {
   margin-bottom: var(--base-size-16);

@@ -41,13 +41,18 @@ export type FileDiff = {
 /** `old` anchors to a deleted line's old number; `new` anchors to an added or context line's new number. */
 export type Side = "old" | "new";
 
-/** `commitSha` is the PR head the comment was written against; `runId` is null until an agent run picks it up. */
+/**
+ * A comment anchors to a line of the diff `baseSha..commitSha`. `baseSha` is null on the PR's own diff,
+ * where `commitSha` is the PR head; on a round's diff the pair is that run's `startSha` and `endSha`.
+ * `runId` is null until an agent run picks the comment up.
+ */
 export type ReviewComment = {
   id: number;
   prId: number;
   path: string;
   side: Side;
   line: number;
+  baseSha: string | null;
   commitSha: string;
   body: string;
   runId: number | null;
@@ -65,11 +70,18 @@ export type Repo = {
 
 export type RunStatus = "running" | "succeeded" | "failed";
 
-/** `startSha` and `endSha` bound the commits the agent made; `endSha` is null while running. */
+/** What the reviewer did with a round's commits. */
+export type RunOutcome = "pushed" | "discarded";
+
+/**
+ * `startSha` and `endSha` bound the commits the agent made; `endSha` is null while running.
+ * `outcome` is null until the reviewer pushes or discards the commits.
+ */
 export type AgentRun = {
   id: number;
   prId: number;
   status: RunStatus;
+  outcome: RunOutcome | null;
   worktreePath: string;
   startSha: string | null;
   endSha: string | null;
@@ -86,7 +98,14 @@ export type RunEvent = {
   text: string;
 };
 
-export type AgentRunDetail = AgentRun & { events: RunEvent[] };
+/** A commit an agent run made; `subject` is the first line of its message. */
+export type RunCommit = {
+  sha: string;
+  subject: string;
+};
+
+/** `commits` lists the run's commits oldest first, read from its worktree. */
+export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[] };
 
 export type PullRequestDetail = {
   pr: PullRequest;

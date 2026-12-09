@@ -1,11 +1,12 @@
 import type {
   AgentRun,
+  FileDiff,
   NewReviewComment,
   PullRequestDetail,
   Repo,
   ReviewComment,
 } from '@kaizen/server/types'
-import { AlertIcon, FileDiffIcon, HubotIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
+import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
@@ -15,9 +16,10 @@ import { Rounds } from './Rounds.tsx'
 
 export type Tab = 'rounds' | 'files'
 
-type Props = { id: number; tab: Tab; onCrumbs: (crumbs: Crumb[]) => void }
+/** `roundRunId` scopes Files changed to the diff of that run's round. */
+type Props = { id: number; tab: Tab; roundRunId: number | null; onCrumbs: (crumbs: Crumb[]) => void }
 
-export function PullRequestView({ id, tab, onCrumbs }: Props) {
+export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -44,6 +46,14 @@ export function PullRequestView({ id, tab, onCrumbs }: Props) {
   const refresh = useCallback(() => {
     api.listRuns(id).then(setRuns)
     api.listComments(id).then(setComments)
+  }, [id])
+
+  const reload = useCallback(() => {
+    api.getPullRequest(id).then((d) => {
+      setDetail(d)
+      setComments(d.comments)
+      setRuns(d.runs)
+    })
   }, [id])
 
   if (error) {
@@ -75,6 +85,11 @@ export function PullRequestView({ id, tab, onCrumbs }: Props) {
 
   async function addComment(comment: NewReviewComment) {
     const saved = await api.addComment(id, comment)
+    setComments((cs) => [...cs, saved])
+  }
+
+  async function addRoundComment(runId: number, comment: NewReviewComment) {
+    const saved = await api.addRunComment(runId, comment)
     setComments((cs) => [...cs, saved])
   }
 
@@ -137,16 +152,94 @@ export function PullRequestView({ id, tab, onCrumbs }: Props) {
       {tab === 'rounds' ? (
         <Rounds
           prId={id}
+          headRef={pr.headRef}
           runs={runs}
           comments={comments}
           roundOf={roundOf}
           onDelete={deleteComment}
           onRunFinished={refresh}
+          onReviewed={reload}
+        />
+      ) : roundRunId !== null ? (
+        <RoundFilesChanged
+          key={roundRunId}
+          prId={id}
+          run={runs.find((r) => r.id === roundRunId) ?? null}
+          comments={comments}
+          roundOf={roundOf}
+          onAdd={addRoundComment}
+          onDelete={deleteComment}
         />
       ) : (
-        <FilesChanged files={files} comments={comments} roundOf={roundOf} onAdd={addComment} onDelete={deleteComment} />
+        <FilesChanged
+          files={files}
+          comments={comments.filter((c) => c.baseSha === null)}
+          roundOf={roundOf}
+          onAdd={addComment}
+          onDelete={deleteComment}
+        />
       )}
     </section>
+  )
+}
+
+type RoundFilesChangedProps = {
+  prId: number
+  run: AgentRun | null
+  comments: ReviewComment[]
+  roundOf: (runId: number) => number
+  onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
+  onDelete: (id: number) => void
+}
+
+function RoundFilesChanged({ prId, run, comments, roundOf, onAdd, onDelete }: RoundFilesChangedProps) {
+  const [files, setFiles] = useState<FileDiff[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const runId = run?.id
+
+  useEffect(() => {
+    if (runId === undefined) return
+    api.getRunFiles(runId).then(setFiles, (e: Error) => setError(e.message))
+  }, [runId])
+
+  if (!run?.startSha || !run.endSha) {
+    return (
+      <p className="flash flash-danger">
+        <AlertIcon size={16} />
+        <span className="flash-message">
+          This round has no commits to show. <a href={`#/prs/${prId}/files`}>Show all changes</a>
+        </span>
+      </p>
+    )
+  }
+
+  return (
+    <div>
+      <p className="files-scope">
+        <GitCommitIcon size={16} />
+        <span>
+          Changes from <strong>Round {roundOf(run.id)}</strong>{' '}
+          <code>{run.startSha.slice(0, 7)}..{run.endSha.slice(0, 7)}</code>
+        </span>
+        <a href={`#/prs/${prId}/files`}>Show all changes</a>
+      </p>
+      {error && (
+        <p className="flash flash-danger">
+          <AlertIcon size={16} />
+          <span className="flash-message">{error}</span>
+        </p>
+      )}
+      {!files && !error && <div className="skeleton skeleton-file" aria-busy="true" aria-label="Loading changes" />}
+      {files && (
+        <FilesChanged
+          files={files}
+          comments={comments.filter((c) => c.baseSha === run.startSha && c.commitSha === run.endSha)}
+          roundOf={roundOf}
+          onAdd={(comment) => onAdd(run.id, comment)}
+          onDelete={onDelete}
+        />
+      )}
+    </div>
   )
 }
 

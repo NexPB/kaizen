@@ -1,0 +1,127 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { finishRun, getRun, insertComment, listComments, setRunStartSha, startRun, upsertPullRequest } from "./db.ts";
+import { git, headSha } from "./git.ts";
+import { approveAndPush, discard, ReviewError } from "./review.ts";
+
+Object.assign(process.env, {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+});
+
+let nextNumber = 1;
+
+async function commit(cwd: string, file: string, message: string): Promise<string> {
+  await Bun.write(join(cwd, file), `${message}\n`);
+  await git(cwd, ["add", file]);
+  await git(cwd, ["commit", "-m", message]);
+  return headSha(cwd);
+}
+
+/** A bare origin with branch `feat`, a clone, and a worktree on `kaizen/pr-<n>` holding two finished rounds. */
+async function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  const wt = join(dir, "wt");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  await commit(clone, "a.txt", "base");
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  await git(clone, ["fetch", "-q", "origin"]);
+
+  const number = nextNumber++;
+  const pr = upsertPullRequest(
+    `https://github.com/o/r/pull/${number}`,
+    { owner: "o", repo: "r", number },
+    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+  );
+  await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, "origin/feat"]);
+
+  async function round(file: string) {
+    insertComment(pr, { path: file, side: "new", line: 1, body: `fix ${file}` });
+    const { run } = startRun(pr.id, wt)!;
+    const start = await headSha(wt);
+    setRunStartSha(run.id, start);
+    const end = await commit(wt, file, `agent ${file}`);
+    finishRun(run.id, { status: "succeeded", endSha: end, result: null, error: null });
+    return { id: run.id, start, end };
+  }
+
+  return { pr, origin, clone, wt, round1: await round("b.txt"), round2: await round("c.txt") };
+}
+
+async function remoteFeat(origin: string): Promise<string> {
+  return (await git(origin, ["rev-parse", "refs/heads/feat"])).trim();
+}
+
+async function refusal(promise: Promise<unknown>): Promise<ReviewError> {
+  const e = await promise.then(() => null, (e: unknown) => e);
+  expect(e).toBeInstanceOf(ReviewError);
+  return e as ReviewError;
+}
+
+test("pushing the latest round fast-forwards the PR branch and marks the rounds under it pushed", async () => {
+  const { origin, round1, round2 } = await setup();
+
+  const pushed = await approveAndPush(round2.id);
+
+  expect(await remoteFeat(origin)).toBe(round2.end);
+  expect(pushed.outcome).toBe("pushed");
+  expect(getRun(round1.id)!.outcome).toBe("pushed");
+});
+
+test("a round that a later round builds on cannot be pushed or discarded on its own", async () => {
+  const { origin, round1 } = await setup();
+  const before = await remoteFeat(origin);
+
+  expect((await refusal(approveAndPush(round1.id))).message).toContain("Push or discard the latest round first");
+  expect((await refusal(discard(round1.id))).status).toBe(409);
+  expect(await remoteFeat(origin)).toBe(before);
+});
+
+test("pushing refuses when the PR branch moved on the remote", async () => {
+  const { origin, clone, round2 } = await setup();
+  await git(clone, ["checkout", "-q", "-B", "other", "origin/feat"]);
+  const theirs = await commit(clone, "d.txt", "someone else");
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+
+  const e = await refusal(approveAndPush(round2.id));
+
+  expect(e.status).toBe(409);
+  expect(e.message).toContain("feat has new commits on GitHub");
+  expect(await remoteFeat(origin)).toBe(theirs);
+  expect(getRun(round2.id)!.outcome).toBeNull();
+});
+
+test("pushing refuses when the PR branch was force-pushed on the remote", async () => {
+  const { origin, clone, round2 } = await setup();
+  await git(clone, ["checkout", "-q", "--orphan", "rewritten"]);
+  const theirs = await commit(clone, "e.txt", "rewritten history");
+  await git(clone, ["push", "-q", "--force", "origin", "HEAD:refs/heads/feat"]);
+
+  const e = await refusal(approveAndPush(round2.id));
+
+  expect(e.status).toBe(409);
+  expect(await remoteFeat(origin)).toBe(theirs);
+});
+
+test("discarding resets the worktree to the round's start and returns its comments to pending", async () => {
+  const { pr, wt, round1, round2 } = await setup();
+
+  const discarded = await discard(round2.id);
+
+  expect(discarded.outcome).toBe("discarded");
+  expect(await headSha(wt)).toBe(round2.start);
+  expect(round2.start).toBe(round1.end);
+  const comments = listComments(pr.id);
+  expect(comments.find((c) => c.path === "c.txt")!.runId).toBeNull();
+  expect(comments.find((c) => c.path === "b.txt")!.runId).toBe(round1.id);
+  expect((await refusal(discard(round2.id))).message).toBe("This round was already discarded");
+});

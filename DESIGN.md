@@ -175,10 +175,11 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Default:** muted canvas with a 1px border; hover and active step through `--button-default-bgColor-*`.
 - **Primary:** merge green, white text. One per screen.
 - **Invisible:** no border or fill until hover; used for collapse chevrons and delete.
+- **Danger:** default button with danger text that fills red on hover; Discard only, behind an inline confirm.
 - **Disabled:** Primer's disabled tokens plus a `title` that says why ("Add comments in Files changed first").
 
 ### Labels, counters and state
-- **Label:** 20px pill, 1px border, 12px medium. Variants: attention (Pending, Not pushed), success (Done), danger (Failed), accent (Running).
+- **Label:** 20px pill, 1px border, 12px medium. Variants: attention (Pending, Not pushed), success (Done, Pushed), danger (Failed), accent (Running), neutral (Discarded).
 - **Counter:** 20px pill on `--bgColor-neutral-muted`, beside tab names.
 - **State pill:** 32px, filled, white text with the Octicon: Open green, Draft grey, Merged purple, Closed red.
 
@@ -199,7 +200,7 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 GitHub's Files changed view: collapsible file boxes with a sticky muted header (chevron, +/− diffstat, path, status label), a hunk row in accent wash, two line-number gutters, and a `+`/`−` marker column. Hovering a row shows GitHub's blue add-comment button over the marker; clicking either gutter also opens the composer. Comment threads open inline under their line, capped at 760px.
 
 ### Round timeline (signature)
-Each round is a 32px circular badge with the `iterations` Octicon (accent fill when finished, attention wash with an attention ring while pending), a "Round N" heading and a muted summary. Beneath it runs a 2px muted rail with 32px timeline badges in order: one comment item per review comment (file:line in the header), the agent item (status label, a collapsed "N steps" log behind a rotating chevron, the agent's summary as a comment box with Primer's highlighted-comment header in accent wash), then the commits item (start..end SHA with a "Not pushed" label). The pending round is always last and teaches the next step when empty.
+Each round is a 32px circular badge with the `iterations` Octicon (accent fill when finished, attention wash with an attention ring while pending), a "Round N" heading and a muted summary. Beneath it runs a 2px muted rail with 32px timeline badges in order: one comment item per review comment (file:line in the header), the agent item (status label, a collapsed "N steps" log behind a rotating chevron, the agent's summary as a comment box with Primer's highlighted-comment header in accent wash), then the commits item: "Agent added N commits", the start..end range linking to Files changed scoped to that round, an outcome label (Not pushed, Pushed, Discarded), one row per commit (`git-commit` Octicon, subject, short SHA), and on the latest unreviewed round the Approve & push and Discard buttons with the target branch ref. The pending round is always last and teaches the next step when empty.
 
 ## Do's and Don'ts
 

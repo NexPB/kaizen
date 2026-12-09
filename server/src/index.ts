@@ -5,6 +5,7 @@ import {
   deleteComment,
   getPullRequest,
   getRepo,
+  getRun,
   getRunDetail,
   insertComment,
   listComments,
@@ -14,9 +15,10 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { isCloneOf } from "./git.ts";
+import { diffRange, isCloneOf, listCommits } from "./git.ts";
 import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
-import type { NewReviewComment, PullRequestDetail } from "./types.ts";
+import { approveAndPush, discard, isReviewing, ReviewError } from "./review.ts";
+import type { AgentRun, AgentRunDetail, NewReviewComment, PullRequestDetail, RunCommit } from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
 
@@ -35,6 +37,20 @@ function parseNewComment(input: unknown): NewReviewComment | null {
 
 function expandHome(path: string): string {
   return resolve(path.replace(/^~(?=$|\/)/, homedir()));
+}
+
+/** Reads a finished run's commits from its worktree; a run whose worktree is gone has none to show. */
+async function commitsOf(run: AgentRun): Promise<RunCommit[]> {
+  if (run.status === "running" || !run.startSha || !run.endSha || run.startSha === run.endSha) return [];
+  return listCommits(run.worktreePath, run.startSha, run.endSha).catch(() => []);
+}
+
+async function review(action: () => Promise<AgentRun>): Promise<Response> {
+  try {
+    return Response.json(await action());
+  } catch (e) {
+    return error(e instanceof ReviewError ? e.status : 502, (e as Error).message);
+  }
 }
 
 const server = Bun.serve({
@@ -97,16 +113,47 @@ const server = Bun.serve({
         if (!pr) return error(404, "Pull request not found");
         const repo = getRepo(pr.owner, pr.repo);
         if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        if (isReviewing(pr.id)) return error(409, "A push or discard is in progress");
         const run = sendToAgent(pr, repo);
         if (!run) return error(409, "A run is already in progress, or there are no unsent comments");
         return Response.json(run, { status: 202 });
       },
     },
     "/api/runs/:id": {
-      GET: (req) => {
+      GET: async (req) => {
         const run = getRunDetail(Number(req.params.id));
-        return run ? Response.json(run) : error(404, "Run not found");
+        if (!run) return error(404, "Run not found");
+        return Response.json({ ...run, commits: await commitsOf(run) } satisfies AgentRunDetail);
       },
+    },
+    "/api/runs/:id/files": {
+      GET: async (req) => {
+        const run = getRun(Number(req.params.id));
+        if (!run?.startSha || !run.endSha) return error(404, "No finished run with commits");
+        try {
+          return Response.json(parseUnifiedDiff(await diffRange(run.worktreePath, run.startSha, run.endSha)));
+        } catch (e) {
+          return error(410, `The round's commits are no longer in its worktree: ${(e as Error).message}`);
+        }
+      },
+    },
+    "/api/runs/:id/comments": {
+      POST: async (req) => {
+        const run = getRun(Number(req.params.id));
+        if (!run?.startSha || !run.endSha) return error(404, "No finished run with commits");
+        const comment = parseNewComment(await req.json());
+        if (!comment) return error(400, "Expected path, side (old|new), a positive line and a body");
+        const pr = getPullRequest(run.prId)!;
+        return Response.json(insertComment(pr, comment, { baseSha: run.startSha, commitSha: run.endSha }), {
+          status: 201,
+        });
+      },
+    },
+    "/api/runs/:id/push": {
+      POST: (req) => review(() => approveAndPush(Number(req.params.id))),
+    },
+    "/api/runs/:id/discard": {
+      POST: (req) => review(() => discard(Number(req.params.id))),
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {

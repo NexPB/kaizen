@@ -10,6 +10,7 @@ import type {
   Repo,
   ReviewComment,
   RunEvent,
+  RunOutcome,
   RunStatus,
   Side,
 } from "./types.ts";
@@ -86,6 +87,14 @@ db.run(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )
 `);
+
+function addColumn(table: string, column: string, definition: string): void {
+  const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((c) => c.name === column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+addColumn("review_comments", "base_sha", "TEXT");
+addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -196,6 +205,7 @@ type CommentRow = {
   path: string;
   side: Side;
   line: number;
+  base_sha: string | null;
   commit_sha: string;
   body: string;
   run_id: number | null;
@@ -209,6 +219,7 @@ function toComment(row: CommentRow): ReviewComment {
     path: row.path,
     side: row.side,
     line: row.line,
+    baseSha: row.base_sha,
     commitSha: row.commit_sha,
     body: row.body,
     runId: row.run_id,
@@ -223,16 +234,22 @@ export function listComments(prId: number): ReviewComment[] {
     .map(toComment);
 }
 
-export function insertComment(pr: PullRequest, comment: NewReviewComment): ReviewComment {
+/** Saves a comment on the PR's diff, or on the diff `range` of one round when given. */
+export function insertComment(
+  pr: PullRequest,
+  comment: NewReviewComment,
+  range?: { baseSha: string; commitSha: string },
+): ReviewComment {
   const row = db
     .query<CommentRow, Params>(`
-      INSERT INTO review_comments (pr_id, path, side, line, commit_sha, body)
-      VALUES ($prId, $path, $side, $line, $commitSha, $body)
+      INSERT INTO review_comments (pr_id, path, side, line, base_sha, commit_sha, body)
+      VALUES ($prId, $path, $side, $line, $baseSha, $commitSha, $body)
       RETURNING *
     `)
     .get({
       prId: pr.id,
-      commitSha: pr.headSha,
+      baseSha: range?.baseSha ?? null,
+      commitSha: range?.commitSha ?? pr.headSha,
       path: comment.path,
       side: comment.side,
       line: comment.line,
@@ -250,6 +267,7 @@ type RunRow = {
   id: number;
   pr_id: number;
   status: RunStatus;
+  outcome: RunOutcome | null;
   worktree_path: string;
   start_sha: string | null;
   end_sha: string | null;
@@ -264,6 +282,7 @@ function toRun(row: RunRow): AgentRun {
     id: row.id,
     prId: row.pr_id,
     status: row.status,
+    outcome: row.outcome,
     worktreePath: row.worktree_path,
     startSha: row.start_sha,
     endSha: row.end_sha,
@@ -281,7 +300,12 @@ export function listRuns(prId: number): AgentRun[] {
     .map(toRun);
 }
 
-export function getRunDetail(id: number): AgentRunDetail | null {
+export function getRun(id: number): AgentRun | null {
+  const row = db.query<RunRow, [number]>("SELECT * FROM agent_runs WHERE id = ?").get(id);
+  return row ? toRun(row) : null;
+}
+
+export function getRunDetail(id: number): Omit<AgentRunDetail, "commits"> | null {
   const row = db.query<RunRow, [number]>("SELECT * FROM agent_runs WHERE id = ?").get(id);
   if (!row) return null;
   const events = db
@@ -344,3 +368,18 @@ export function finishRun(
     [outcome.status, outcome.endSha, outcome.result, outcome.error, id],
   );
 }
+
+/** Marks run `id` pushed, with every earlier run of its PR whose commits were still unreviewed. */
+export function markPushed(id: number): void {
+  db.query<unknown, Params>(
+    `UPDATE agent_runs SET outcome = 'pushed'
+     WHERE pr_id = (SELECT pr_id FROM agent_runs WHERE id = $id) AND id <= $id
+       AND outcome IS NULL AND start_sha IS NOT NULL AND end_sha IS NOT NULL AND start_sha != end_sha`,
+  ).run({ id });
+}
+
+/** Marks run `id` discarded and returns its comments to the unsent pool. */
+export const markDiscarded = db.transaction((id: number): void => {
+  releaseComments(id);
+  db.run("UPDATE agent_runs SET outcome = 'discarded' WHERE id = ?", [id]);
+});

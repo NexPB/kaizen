@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { exec } from "./exec.ts";
+import type { RunCommit } from "./types.ts";
 
 export function git(cwd: string, args: string[]): Promise<string> {
   return exec(["git", ...args], { cwd });
@@ -30,7 +31,7 @@ export async function prepareWorktree(
   branch: string,
   headRef: string,
 ): Promise<void> {
-  await git(clonePath, ["fetch", "origin", `refs/heads/${headRef}:refs/remotes/origin/${headRef}`]);
+  await git(clonePath, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`]);
 
   if (!existsSync(worktreePath)) {
     await git(clonePath, ["worktree", "prune"]);
@@ -48,4 +49,50 @@ export async function prepareWorktree(
 
 export async function headSha(cwd: string): Promise<string> {
   return (await git(cwd, ["rev-parse", "HEAD"])).trim();
+}
+
+/** Lists the commits in `from..to`, oldest first. */
+export async function listCommits(cwd: string, from: string, to: string): Promise<RunCommit[]> {
+  const log = await git(cwd, ["log", "--reverse", "--format=%H%x1f%s", `${from}..${to}`]);
+  return log
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [sha, subject] = line.split("\x1f");
+      return { sha: sha!, subject: subject ?? "" };
+    });
+}
+
+/** Returns `git diff from to` in the `a/` and `b/` prefix format the diff parser reads, whatever the user's config. */
+export function diffRange(cwd: string, from: string, to: string): Promise<string> {
+  return git(cwd, ["diff", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", from, to]);
+}
+
+/** Resets the worktree's branch, index and files to `sha` and deletes untracked files. */
+export async function resetWorktree(cwd: string, sha: string): Promise<void> {
+  await git(cwd, ["reset", "--hard", sha]);
+  await git(cwd, ["clean", "-fd"]);
+}
+
+export class RemoteMovedError extends Error {}
+
+/**
+ * Pushes `sha` to the branch `headRef` on origin. Never forces.
+ * Throws `RemoteMovedError` when origin's branch has commits that `sha` does not build on.
+ */
+export async function pushFastForward(cwd: string, sha: string, headRef: string): Promise<void> {
+  const moved = new RemoteMovedError(
+    `${headRef} has new commits on GitHub that this round does not build on. Nothing was pushed. ` +
+      "Discard the round and send its comments again to work on top of them.",
+  );
+  await git(cwd, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`]);
+  const ancestor = await git(cwd, ["merge-base", "--is-ancestor", `origin/${headRef}`, sha]).then(
+    () => true,
+    () => false,
+  );
+  if (!ancestor) throw moved;
+  // The remote can still move between the fetch and the push; git then rejects the push as non-fast-forward.
+  await git(cwd, ["push", "origin", `${sha}:refs/heads/${headRef}`]).catch((e: Error) => {
+    throw /rejected|non-fast-forward|fetch first/.test(e.message) ? moved : e;
+  });
 }

@@ -62,7 +62,9 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
     const where =
       c.side === "new"
         ? `${c.path}, line ${c.line} at commit ${c.commitSha.slice(0, 7)}`
-        : `${c.path}, line ${c.line} of the base version, a line this PR removed`;
+        : c.baseSha
+          ? `${c.path}, line ${c.line} at commit ${c.baseSha.slice(0, 7)}, a line removed by commit ${c.commitSha.slice(0, 7)}`
+          : `${c.path}, line ${c.line} of the base version, a line this PR removed`;
     const body = c.body.split("\n").map((l) => `   > ${l}`).join("\n");
     return `${i + 1}. ${where}\n${body}`;
   });

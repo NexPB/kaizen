@@ -16,10 +16,11 @@ function useHashRoute(): string {
 export type Crumb = { label: string; href?: string }
 
 export default function App() {
-  const route = useHashRoute().match(/^#\/prs\/(\d+)(\/files)?$/)
+  const route = useHashRoute().match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?)?$/)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
   const tab: Tab = route?.[2] ? 'files' : 'rounds'
+  const roundRunId = route?.[3] ? Number(route[3]) : null
 
   useEffect(() => {
     if (prId === null) {
@@ -47,7 +48,7 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {prId === null ? <PullRequestList /> : <PullRequestView id={prId} tab={tab} onCrumbs={setCrumbs} />}
+        {prId === null ? <PullRequestList /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} onCrumbs={setCrumbs} />}
       </main>
     </>
   )

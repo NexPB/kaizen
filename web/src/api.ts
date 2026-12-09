@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentRunDetail,
+  FileDiff,
   NewReviewComment,
   PullRequest,
   PullRequestDetail,
@@ -36,4 +37,12 @@ export const api = {
   startRun: (prId: number) => request<AgentRun>(`/prs/${prId}/runs`, { method: 'POST' }),
   listRuns: (prId: number) => request<AgentRun[]>(`/prs/${prId}/runs`),
   getRun: (id: number) => request<AgentRunDetail>(`/runs/${id}`),
+  pushRun: (id: number) => request<AgentRun>(`/runs/${id}/push`, { method: 'POST' }),
+  discardRun: (id: number) => request<AgentRun>(`/runs/${id}/discard`, { method: 'POST' }),
+  getRunFiles: (id: number) => request<FileDiff[]>(`/runs/${id}/files`),
+  addRunComment: (runId: number, comment: NewReviewComment) =>
+    request<ReviewComment>(`/runs/${runId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(comment),
+    }),
 }

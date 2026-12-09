@@ -15,6 +15,7 @@ const comment = (overrides: Partial<ReviewComment>): ReviewComment => ({
   path: "lib/a.ex",
   side: "new",
   line: 12,
+  baseSha: null,
   commitSha: "abcdef1234",
   body: "rename this",
   runId: null,
@@ -27,6 +28,11 @@ test("prompt numbers comments and says which side of the diff each is on", () =>
   expect(prompt).toContain("1. lib/a.ex, line 12 at commit abcdef1\n   > rename this");
   expect(prompt).toContain("2. lib/a.ex, line 3 of the base version, a line this PR removed\n   > why\n   > removed?");
   expect(prompt).toContain("Do not push.");
+});
+
+test("a removed line on a round's diff names the commit it was removed from and by", () => {
+  const prompt = buildPrompt(pr, [comment({ side: "old", line: 4, baseSha: "1111111aaa", commitSha: "2222222bbb" })]);
+  expect(prompt).toContain("1. lib/a.ex, line 4 at commit 1111111, a line removed by commit 2222222");
 });
 
 test("assistant messages become text and tool events", () => {

@@ -1,22 +1,38 @@
-import type { AgentRun, AgentRunDetail, ReviewComment } from '@kaizen/server/types'
-import { ChevronRightIcon, CommentIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon } from '@primer/octicons-react'
+import type { AgentRun, AgentRunDetail, ReviewComment, RunCommit } from '@kaizen/server/types'
+import {
+  AlertIcon,
+  ChevronRightIcon,
+  CommentIcon,
+  FileDiffIcon,
+  GitCommitIcon,
+  HubotIcon,
+  IterationsIcon,
+  RepoPushIcon,
+  TrashIcon,
+} from '@primer/octicons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
 import { CommentBox } from './Comment.tsx'
 import { Text } from './Text.tsx'
 import { duration, timeAgo } from './time.ts'
 
+/** `onReviewed` fires after the reviewer pushes or discards a round's commits. */
 type Props = {
   prId: number
+  headRef: string
   runs: AgentRun[]
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   onDelete: (id: number) => void
   onRunFinished: () => void
+  onReviewed: () => void
 }
 
-export function Rounds({ prId, runs, comments, roundOf, onDelete, onRunFinished }: Props) {
+export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed }: Props) {
   const ascending = [...runs].reverse()
+  const running = runs.some((r) => r.status === 'running')
+  // Rounds stack on one branch, so only the latest unreviewed round's commits are the worktree's HEAD.
+  const tipId = runs.find((r) => r.status !== 'running' && r.outcome === null && hasCommits(r))?.id
   const byRun = Map.groupBy(comments, (c) => c.runId ?? 0)
   const pending = byRun.get(0) ?? []
 
@@ -25,9 +41,15 @@ export function Rounds({ prId, runs, comments, roundOf, onDelete, onRunFinished 
       {ascending.map((run) => (
         <Round
           key={run.id}
+          prId={prId}
           number={roundOf(run.id)}
           run={run}
           comments={byRun.get(run.id) ?? []}
+          review={
+            run.id === tipId
+              ? { headRef, blocker: running ? 'Wait for the agent to finish' : undefined, onReviewed }
+              : null
+          }
           onFinished={onRunFinished}
         />
       ))}
@@ -50,22 +72,31 @@ function TimelineItem({ icon, children }: { icon: ReactNode; children: ReactNode
   )
 }
 
+function hasCommits(run: AgentRun): boolean {
+  return !!run.startSha && !!run.endSha && run.startSha !== run.endSha
+}
+
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
+/** Set on the one round whose commits can be pushed or discarded now. */
+type Review = { headRef: string; blocker: string | undefined; onReviewed: () => void }
+
 type RoundProps = {
+  prId: number
   number: number
   run: AgentRun
   comments: ReviewComment[]
+  review: Review | null
   onFinished: () => void
 }
 
-function Round({ number, run, comments, onFinished }: RoundProps) {
+function Round({ prId, number, run, comments, review, onFinished }: RoundProps) {
   const detail = useRunDetail(run, onFinished)
-  const shown = detail ?? { ...run, events: [] }
+  const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
   const steps = shown.events.filter((e) => e.kind === 'tool' || e.text !== shown.result)
-  const changed = shown.startSha && shown.endSha && shown.startSha !== shown.endSha
+  const changed = hasCommits(shown)
 
   return (
     <div className="round">
@@ -73,7 +104,10 @@ function Round({ number, run, comments, onFinished }: RoundProps) {
         <span className="round-badge"><IterationsIcon size={16} /></span>
         <h2 className="round-title">Round {number}</h2>
         <span className="round-summary">
-          {plural(comments.length, 'comment')} · sent {timeAgo(run.startedAt)}
+          {comments.length > 0 || run.status === 'running'
+            ? plural(comments.length, 'comment')
+            : 'Comments returned to pending'}{' '}
+          · sent {timeAgo(run.startedAt)}
         </span>
       </div>
       <div className="timeline">
@@ -121,14 +155,10 @@ function Round({ number, run, comments, onFinished }: RoundProps) {
             </article>
           )}
         </TimelineItem>
-        {shown.status !== 'running' && (
+        {shown.status !== 'running' && (!changed || detail) && (
           <TimelineItem icon={<GitCommitIcon size={16} />}>
             {changed ? (
-              <div className="timeline-line">
-                <span>Commits</span>
-                <code>{shown.startSha!.slice(0, 7)}..{shown.endSha!.slice(0, 7)}</code>
-                <span className="label label-attention">Not pushed</span>
-              </div>
+              <RoundCommits prId={prId} run={shown} commits={shown.commits} review={review} />
             ) : (
               <span>No new commits.</span>
             )}
@@ -136,6 +166,103 @@ function Round({ number, run, comments, onFinished }: RoundProps) {
         )}
       </div>
     </div>
+  )
+}
+
+type RoundCommitsProps = { prId: number; run: AgentRun; commits: RunCommit[]; review: Review | null }
+
+function RoundCommits({ prId, run, commits, review }: RoundCommitsProps) {
+  return (
+    <>
+      <div className="timeline-line">
+        <span><strong>Agent</strong> added {plural(commits.length, 'commit')}</span>
+        <a href={`#/prs/${prId}/files/${run.id}`} title="Review this round's changes in Files changed">
+          <code>{run.startSha!.slice(0, 7)}..{run.endSha!.slice(0, 7)}</code>
+        </a>
+        <OutcomeLabel outcome={run.outcome} />
+      </div>
+      <ol className={`commits ${run.outcome === 'discarded' ? 'commits-discarded' : ''}`}>
+        {commits.map((c) => (
+          <li key={c.sha} className="commit-row">
+            <GitCommitIcon size={16} />
+            <span className="commit-subject"><Text>{c.subject}</Text></span>
+            <code className="commit-sha" title={c.sha}>{c.sha.slice(0, 7)}</code>
+          </li>
+        ))}
+      </ol>
+      {review && <RoundActions run={run} count={commits.length} review={review} />}
+      {!review && run.outcome === null && (
+        <p className="round-note">A later round builds on these commits. Push or discard from the latest round.</p>
+      )}
+    </>
+  )
+}
+
+function OutcomeLabel({ outcome }: { outcome: AgentRun['outcome'] }) {
+  if (outcome === 'pushed') return <span className="label label-success">Pushed</span>
+  if (outcome === 'discarded') return <span className="label">Discarded</span>
+  return <span className="label label-attention">Not pushed</span>
+}
+
+function RoundActions({ run, count, review }: { run: AgentRun; count: number; review: Review }) {
+  const [step, setStep] = useState<'idle' | 'confirm' | 'pushing' | 'discarding'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const busy = step === 'pushing' || step === 'discarding'
+
+  async function act(kind: 'push' | 'discard') {
+    setStep(kind === 'push' ? 'pushing' : 'discarding')
+    setError(null)
+    try {
+      await (kind === 'push' ? api.pushRun(run.id) : api.discardRun(run.id))
+      review.onReviewed()
+    } catch (e) {
+      setError((e as Error).message)
+      setStep('idle')
+    }
+  }
+
+  return (
+    <>
+      {step === 'confirm' || step === 'discarding' ? (
+        <div className="round-actions">
+          <span>Discard {plural(count, 'commit')} and return the comments to pending?</span>
+          <button className="btn btn-sm" disabled={busy} onClick={() => setStep('idle')}>Cancel</button>
+          <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => act('discard')} autoFocus>
+            {step === 'discarding' ? 'Discarding…' : 'Discard commits'}
+          </button>
+        </div>
+      ) : (
+        <div className="round-actions">
+          <button
+            className="btn btn-sm"
+            disabled={busy || !!review.blocker}
+            title={review.blocker}
+            onClick={() => act('push')}
+          >
+            <RepoPushIcon size={16} />
+            {step === 'pushing' ? 'Pushing…' : 'Approve & push'}
+          </button>
+          <button
+            className="btn btn-sm btn-danger"
+            disabled={busy || !!review.blocker}
+            title={review.blocker}
+            onClick={() => setStep('confirm')}
+          >
+            <TrashIcon size={16} />
+            Discard
+          </button>
+          <span>
+            to <span className="ref">{review.headRef}</span>
+          </span>
+        </div>
+      )}
+      {error && (
+        <p className="flash flash-danger">
+          <AlertIcon size={16} />
+          <span className="flash-message">{error}</span>
+        </p>
+      )}
+    </>
   )
 }
 
