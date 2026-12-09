@@ -168,7 +168,9 @@ async function runSetup(headRef: string, miseToml: string) {
 test("each setup step is logged as it starts, and a run that fails in setup ends on the step that failed", async () => {
   const checkout = await runSetup("gone", "");
   expect(checkout.status).toBe("failed");
-  expect(checkout.events).toEqual([{ seq: 1, kind: "setup", text: "Check out gone" }]);
+  expect(checkout.events).toEqual([
+    { seq: 1, kind: "setup", text: "Check out gone", at: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/) },
+  ]);
   expect(checkout.error).toContain("gone");
 
   const mise = await runSetup("feat", "not toml");

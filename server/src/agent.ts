@@ -296,10 +296,10 @@ type StreamMessage = {
 };
 
 /** Maps an assistant message to text and tool events; the final result is kept on the run instead. */
-export function toEvents(message: StreamMessage, cwd: string): Omit<RunEvent, "seq">[] {
+export function toEvents(message: StreamMessage, cwd: string): Pick<RunEvent, "kind" | "text">[] {
   if (message.type !== "assistant") return [];
 
-  return (message.message?.content ?? []).flatMap((block): Omit<RunEvent, "seq">[] => {
+  return (message.message?.content ?? []).flatMap((block): Pick<RunEvent, "kind" | "text">[] => {
     if (block.type === "text" && block.text?.trim()) {
       return [{ kind: "text", text: block.text.trim() }];
     }

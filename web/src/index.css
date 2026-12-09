@@ -441,6 +441,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .check-succeeded > svg { color: var(--fgColor-success); }
 .check-running > svg { color: var(--fgColor-attention); }
 .check-failed > svg { color: var(--fgColor-danger); }
+.check-duration { margin-left: auto; color: var(--fgColor-muted); font-size: var(--text-body-size-small); }
 .check-error {
   flex-basis: 100%;
   margin: 0;

@@ -19,8 +19,10 @@ export function timeAgo(value: string): string {
   return 'just now'
 }
 
-export function duration(from: string, to: string): string {
-  const seconds = Math.max(0, Math.round((parseServerTime(to).getTime() - parseServerTime(from).getTime()) / 1000))
+/** Formats the time from `from` to `to`, or to now when `to` is omitted. */
+export function duration(from: string, to?: string): string {
+  const end = to ? parseServerTime(to).getTime() : Date.now()
+  const seconds = Math.max(0, Math.round((end - parseServerTime(from).getTime()) / 1000))
   if (seconds < 60) return `${seconds}s`
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }

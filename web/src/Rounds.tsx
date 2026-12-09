@@ -149,7 +149,12 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
         ))}
         {setup.length > 0 && (
           <TimelineItem icon={<ToolsIcon size={16} />}>
-            <Setup steps={setup} status={inSetup ? shown.status : 'succeeded'} error={inSetup ? shown.error : null} />
+            <Setup
+              steps={setup}
+              status={inSetup ? shown.status : 'succeeded'}
+              error={inSetup ? shown.error : null}
+              endedAt={shown.events.find((e) => e.kind !== 'setup')?.at ?? shown.finishedAt}
+            />
           </TimelineItem>
         )}
         {!inSetup && (
@@ -207,8 +212,13 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
   )
 }
 
-/** `status` is the setup's own: running or failed at its last step, else succeeded. */
-function Setup({ steps, status, error }: { steps: RunEvent[]; status: AgentRun['status']; error: string | null }) {
+/**
+ * `status` is the setup's own: running or failed at its last step, else succeeded.
+ * `endedAt` is when the last step ended, null while it runs.
+ */
+type SetupProps = { steps: RunEvent[]; status: AgentRun['status']; error: string | null; endedAt: string | null }
+
+function Setup({ steps, status, error, endedAt }: SetupProps) {
   const last = steps.length - 1
   return (
     <>
@@ -235,6 +245,9 @@ function Setup({ steps, status, error }: { steps: RunEvent[]; status: AgentRun['
                 {state === 'running' && <DotFillIcon size={16} aria-label="In progress" />}
                 {state === 'failed' && <XCircleFillIcon size={16} aria-label="Failed" />}
                 <span>{step.text}</span>
+                {step.at && (
+                  <span className="check-duration">{duration(step.at, steps[i + 1]?.at ?? endedAt ?? undefined)}</span>
+                )}
                 {state === 'failed' && error && <p className="check-error">{error}</p>}
               </li>
             )

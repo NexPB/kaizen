@@ -98,6 +98,7 @@ function addColumn(table: string, column: string, definition: string): void {
 addColumn("review_comments", "base_sha", "TEXT");
 addColumn("review_comments", "start_side", "TEXT CHECK (start_side IN ('old', 'new'))");
 addColumn("review_comments", "start_line", "INTEGER");
+addColumn("agent_run_events", "at", "TEXT");
 addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
 
 // Every run a comment was sent to; review_comments.run_id holds only the current one and is cleared on release.
@@ -333,7 +334,7 @@ export function getRunDetail(id: number): Omit<AgentRunDetail, "commits"> | null
   const row = db.query<RunRow, [number]>("SELECT * FROM agent_runs WHERE id = ?").get(id);
   if (!row) return null;
   const events = db
-    .query<RunEvent, [number]>("SELECT seq, kind, text FROM agent_run_events WHERE run_id = ? ORDER BY seq")
+    .query<RunEvent, [number]>("SELECT seq, kind, text, at FROM agent_run_events WHERE run_id = ? ORDER BY seq")
     .all(id);
   return { ...toRun(row), events, replies: listReplies(id) };
 }
@@ -410,8 +411,8 @@ export function setRunStartSha(id: number, sha: string): void {
 
 export function appendRunEvent(runId: number, kind: RunEvent["kind"], text: string): void {
   db.run(
-    `INSERT INTO agent_run_events (run_id, seq, kind, text)
-     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM agent_run_events WHERE run_id = ?), ?, ?)`,
+    `INSERT INTO agent_run_events (run_id, seq, kind, text, at)
+     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM agent_run_events WHERE run_id = ?), ?, ?, datetime('now'))`,
     [runId, runId, kind, text],
   );
 }
