@@ -1,4 +1,3 @@
-import { IterationsIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
@@ -11,6 +10,18 @@ function useHashRoute(): string {
     return () => removeEventListener('hashchange', onChange)
   }, [])
   return hash
+}
+
+function KaizenMark() {
+  return (
+    <svg viewBox="0 0 96 96" width="32" height="32" fill="currentColor" aria-hidden="true">
+      <path d="M32 93.25A48 48 0 1 1 64 93.25C61 90 58 86 58.5 83C59 81 62 80 64.32 77.73C69.76 75.49 73.28 71.01 73.47 65.89C73.6 62.69 72.45 60.13 71.68 56.29C71.04 51.17 71.17 46.05 72.19 42.21C74.37 39.65 76.16 35.81 75.52 30.05C75.01 24.93 76.48 17.89 73.6 12.9C72.96 11.62 71.17 11.49 70.08 12.64C67.2 15.97 62.72 24.29 57.92 31.01C54.72 33.57 51.2 35.3 48 35.3C44.8 35.3 41.28 33.57 38.08 31.01C33.28 24.29 28.8 15.97 25.92 12.64C24.83 11.49 23.04 11.62 22.4 12.9C19.52 17.89 20.99 24.93 20.48 30.05C19.84 35.81 21.63 39.65 23.81 42.21C24.83 46.05 24.96 51.17 24.32 56.29C23.55 60.13 22.4 62.69 22.53 65.89C22.72 71.01 26.24 75.49 31.68 77.73C34 80 37 81 37.5 83C38 86 35 90 32 93.25Z"/>
+      <path fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" d="M57.92 31.01C63.36 30.37 69.12 34.53 72.19 42.21 M38.08 31.01C32.64 30.37 26.88 34.53 23.81 42.21 M35.2 65.89C36.48 57.57 42.24 52.19 48 52.19C53.76 52.19 59.52 57.57 60.8 65.89 M48 62.05L48 72.29C50.56 75.49 53.76 78.37 56.96 79.65 M48 62.05L48 72.29C45.44 75.49 42.24 78.37 39.04 79.65"/>
+      <path d="M48 56.42C50.88 56.42 52.99 59.17 52.86 60.45L48 62.82L43.14 60.45C43.01 59.17 45.12 56.42 48 56.42Z"/>
+      <circle cx="62.21" cy="53.28" r="3.6"/>
+      <circle cx="33.79" cy="53.28" r="3.6"/>
+    </svg>
+  )
 }
 
 export type Crumb = { label: string; href?: string }
@@ -35,7 +46,7 @@ export default function App() {
     <>
       <header className="app-header">
         <a href="#/" className="app-mark" aria-label="Kaizen home">
-          <IterationsIcon size={16} />
+          <KaizenMark />
         </a>
         <nav className="crumbs" aria-label="Breadcrumb">
           <a className="crumb" href="#/">Pull requests</a>

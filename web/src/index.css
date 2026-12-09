@@ -41,18 +41,8 @@ code, .mono { font-family: var(--fontStack-monospace); }
   background: var(--bgColor-muted);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
-.app-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--base-size-32);
-  height: var(--base-size-32);
-  color: var(--fgColor-default);
-  border: var(--borderWidth-thin) solid var(--borderColor-default);
-  border-radius: var(--borderRadius-medium);
-  background: var(--bgColor-default);
-}
-.app-mark:hover { text-decoration: none; background: var(--control-bgColor-hover); }
+.app-mark { display: inline-flex; flex-shrink: 0; color: var(--fgColor-default); border-radius: 50%; }
+.app-mark:hover { color: var(--fgColor-muted); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-2); font-weight: var(--base-text-weight-semibold); }
 .crumb { white-space: nowrap; color: var(--fgColor-default); padding: var(--base-size-4) var(--base-size-6); border-radius: var(--borderRadius-medium); }
 a.crumb:hover { text-decoration: none; background: var(--bgColor-neutral-muted); }

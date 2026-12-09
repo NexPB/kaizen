@@ -192,7 +192,7 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Focus:** accent border plus Primer's focus outline.
 
 ### Navigation
-- **App header:** Kaizen mark (the Octicon `iterations` loop in a bordered square) and a breadcrumb: Pull requests / owner/repo / #number.
+- **App header:** Kaizen mark (a French bulldog cut out of a 32px circle, after GitHub's Octocat mark) and a breadcrumb: Pull requests / owner/repo / #number.
 - **Mobile header:** the crumbs stay on one line; the "Pull requests" crumb hides (the mark links there) and long crumbs truncate with an ellipsis.
 - **Tabs:** GitHub underline nav: 48px items, a hover wash, a semibold label and a coral underline on the current tab, a counter on each.
 
