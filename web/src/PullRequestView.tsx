@@ -6,7 +6,7 @@ import type {
   Repo,
   ReviewComment,
 } from '@kaizen/server/types'
-import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon } from '@primer/octicons-react'
+import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, TrashIcon } from '@primer/octicons-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
@@ -32,6 +32,10 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [error, setError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [uncommitted, setUncommitted] = useState<string[]>([])
+  const loadWorktree = useCallback(() => {
+    api.getWorktree(id).then((w) => setUncommitted(w.uncommitted))
+  }, [id])
 
   useEffect(() => {
     setDetail(null)
@@ -48,12 +52,14 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
       },
       (e: Error) => setError(e.message),
     )
-  }, [id, onCrumbs])
+    loadWorktree()
+  }, [id, onCrumbs, loadWorktree])
 
   const refresh = useCallback(() => {
     api.listRuns(id).then(setRuns)
     api.listComments(id).then(setComments)
-  }, [id])
+    loadWorktree()
+  }, [id, loadWorktree])
 
   const reload = useCallback(() => {
     api.getPullRequest(id).then((d) => {
@@ -61,7 +67,8 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
       setComments(d.comments)
       setRuns(d.runs)
     })
-  }, [id])
+    loadWorktree()
+  }, [id, loadWorktree])
 
   if (error) {
     return (
@@ -105,13 +112,16 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
     setComments((cs) => cs.filter((c) => c.id !== commentId))
   }
 
+  const dirty = !running && uncommitted.length > 0
   const sendBlocker = !repo
     ? 'Set a local clone first'
     : running
       ? 'An agent is already working on this pull request'
-      : pending === 0
-        ? 'Add comments in Files changed first'
-        : undefined
+      : dirty
+        ? "Discard the worktree's uncommitted changes first"
+        : pending === 0
+          ? 'Add comments in Files changed first'
+          : undefined
 
   return (
     <section>
@@ -132,6 +142,7 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
       </header>
 
       {!repo && <RepoSetup owner={pr.owner} repo={pr.repo} onSaved={setRepo} />}
+      {dirty && <UncommittedChanges prId={id} paths={uncommitted} onDiscarded={setUncommitted} />}
       {sendError && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />
@@ -248,6 +259,52 @@ function RoundFilesChanged({ prId, run, comments, roundOf, focusComment, onAdd, 
           onDelete={onDelete}
         />
       )}
+    </div>
+  )
+}
+
+type UncommittedChangesProps = { prId: number; paths: string[]; onDiscarded: (uncommitted: string[]) => void }
+
+function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProps) {
+  const [step, setStep] = useState<'idle' | 'confirm' | 'discarding'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const files = `${paths.length} file${paths.length === 1 ? '' : 's'}`
+
+  async function discard() {
+    setStep('discarding')
+    setError(null)
+    try {
+      onDiscarded((await api.discardUncommitted(prId)).uncommitted)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setStep('idle')
+  }
+
+  return (
+    <div className="flash flash-attention">
+      <AlertIcon size={16} />
+      <span className="flash-message">
+        The agent&apos;s worktree has uncommitted changes in {files}. Rounds keep only commits, so the next round
+        can&apos;t start until you discard them.
+      </span>
+      {step === 'idle' ? (
+        <button className="btn btn-danger" onClick={() => setStep('confirm')}>
+          <TrashIcon size={16} />
+          Discard changes
+        </button>
+      ) : (
+        <span className="flash-actions">
+          <button className="btn" disabled={step === 'discarding'} onClick={() => setStep('idle')}>Cancel</button>
+          <button className="btn btn-danger" disabled={step === 'discarding'} onClick={discard} autoFocus>
+            {step === 'discarding' ? 'Discarding…' : `Discard changes in ${files}`}
+          </button>
+        </span>
+      )}
+      <ul className="flash-paths">
+        {paths.map((p) => <li key={p}>{p}</li>)}
+      </ul>
+      {error && <p className="inline-error">{error}</p>}
     </div>
   )
 }

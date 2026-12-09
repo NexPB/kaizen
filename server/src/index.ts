@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { sendToAgent, stopRun } from "./agent.ts";
+import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
 import {
   deleteComment,
   getPullRequest,
@@ -15,10 +15,18 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { diffRange, isCloneOf, listCommits } from "./git.ts";
+import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
-import { approveAndPush, discard, isReviewing, ReviewError } from "./review.ts";
-import type { AgentRun, AgentRunDetail, NewReviewComment, PullRequestDetail, RunCommit, Side } from "./types.ts";
+import { approveAndPush, discard, discardUncommitted, isReviewing, ReviewError } from "./review.ts";
+import type {
+  AgentRun,
+  AgentRunDetail,
+  NewReviewComment,
+  PullRequestDetail,
+  RunCommit,
+  Side,
+  Worktree,
+} from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
 
@@ -129,6 +137,25 @@ const server = Bun.serve({
         const run = sendToAgent(pr, repo);
         if (!run) return error(409, "A run is already in progress, or there are no unsent comments");
         return Response.json(run, { status: 202 });
+      },
+    },
+    "/api/prs/:id/worktree": {
+      GET: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        return Response.json({ uncommitted: await uncommittedPaths(worktreePathFor(pr)) } satisfies Worktree);
+      },
+    },
+    "/api/prs/:id/worktree/discard": {
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        try {
+          await discardUncommitted(pr);
+        } catch (e) {
+          return error(e instanceof ReviewError ? e.status : 502, (e as Error).message);
+        }
+        return Response.json({ uncommitted: await uncommittedPaths(worktreePathFor(pr)) } satisfies Worktree);
       },
     },
     "/api/runs/:id": {

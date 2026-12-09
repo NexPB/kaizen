@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,8 +14,9 @@ import {
   startRun,
   upsertPullRequest,
 } from "./db.ts";
-import { git, headSha } from "./git.ts";
-import { approveAndPush, discard, ReviewError } from "./review.ts";
+import { worktreePathFor } from "./agent.ts";
+import { git, headSha, uncommittedPaths } from "./git.ts";
+import { approveAndPush, discard, discardUncommitted, ReviewError } from "./review.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -157,4 +158,44 @@ test("a run's replies are kept on the attempt they describe", async () => {
 
   expect(listReplies(round2.id)).toEqual([{ commentId: c!.id, action: "changed", reason: "Done.", commits: [round2.end] }]);
   expect(listReplies(round1.id)).toEqual([]);
+});
+
+test("discarding uncommitted changes clears edits and untracked files, and keeps commits and ignored files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-dirty-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, ".gitignore"), "node_modules/\n");
+  await git(clone, ["add", ".gitignore"]);
+  await commit(clone, "a.txt", "base");
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  const number = nextNumber++;
+  const pr = upsertPullRequest(
+    `https://github.com/o/r/pull/${number}`,
+    { owner: "o", repo: "r", number },
+    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+  );
+  const wt = worktreePathFor(pr);
+  await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, "origin/feat"]);
+  const head = await commit(wt, "b.txt", "agent");
+  writeFileSync(join(wt, "a.txt"), "edited\n");
+  await git(wt, ["mv", "b.txt", "d.txt"]);
+  mkdirSync(join(wt, "new"));
+  writeFileSync(join(wt, "new/c.txt"), "new\n");
+  mkdirSync(join(wt, "node_modules"));
+  writeFileSync(join(wt, "node_modules/dep"), "dep\n");
+
+  expect((await uncommittedPaths(wt)).sort()).toEqual(["a.txt", "d.txt", "new/c.txt"]);
+
+  insertComment(pr, { path: "a.txt", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+  const { run } = startRun(pr.id, wt)!;
+  expect((await refusal(discardUncommitted(pr))).status).toBe(409);
+  finishRun(run.id, { status: "failed", endSha: head, result: null, error: "stopped" });
+
+  await discardUncommitted(pr);
+
+  expect(await uncommittedPaths(wt)).toEqual([]);
+  expect(await headSha(wt)).toBe(head);
+  expect(existsSync(join(wt, "node_modules/dep"))).toBe(true);
 });

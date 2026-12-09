@@ -4,7 +4,6 @@
 
 **Decisions**
 - 12-09 server (Bun.serve, :4100) and web (Vite + React, :4101) talk only JSON over `/api`; web imports server types type-only via `@kaizen/server/types`
-- 12-09 GitHub through the `gh` CLI, no token handling; the diff is fetched live and parsed on the server so any front end gets line numbers
 - 12-09 SQLite and worktrees live in `data/` (override with `KAIZEN_DATA`); tests get a temp dir because opening the DB fails any running run
 - 12-09 a comment anchors to (path, side old|new, line) on `base_sha..commit_sha`: base_sha null = the PR's diff, else a round's start..end; each view shows only its own
 - 12-09 agent = `claude -p --output-format stream-json` in a worktree of the user's clone on branch `kaizen/pr-<n>`; commits stay local until approved (user's choice); `git push` is disallowed
@@ -16,5 +15,6 @@
 - 12-09 agent reports per comment via `--json-schema`; the CLI puts it in the result message's `structured_output` through a `StructuredOutput` tool call that needs no allow-listing; reply lives on `comment_runs` (action, reason, commits JSON of full SHAs); entries that don't match the round are dropped and logged as run events
 - 12-09 the run log is `RunEvent {setup|text|tool}`, mapped on the server so the web never parses Claude's format; `setup` = Kaizen's own steps (checkout, seed, mise, start agent), logged as each starts; step state comes from order (a failed run whose last event is `setup` failed there), so no status column and old runs need no backfill; each event's `at` (`datetime('now')`, null before it existed) times the steps
 - 12-09 stop = an AbortController per run threaded to every spawn (`Bun.spawn` `signal`); a stopped run is `failed` with error "You stopped the round", not a new status, because `agent_runs.status` has a CHECK that would need a table rebuild; a killed seed copy is removed so the next seed redoes it
+- 12-09 uncommitted worktree edits are PR state, not round state: `GET /api/prs/:id/worktree` lists them, a PR-page flash blocks Send until the reviewer discards them (`reset --hard HEAD` + `clean -fd`, ignored deps stay); never reset automatically
 
-**Next:** a stopped or failed agent can leave uncommitted edits, and the next round then fails at checkout; offer to reset them from the failed round
+**Next:** show the commands the agent was refused in its round; on loyal-pass it could not run `mix test` or `mix format` and only said so in its reply

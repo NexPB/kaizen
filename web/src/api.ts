@@ -7,6 +7,7 @@ import type {
   PullRequestDetail,
   Repo,
   ReviewComment,
+  Worktree,
 } from '@kaizen/server/types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -34,6 +35,8 @@ export const api = {
   listComments: (prId: number) => request<ReviewComment[]>(`/prs/${prId}/comments`),
   saveRepo: (owner: string, repo: string, clonePath: string) =>
     request<Repo>(`/repos/${owner}/${repo}`, { method: 'PUT', body: JSON.stringify({ clonePath }) }),
+  getWorktree: (prId: number) => request<Worktree>(`/prs/${prId}/worktree`),
+  discardUncommitted: (prId: number) => request<Worktree>(`/prs/${prId}/worktree/discard`, { method: 'POST' }),
   startRun: (prId: number) => request<AgentRun>(`/prs/${prId}/runs`, { method: 'POST' }),
   listRuns: (prId: number) => request<AgentRun[]>(`/prs/${prId}/runs`),
   getRun: (id: number) => request<AgentRunDetail>(`/runs/${id}`),

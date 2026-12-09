@@ -99,6 +99,21 @@ export function diffRange(cwd: string, from: string, to: string): Promise<string
 }
 
 /** Resets the worktree's branch, index and files to `sha` and deletes untracked files. */
+/** Lists the paths in `worktreePath` whose changes no commit holds, untracked files included; empty when it does not exist. */
+export async function uncommittedPaths(worktreePath: string): Promise<string[]> {
+  if (!existsSync(worktreePath)) return [];
+  const entries = (await git(worktreePath, ["status", "--porcelain", "-z", "--untracked-files=all"])).split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (!entry) continue;
+    paths.push(entry.slice(3));
+    // A rename or copy is followed by an entry holding its source path.
+    if (entry[0] === "R" || entry[0] === "C") i++;
+  }
+  return paths;
+}
+
 export async function resetWorktree(cwd: string, sha: string): Promise<void> {
   await git(cwd, ["reset", "--hard", sha]);
   await git(cwd, ["clean", "-fd"]);

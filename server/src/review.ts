@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+import { worktreePathFor } from "./agent.ts";
 import { getPullRequest, getRun, listRuns, markDiscarded, markPushed } from "./db.ts";
 import { headSha, pushFastForward, RemoteMovedError, resetWorktree } from "./git.ts";
-import type { AgentRun } from "./types.ts";
+import type { AgentRun, PullRequest } from "./types.ts";
 
 /** `status` is the HTTP status that fits the refusal. */
 export class ReviewError extends Error {
@@ -41,6 +43,21 @@ export function discard(runId: number): Promise<AgentRun> {
     await resetWorktree(run.worktreePath, run.startSha!);
     markDiscarded(run.id);
   });
+}
+
+/** Removes the changes no commit holds from the PR's worktree, untracked files included; its commits and ignored files stay. */
+export async function discardUncommitted(pr: PullRequest): Promise<void> {
+  if (busy.has(pr.id)) throw new ReviewError("Another push or discard is in progress", 409);
+  busy.add(pr.id);
+  try {
+    if (listRuns(pr.id).some((r) => r.status === "running")) {
+      throw new ReviewError("An agent is working on this pull request; wait for it to finish", 409);
+    }
+    const worktree = worktreePathFor(pr);
+    if (existsSync(worktree)) await resetWorktree(worktree, "HEAD");
+  } finally {
+    busy.delete(pr.id);
+  }
 }
 
 /** Runs `action` on an unreviewed round whose last commit is the worktree's HEAD, one action per PR at a time. */

@@ -125,6 +125,9 @@ export type CommentReply = {
 /** `commits` lists the run's commits oldest first, read from its worktree. */
 export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[]; replies: CommentReply[] };
 
+/** The PR's agent worktree. `uncommitted` lists paths whose changes no commit holds; empty when no worktree exists. */
+export type Worktree = { uncommitted: string[] };
+
 export type PullRequestDetail = {
   pr: PullRequest;
   files: FileDiff[];
