@@ -110,6 +110,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
   const detail = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
+  const refused = shown.events.filter((e) => e.kind === 'refused')
   const steps = shown.events.filter((e) => e.kind === 'tool' || (e.kind === 'text' && e.text !== shown.result))
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
@@ -176,6 +177,18 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
                   {shown.error}. The comments went back to pending, so you can send them again.
                 </span>
               </p>
+            )}
+            {refused.length > 0 && (
+              <div className="flash flash-attention">
+                <AlertIcon size={16} />
+                <span className="flash-message">
+                  The agent was refused {plural(refused.length, 'tool call')}. Allow the ones it needs in the
+                  repository&apos;s <code>.claude/settings.json</code>.
+                </span>
+                <ul className="flash-list">
+                  {refused.map((e) => <li key={e.seq}>{e.text}</li>)}
+                </ul>
+              </div>
             )}
             {steps.length > 0 && (
               <details className="steps" open={shown.status === 'running'}>

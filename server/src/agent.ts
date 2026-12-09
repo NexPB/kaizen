@@ -328,10 +328,18 @@ type StreamMessage = {
   result?: string;
   structured_output?: unknown;
   is_error?: boolean;
+  permission_denials?: { tool_name: string; tool_input?: Record<string, unknown> }[];
 };
 
-/** Maps an assistant message to text and tool events; the final result is kept on the run instead. */
+/**
+ * Maps an assistant message to text and tool events, and the result message to one `refused` event per distinct
+ * tool call the CLI denied; the final result is kept on the run instead.
+ */
 export function toEvents(message: StreamMessage, cwd: string): Pick<RunEvent, "kind" | "text">[] {
+  if (message.type === "result") {
+    const refused = (message.permission_denials ?? []).map((d) => describeCall(d.tool_name, d.tool_input ?? {}, cwd));
+    return [...new Set(refused)].map((text) => ({ kind: "refused", text }));
+  }
   if (message.type !== "assistant") return [];
 
   return (message.message?.content ?? []).flatMap((block): Pick<RunEvent, "kind" | "text">[] => {
@@ -340,10 +348,14 @@ export function toEvents(message: StreamMessage, cwd: string): Pick<RunEvent, "k
     }
     // The CLI delivers --json-schema output as a StructuredOutput tool call; the run keeps it as the report.
     if (block.type === "tool_use" && block.name && block.name !== "StructuredOutput") {
-      return [{ kind: "tool", text: `${block.name} ${describeInput(block.input ?? {}, cwd)}`.trim() }];
+      return [{ kind: "tool", text: describeCall(block.name, block.input ?? {}, cwd) }];
     }
     return [];
   });
+}
+
+function describeCall(name: string, input: Record<string, unknown>, cwd: string): string {
+  return `${name} ${describeInput(input, cwd)}`.trim();
 }
 
 function describeInput(input: Record<string, unknown>, cwd: string): string {

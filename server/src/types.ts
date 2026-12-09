@@ -97,11 +97,12 @@ export type AgentRun = {
 /**
  * One entry of a run's log, in order: a `setup` step Kaizen starts before the agent can work,
  * or what the agent said (`text`) or called (`tool`). A failed run whose last event is `setup` failed at that step.
+ * `refused` names a tool call the CLI's permissions denied, once per distinct call, logged when the agent finishes.
  * `at` is when the event was logged, in the format of `startedAt`; null on events logged before it was recorded.
  */
 export type RunEvent = {
   seq: number;
-  kind: "setup" | "text" | "tool";
+  kind: "setup" | "text" | "tool" | "refused";
   text: string;
   at: string | null;
 };

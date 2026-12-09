@@ -301,7 +301,7 @@ function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProp
           </button>
         </span>
       )}
-      <ul className="flash-paths">
+      <ul className="flash-list">
         {paths.map((p) => <li key={p}>{p}</li>)}
       </ul>
       {error && <p className="inline-error">{error}</p>}

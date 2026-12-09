@@ -84,6 +84,23 @@ test("assistant messages become text and tool events", () => {
   expect(toEvents({ type: "system" }, "/wt")).toEqual([]);
 });
 
+test("the result's permission denials become one refused event per distinct tool call", () => {
+  const denied = (command: string) => ({ tool_name: "Bash", tool_input: { command, description: "d" } });
+  const result = {
+    type: "result",
+    permission_denials: [
+      denied("mix test"),
+      { tool_name: "Write", tool_input: { file_path: "/wt/lib/b.ex", content: "x" } },
+      denied("mix test"),
+    ],
+  };
+
+  expect(toEvents(result, "/wt")).toEqual([
+    { kind: "refused", text: "Bash mix test" },
+    { kind: "refused", text: "Write lib/b.ex" },
+  ]);
+});
+
 const made = ["aaaaaaa1111", "bbbbbbb2222"];
 
 test("a report becomes one reply per comment with its commits' full SHAs", () => {

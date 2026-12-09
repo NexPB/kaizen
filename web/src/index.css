@@ -248,7 +248,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .flash .form-control { flex: 1 1 320px; }
 .flash-message { flex: 1 1 240px; }
 .flash-actions { display: flex; gap: var(--base-size-8); }
-.flash-paths {
+.flash-list {
   flex-basis: 100%;
   margin: 0;
   padding: 0 0 0 var(--base-size-28);
