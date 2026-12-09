@@ -1,0 +1,42 @@
+web/src/index.css
+  s_7fd81bbd1558e3::t_0389ba30bf5383 479
+  s_7fd81bbd1558e3::t_a8c619f66b82c5 442-478,480
+server/src/agent.test.ts
+  s_7fd81bbd1558e3::t_78fc7edf6eff50 76-78,86-88
+server/src/agent.ts
+  s_7fd81bbd1558e3::t_b84323554f9e47 367-369
+web/src/Rounds.tsx
+  s_7fd81bbd1558e3::t_955cc354ec0a12 125
+  s_7fd81bbd1558e3::t_1d283098c604aa 22
+  s_7fd81bbd1558e3::t_8a9f797f5f13a5 26-29,32,77
+  s_7fd81bbd1558e3::t_e8c0e62e884fec 42-43
+  s_7fd81bbd1558e3::t_af526617fe610c 78-85
+  s_7fd81bbd1558e3::t_d95cf57eb1387b 201,204-212,216
+web/src/Steps.tsx
+  s_7fd81bbd1558e3::t_0389ba30bf5383 31,57,63-68
+  s_7fd81bbd1558e3::t_cb86c7fae2cd7e 73
+  s_7fd81bbd1558e3::t_8a9f797f5f13a5 72
+  s_7fd81bbd1558e3::t_2cc218e107905b 1-30,32-47,49-56,58-62,69-71,74-164
+  s_7fd81bbd1558e3::t_c3ade3d14db344 48
+web/src/PullRequestView.tsx
+  s_7fd81bbd1558e3::t_8a9f797f5f13a5 136-137,232,248
+  s_7fd81bbd1558e3::t_307f8d380c56b9 231
+server/src/types.ts
+  s_7fd81bbd1558e3::t_ef391d19886324 106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8a0fbe7b6b69f34aee711fff283b43ccb99585cf",
+  "prompts": {},
+  "sessions": {
+    "s_7fd81bbd1558e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "12eae5b3-79ef-49c3-a7f1-ceedc97f20d9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
