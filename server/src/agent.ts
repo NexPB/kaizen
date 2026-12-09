@@ -9,7 +9,7 @@ import {
 } from "./db.ts";
 import { exec } from "./exec.ts";
 import { headSha, prepareWorktree, seedIgnored } from "./git.ts";
-import type { AgentRun, PullRequest, Repo, ReviewComment, RunEvent } from "./types.ts";
+import type { AgentRun, PullRequest, Repo, ReviewComment, RunEvent, Side } from "./types.ts";
 
 const ALLOWED_TOOLS = [
   "Read",
@@ -60,16 +60,31 @@ async function execute(run: AgentRun, comments: ReviewComment[], pr: PullRequest
   }
 }
 
+function location(c: ReviewComment): string {
+  const at = (side: Side) =>
+    side === "new"
+      ? `at commit ${c.commitSha.slice(0, 7)}`
+      : c.baseSha
+        ? `at commit ${c.baseSha.slice(0, 7)}`
+        : "of the base version";
+  const removedBy = c.baseSha ? `removed by commit ${c.commitSha.slice(0, 7)}` : "this PR removed";
+
+  if (c.startSide === null || c.startLine === null) {
+    return c.side === "new" ? `line ${c.line} ${at("new")}` : `line ${c.line} ${at("old")}, a line ${removedBy}`;
+  }
+  if (c.startSide === c.side) {
+    const lines = `lines ${c.startLine} to ${c.line} ${at(c.side)}`;
+    return c.side === "new" ? lines : `${lines}, lines ${removedBy}`;
+  }
+  const end = (side: Side, line: number) =>
+    side === "new" ? `line ${line} ${at("new")}` : `removed line ${line} ${at("old")}`;
+  return `from ${end(c.startSide, c.startLine)} to ${end(c.side, c.line)}`;
+}
+
 export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string {
   const items = comments.map((c, i) => {
-    const where =
-      c.side === "new"
-        ? `${c.path}, line ${c.line} at commit ${c.commitSha.slice(0, 7)}`
-        : c.baseSha
-          ? `${c.path}, line ${c.line} at commit ${c.baseSha.slice(0, 7)}, a line removed by commit ${c.commitSha.slice(0, 7)}`
-          : `${c.path}, line ${c.line} of the base version, a line this PR removed`;
     const body = c.body.split("\n").map((l) => `   > ${l}`).join("\n");
-    return `${i + 1}. ${where}\n${body}`;
+    return `${i + 1}. ${c.path}, ${location(c)}\n${body}`;
   });
 
   return [

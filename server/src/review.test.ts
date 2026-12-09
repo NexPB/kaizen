@@ -45,7 +45,7 @@ async function setup() {
   await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, "origin/feat"]);
 
   async function round(file: string) {
-    insertComment(pr, { path: file, side: "new", line: 1, body: `fix ${file}` });
+    insertComment(pr, { path: file, side: "new", line: 1, startSide: null, startLine: null, body: `fix ${file}` });
     const { run } = startRun(pr.id, wt)!;
     const start = await headSha(wt);
     setRunStartSha(run.id, start);

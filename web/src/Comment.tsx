@@ -1,6 +1,7 @@
 import type { ReviewComment } from '@kaizen/server/types'
 import { TrashIcon } from '@primer/octicons-react'
 import { useState, type KeyboardEvent } from 'react'
+import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { timeAgo } from './time.ts'
 
@@ -14,6 +15,7 @@ type CommentBoxProps = {
 
 export function CommentBox({ comment, roundOf, showLocation, onDelete }: CommentBoxProps) {
   const file = comment.path.split('/').pop()
+  const range = lineRange(comment)
   return (
     <article className="comment">
       <header className="comment-header">
@@ -21,14 +23,16 @@ export function CommentBox({ comment, roundOf, showLocation, onDelete }: Comment
           <strong>You</strong>
           <span>
             commented {timeAgo(comment.createdAt)}
-            {showLocation && (
+            {showLocation ? (
               <>
                 {' on '}
                 <code title={comment.path}>
-                  {file}:{comment.line}
+                  {file}:{range ?? comment.line}
                 </code>
-                {comment.side === 'old' ? ', a removed line' : ''}
+                {!range && comment.side === 'old' ? ', a removed line' : ''}
               </>
+            ) : (
+              range && ` on lines ${range}`
             )}
           </span>
           {roundOf &&
@@ -53,8 +57,16 @@ export function CommentBox({ comment, roundOf, showLocation, onDelete }: Comment
   )
 }
 
-export function Composer({ onSubmit, onCancel }: { onSubmit: (body: string) => Promise<void>; onCancel: () => void }) {
-  const [body, setBody] = useState('')
+// The parent owns `body` so the draft survives the composer moving when the range's last line changes.
+type ComposerProps = {
+  range: string | null
+  body: string
+  onBody: (body: string) => void
+  onSubmit: (body: string) => Promise<void>
+  onCancel: () => void
+}
+
+export function Composer({ range, body, onBody, onSubmit, onCancel }: ComposerProps) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -77,10 +89,11 @@ export function Composer({ onSubmit, onCancel }: { onSubmit: (body: string) => P
 
   return (
     <div>
+      {range && <p className="composer-range">Commenting on lines {range}</p>}
       <textarea
         className="form-control"
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => onBody(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Leave a comment for the agent"
         aria-label="Comment"

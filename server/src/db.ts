@@ -94,6 +94,8 @@ function addColumn(table: string, column: string, definition: string): void {
 }
 
 addColumn("review_comments", "base_sha", "TEXT");
+addColumn("review_comments", "start_side", "TEXT CHECK (start_side IN ('old', 'new'))");
+addColumn("review_comments", "start_line", "INTEGER");
 addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
 
 // A run still marked running at startup lost its process when the server stopped.
@@ -205,6 +207,8 @@ type CommentRow = {
   path: string;
   side: Side;
   line: number;
+  start_side: Side | null;
+  start_line: number | null;
   base_sha: string | null;
   commit_sha: string;
   body: string;
@@ -219,6 +223,8 @@ function toComment(row: CommentRow): ReviewComment {
     path: row.path,
     side: row.side,
     line: row.line,
+    startSide: row.start_side,
+    startLine: row.start_line,
     baseSha: row.base_sha,
     commitSha: row.commit_sha,
     body: row.body,
@@ -242,8 +248,8 @@ export function insertComment(
 ): ReviewComment {
   const row = db
     .query<CommentRow, Params>(`
-      INSERT INTO review_comments (pr_id, path, side, line, base_sha, commit_sha, body)
-      VALUES ($prId, $path, $side, $line, $baseSha, $commitSha, $body)
+      INSERT INTO review_comments (pr_id, path, side, line, start_side, start_line, base_sha, commit_sha, body)
+      VALUES ($prId, $path, $side, $line, $startSide, $startLine, $baseSha, $commitSha, $body)
       RETURNING *
     `)
     .get({
@@ -253,6 +259,8 @@ export function insertComment(
       path: comment.path,
       side: comment.side,
       line: comment.line,
+      startSide: comment.startSide,
+      startLine: comment.startLine,
       body: comment.body,
     });
   return toComment(row!);

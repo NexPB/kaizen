@@ -18,7 +18,7 @@ import { parseUnifiedDiff } from "./diff.ts";
 import { diffRange, isCloneOf, listCommits } from "./git.ts";
 import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
 import { approveAndPush, discard, isReviewing, ReviewError } from "./review.ts";
-import type { AgentRun, AgentRunDetail, NewReviewComment, PullRequestDetail, RunCommit } from "./types.ts";
+import type { AgentRun, AgentRunDetail, NewReviewComment, PullRequestDetail, RunCommit, Side } from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
 
@@ -26,13 +26,25 @@ function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
 }
 
+function isSide(value: unknown): value is Side {
+  return value === "old" || value === "new";
+}
+
+function isLine(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+const BAD_COMMENT = "Expected path, side (old|new), a positive line, an optional earlier startSide and startLine, and a body";
+
 function parseNewComment(input: unknown): NewReviewComment | null {
-  const { path, side, line, body } = (input ?? {}) as Record<string, unknown>;
+  const { path, side, line, startSide = null, startLine = null, body } = (input ?? {}) as Record<string, unknown>;
   if (typeof path !== "string" || !path) return null;
-  if (side !== "old" && side !== "new") return null;
-  if (typeof line !== "number" || !Number.isInteger(line) || line < 1) return null;
+  if (!isSide(side) || !isLine(line)) return null;
+  if ((startSide === null) !== (startLine === null)) return null;
+  if (startSide !== null && (!isSide(startSide) || !isLine(startLine))) return null;
+  if (startSide === side && (startLine as number) >= line) return null;
   if (typeof body !== "string" || !body.trim()) return null;
-  return { path, side, line, body: body.trim() };
+  return { path, side, line, startSide, startLine: startLine as number | null, body: body.trim() };
 }
 
 function expandHome(path: string): string {
@@ -96,7 +108,7 @@ const server = Bun.serve({
         const pr = getPullRequest(Number(req.params.id));
         if (!pr) return error(404, "Pull request not found");
         const comment = parseNewComment(await req.json());
-        if (!comment) return error(400, "Expected path, side (old|new), a positive line and a body");
+        if (!comment) return error(400, BAD_COMMENT);
         return Response.json(insertComment(pr, comment), { status: 201 });
       },
     },
@@ -142,7 +154,7 @@ const server = Bun.serve({
         const run = getRun(Number(req.params.id));
         if (!run?.startSha || !run.endSha) return error(404, "No finished run with commits");
         const comment = parseNewComment(await req.json());
-        if (!comment) return error(400, "Expected path, side (old|new), a positive line and a body");
+        if (!comment) return error(400, BAD_COMMENT);
         const pr = getPullRequest(run.prId)!;
         return Response.json(insertComment(pr, comment, { baseSha: run.startSha, commitSha: run.endSha }), {
           status: 201,

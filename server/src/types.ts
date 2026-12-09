@@ -44,7 +44,8 @@ export type Side = "old" | "new";
 /**
  * A comment anchors to a line of the diff `baseSha..commitSha`. `baseSha` is null on the PR's own diff,
  * where `commitSha` is the PR head; on a round's diff the pair is that run's `startSha` and `endSha`.
- * `runId` is null until an agent run picks the comment up.
+ * `startSide` and `startLine` mark the first line of a multi-line comment, which ends at `side` and `line`;
+ * both are null on a single-line comment. `runId` is null until an agent run picks the comment up.
  */
 export type ReviewComment = {
   id: number;
@@ -52,6 +53,8 @@ export type ReviewComment = {
   path: string;
   side: Side;
   line: number;
+  startSide: Side | null;
+  startLine: number | null;
   baseSha: string | null;
   commitSha: string;
   body: string;
@@ -59,7 +62,7 @@ export type ReviewComment = {
   createdAt: string;
 };
 
-export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "body">;
+export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "startSide" | "startLine" | "body">;
 
 /** A local clone of a GitHub repo that agent worktrees branch off. */
 export type Repo = {

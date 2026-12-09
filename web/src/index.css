@@ -598,6 +598,9 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .diff .add .num { background: var(--diffBlob-additionNum-bgColor); }
 .diff .del .code { background: var(--diffBlob-deletionLine-bgColor); }
 .diff .del .num { background: var(--diffBlob-deletionNum-bgColor); }
+.diff .selected :is(.code, .num) { background: var(--bgColor-attention-muted); }
+.diff .selected .num { color: var(--fgColor-default); }
+.diff-selecting, .diff-selecting .num { cursor: ns-resize; }
 .diff .hunk td { color: var(--diffBlob-hunkLine-fgColor); background: var(--diffBlob-hunkLine-bgColor); }
 .diff .hunk .num { background: var(--diffBlob-hunkNum-bgColor-rest); cursor: default; }
 .diff .hunk .code { padding-block: var(--base-size-4); }
@@ -633,6 +636,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .thread { position: sticky; left: var(--base-size-16); max-width: min(760px, calc(100vw - var(--base-size-64))); }
 .thread > * + * { margin-top: var(--base-size-8); }
+.composer-range { margin-bottom: var(--base-size-8); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 .composer-actions { display: flex; justify-content: flex-end; gap: var(--base-size-8); margin-top: var(--base-size-8); }
 .composer-hint { margin-right: auto; align-self: center; font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
