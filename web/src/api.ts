@@ -25,7 +25,8 @@ export const api = {
   listPullRequests: () => request<PullRequest[]>('/prs'),
   addPullRequest: (url: string) =>
     request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
-  getPullRequest: (id: number) => request<PullRequestDetail>(`/prs/${id}`),
+  /** Without `refresh`, answers from the last fetch when there is one, without asking GitHub. */
+  getPullRequest: (id: number, refresh = false) => request<PullRequestDetail>(`/prs/${id}${refresh ? '?refresh' : ''}`),
   addComment: (prId: number, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/comments`, {
       method: 'POST',

@@ -116,10 +116,12 @@ export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit
 /** The PR's agent worktree. `uncommitted` lists paths whose changes no commit holds; empty when no worktree exists. */
 export type Worktree = { uncommitted: string[] };
 
+/** `cached` is true when `pr` and `files` come from the last fetch, without asking GitHub; `?refresh` asks. */
 export type PullRequestDetail = {
   pr: PullRequest;
   files: FileDiff[];
   comments: ReviewComment[];
   repo: Repo | null;
   runs: AgentRun[];
+  cached: boolean;
 };

@@ -32,27 +32,43 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [error, setError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
+  const [staleError, setStaleError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const loadWorktree = useCallback(() => {
     api.getWorktree(id).then((w) => setUncommitted(w.uncommitted))
   }, [id])
 
   useEffect(() => {
+    let current = true
+    const showPullRequest = (d: PullRequestDetail) => {
+      setDetail(d)
+      onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
+      document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
+    }
     setDetail(null)
     setError(null)
+    setStaleError(null)
     api.getPullRequest(id).then(
       (d) => {
-        setDetail(d)
+        if (!current) return
+        showPullRequest(d)
         setComments(d.comments)
         setRepo(d.repo)
         setRuns(d.runs)
-        onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
-        document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
         if (d.runs.length === 0 && location.hash === `#/prs/${id}`) location.replace(`#/prs/${id}/files`)
+        if (d.cached) {
+          api.getPullRequest(id, true).then(
+            (fresh) => current && showPullRequest(fresh),
+            (e: Error) => current && setStaleError(e.message),
+          )
+        }
       },
-      (e: Error) => setError(e.message),
+      (e: Error) => current && setError(e.message),
     )
     loadWorktree()
+    return () => {
+      current = false
+    }
   }, [id, onCrumbs, loadWorktree])
 
   const refresh = useCallback(() => {
@@ -62,7 +78,7 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
   }, [id, loadWorktree])
 
   const reload = useCallback(() => {
-    api.getPullRequest(id).then((d) => {
+    api.getPullRequest(id, true).then((d) => {
       setDetail(d)
       setComments(d.comments)
       setRuns(d.runs)
@@ -143,6 +159,14 @@ export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }:
 
       {!repo && <RepoSetup owner={pr.owner} repo={pr.repo} onSaved={setRepo} />}
       {dirty && <UncommittedChanges prId={id} paths={uncommitted} onDiscarded={setUncommitted} />}
+      {staleError && (
+        <p className="flash flash-attention">
+          <AlertIcon size={16} />
+          <span className="flash-message">
+            GitHub did not answer, so this is the pull request as Kaizen last fetched it. {staleError}
+          </span>
+        </p>
+      )}
       {sendError && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />

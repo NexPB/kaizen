@@ -4,6 +4,7 @@ import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
 import {
   deleteComment,
   getPullRequest,
+  getPullRequestDiff,
   getRepo,
   getRun,
   getRunDetail,
@@ -11,6 +12,7 @@ import {
   listComments,
   listPullRequests,
   listRuns,
+  savePullRequestDiff,
   saveRepo,
   upsertPullRequest,
 } from "./db.ts";
@@ -93,21 +95,32 @@ const server = Bun.serve({
     },
     "/api/prs/:id": {
       GET: async (req) => {
-        const stored = getPullRequest(Number(req.params.id));
-        if (!stored) return error(404, "Pull request not found");
-        try {
-          const [meta, diff] = await Promise.all([fetchPullRequestMeta(stored), fetchPullRequestDiff(stored)]);
-          const pr = upsertPullRequest(stored.url, stored, meta);
-          return Response.json({
-            pr,
-            files: parseUnifiedDiff(diff),
-            comments: listComments(pr.id),
-            repo: getRepo(pr.owner, pr.repo),
-            runs: listRuns(pr.id),
-          } satisfies PullRequestDetail);
-        } catch (e) {
-          return error(502, (e as Error).message);
+        const id = Number(req.params.id);
+        let pr = getPullRequest(id);
+        if (!pr) return error(404, "Pull request not found");
+        let diff = getPullRequestDiff(id);
+        const cached = diff !== null && !new URL(req.url).searchParams.has("refresh");
+        if (!cached) {
+          try {
+            const [meta, fetched] = await Promise.all([
+              fetchPullRequestMeta(pr),
+              diff === null ? fetchPullRequestDiff(pr) : null,
+            ]);
+            pr = upsertPullRequest(pr.url, pr, meta);
+            diff = fetched ?? getPullRequestDiff(id) ?? (await fetchPullRequestDiff(pr));
+            savePullRequestDiff(id, diff);
+          } catch (e) {
+            return error(502, (e as Error).message);
+          }
         }
+        return Response.json({
+          pr,
+          files: parseUnifiedDiff(diff!),
+          comments: listComments(id),
+          repo: getRepo(pr.owner, pr.repo),
+          runs: listRuns(id),
+          cached,
+        } satisfies PullRequestDetail);
       },
     },
     "/api/prs/:id/comments": {

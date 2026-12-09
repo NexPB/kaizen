@@ -96,6 +96,8 @@ function addColumn(table: string, column: string, definition: string): void {
 }
 
 addColumn("review_comments", "base_sha", "TEXT");
+// The PR's `git diff` as GitHub last served it for `head_sha` on `base_ref`; null until fetched.
+addColumn("pull_requests", "diff", "TEXT");
 addColumn("review_comments", "start_side", "TEXT CHECK (start_side IN ('old', 'new'))");
 addColumn("review_comments", "start_line", "INTEGER");
 addColumn("agent_run_events", "at", "TEXT");
@@ -140,6 +142,8 @@ type PullRequestRow = {
   updated_at: string;
 };
 
+const PR_COLUMNS = "id, url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha, updated_at";
+
 function toPullRequest(row: PullRequestRow): PullRequest {
   return {
     id: row.id,
@@ -171,8 +175,9 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
         base_ref = excluded.base_ref,
         head_ref = excluded.head_ref,
         head_sha = excluded.head_sha,
+        diff = CASE WHEN head_sha = excluded.head_sha AND base_ref = excluded.base_ref THEN diff END,
         updated_at = datetime('now')
-      RETURNING *
+      RETURNING ${PR_COLUMNS}
     `)
     .get({
       url,
@@ -190,15 +195,24 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
   return toPullRequest(row!);
 }
 
+/** The diff stored for the PR's current head and base, or null when none is. */
+export function getPullRequestDiff(id: number): string | null {
+  return db.query<{ diff: string | null }, [number]>("SELECT diff FROM pull_requests WHERE id = ?").get(id)?.diff ?? null;
+}
+
+export function savePullRequestDiff(id: number, diff: string): void {
+  db.run("UPDATE pull_requests SET diff = ? WHERE id = ?", [diff, id]);
+}
+
 export function listPullRequests(): PullRequest[] {
   return db
-    .query<PullRequestRow, []>("SELECT * FROM pull_requests ORDER BY updated_at DESC")
+    .query<PullRequestRow, []>(`SELECT ${PR_COLUMNS} FROM pull_requests ORDER BY updated_at DESC`)
     .all()
     .map(toPullRequest);
 }
 
 export function getPullRequest(id: number): PullRequest | null {
-  const row = db.query<PullRequestRow, [number]>("SELECT * FROM pull_requests WHERE id = ?").get(id);
+  const row = db.query<PullRequestRow, [number]>(`SELECT ${PR_COLUMNS} FROM pull_requests WHERE id = ?`).get(id);
   return row ? toPullRequest(row) : null;
 }
 
