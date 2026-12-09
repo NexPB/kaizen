@@ -1,0 +1,29 @@
+web/src/App.tsx
+  s_51e0f7ca734055::t_78c11f3876eb81 19-20,25,53
+web/src/Comment.tsx
+  s_51e0f7ca734055::t_f7d5e93f73b2bc 8-11,15-16,20,24,30,33-37
+web/src/FilesChanged.tsx
+  s_51e0f7ca734055::t_509abd1e26bb38 35,40,45,51-54,92,112,122,208-214
+web/src/PullRequestView.tsx
+  s_51e0f7ca734055::t_3112e9da7f72aa 19-26,28,175,184,198,203,246
+web/src/Rounds.tsx
+  s_51e0f7ca734055::t_cbbf750f6b0a5a 40-44,54,67,99,104,121-131,136,181,192,194,319,323,337
+web/src/index.css
+  s_51e0f7ca734055::t_4df9e5af98bff3 393-394,528-529
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b11a577a321b5b981adbeeb84213173384600a8",
+  "prompts": {},
+  "sessions": {
+    "s_51e0f7ca734055": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "92b6c5e9-cf50-4bb3-a1b4-17ddbf1e3b7e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
