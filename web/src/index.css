@@ -390,6 +390,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .round-title { font: var(--text-title-shorthand-small); white-space: nowrap; }
 .round-summary { color: var(--fgColor-muted); }
+.round-changes { margin-left: auto; }
+.round-changes code { font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
 .timeline { margin-left: var(--base-size-16); padding-left: var(--base-size-24); border-left: var(--borderWidth-thick) solid var(--borderColor-muted); }
 .timeline-item { position: relative; display: flex; gap: var(--base-size-8); padding: var(--base-size-12) 0; }
@@ -523,6 +525,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .markdown th { font-weight: var(--base-text-weight-semibold); }
 .markdown tr:nth-child(2n) { background: var(--bgColor-muted); }
 
+.comment-focused { border-color: var(--borderColor-accent-emphasis); box-shadow: 0 0 0 1px var(--borderColor-accent-emphasis); }
+.comment-focused .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-emphasis); }
 .comment-agent { border-color: var(--borderColor-accent-muted); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
 

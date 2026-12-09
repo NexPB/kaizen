@@ -37,6 +37,11 @@ export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRun
   const byRun = Map.groupBy(comments, (c) => c.runId ?? 0)
   const pending = byRun.get(0) ?? []
 
+  function hrefOf(comment: ReviewComment): string {
+    const round = comment.baseSha && runs.find((r) => r.startSha === comment.baseSha && r.endSha === comment.commitSha)
+    return `#/prs/${prId}/files${round ? `/${round.id}` : ''}?comment=${comment.id}`
+  }
+
   return (
     <section className="rounds">
       {ascending.map((run) => (
@@ -46,6 +51,7 @@ export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRun
           number={roundOf(run.id)}
           run={run}
           comments={byRun.get(run.id) ?? []}
+          hrefOf={hrefOf}
           review={
             run.id === tipId
               ? { headRef, blocker: running ? 'Wait for the agent to finish' : undefined, onReviewed }
@@ -58,6 +64,7 @@ export function Rounds({ prId, headRef, runs, comments, roundOf, onDelete, onRun
         prId={prId}
         number={ascending.length + 1}
         comments={pending}
+        hrefOf={hrefOf}
         onDelete={onDelete}
       />
     </section>
@@ -89,11 +96,12 @@ type RoundProps = {
   number: number
   run: AgentRun
   comments: ReviewComment[]
+  hrefOf: (comment: ReviewComment) => string
   review: Review | null
   onFinished: () => void
 }
 
-function Round({ prId, number, run, comments, review, onFinished }: RoundProps) {
+function Round({ prId, number, run, comments, hrefOf, review, onFinished }: RoundProps) {
   const detail = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
   const steps = shown.events.filter((e) => e.kind === 'tool' || e.text !== shown.result)
@@ -110,11 +118,22 @@ function Round({ prId, number, run, comments, review, onFinished }: RoundProps) 
             : 'Comments returned to pending'}{' '}
           · sent {timeAgo(run.startedAt)}
         </span>
+        {hasCommits(run) && (
+          <a
+            className="btn btn-sm round-changes"
+            href={`#/prs/${prId}/files/${run.id}`}
+            title={`Review this round's commits, ${run.startSha}..${run.endSha}`}
+          >
+            <FileDiffIcon size={16} />
+            View changes
+            <code>{run.startSha!.slice(0, 7)}..{run.endSha!.slice(0, 7)}</code>
+          </a>
+        )}
       </div>
       <div className="timeline">
         {comments.map((c) => (
           <TimelineItem key={c.id} icon={<CommentIcon size={16} />}>
-            <CommentBox comment={c} showLocation />
+            <CommentBox comment={c} locationHref={hrefOf(c)} />
           </TimelineItem>
         ))}
         <TimelineItem icon={<HubotIcon size={16} />}>
@@ -159,7 +178,7 @@ function Round({ prId, number, run, comments, review, onFinished }: RoundProps) 
         {shown.status !== 'running' && (!changed || detail) && (
           <TimelineItem icon={<GitCommitIcon size={16} />}>
             {changed ? (
-              <RoundCommits prId={prId} run={shown} commits={shown.commits} review={review} />
+              <RoundCommits run={shown} commits={shown.commits} review={review} />
             ) : (
               <span>No new commits.</span>
             )}
@@ -170,16 +189,13 @@ function Round({ prId, number, run, comments, review, onFinished }: RoundProps) 
   )
 }
 
-type RoundCommitsProps = { prId: number; run: AgentRun; commits: RunCommit[]; review: Review | null }
+type RoundCommitsProps = { run: AgentRun; commits: RunCommit[]; review: Review | null }
 
-function RoundCommits({ prId, run, commits, review }: RoundCommitsProps) {
+function RoundCommits({ run, commits, review }: RoundCommitsProps) {
   return (
     <>
       <div className="timeline-line">
         <span><strong>Agent</strong> added {plural(commits.length, 'commit')}</span>
-        <a href={`#/prs/${prId}/files/${run.id}`} title="Review this round's changes in Files changed">
-          <code>{run.startSha!.slice(0, 7)}..{run.endSha!.slice(0, 7)}</code>
-        </a>
         <OutcomeLabel outcome={run.outcome} />
       </div>
       <ol className={`commits ${run.outcome === 'discarded' ? 'commits-discarded' : ''}`}>
@@ -300,10 +316,11 @@ type PendingRoundProps = {
   prId: number
   number: number
   comments: ReviewComment[]
+  hrefOf: (comment: ReviewComment) => string
   onDelete: (id: number) => void
 }
 
-function PendingRound({ prId, number, comments, onDelete }: PendingRoundProps) {
+function PendingRound({ prId, number, comments, hrefOf, onDelete }: PendingRoundProps) {
   return (
     <div className="round round-pending">
       <div className="round-head">
@@ -317,7 +334,7 @@ function PendingRound({ prId, number, comments, onDelete }: PendingRoundProps) {
       <div className="timeline">
         {comments.map((c) => (
           <TimelineItem key={c.id} icon={<CommentIcon size={16} />}>
-            <CommentBox comment={c} showLocation onDelete={onDelete} />
+            <CommentBox comment={c} locationHref={hrefOf(c)} onDelete={onDelete} />
           </TimelineItem>
         ))}
         {comments.length === 0 && (

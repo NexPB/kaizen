@@ -16,10 +16,16 @@ import { Rounds } from './Rounds.tsx'
 
 export type Tab = 'rounds' | 'files'
 
-/** `roundRunId` scopes Files changed to the diff of that run's round. */
-type Props = { id: number; tab: Tab; roundRunId: number | null; onCrumbs: (crumbs: Crumb[]) => void }
+/** `roundRunId` scopes Files changed to the diff of that run's round; Files changed scrolls to `focusComment`. */
+type Props = {
+  id: number
+  tab: Tab
+  roundRunId: number | null
+  focusComment: number | null
+  onCrumbs: (crumbs: Crumb[]) => void
+}
 
-export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
+export function PullRequestView({ id, tab, roundRunId, focusComment, onCrumbs }: Props) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -166,6 +172,7 @@ export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
           run={runs.find((r) => r.id === roundRunId) ?? null}
           comments={comments}
           roundOf={roundOf}
+          focusComment={focusComment}
           onAdd={addRoundComment}
           onDelete={deleteComment}
         />
@@ -174,6 +181,7 @@ export function PullRequestView({ id, tab, roundRunId, onCrumbs }: Props) {
           files={files}
           comments={comments.filter((c) => c.baseSha === null)}
           roundOf={roundOf}
+          focusComment={focusComment}
           onAdd={addComment}
           onDelete={deleteComment}
         />
@@ -187,11 +195,12 @@ type RoundFilesChangedProps = {
   run: AgentRun | null
   comments: ReviewComment[]
   roundOf: (runId: number) => number
+  focusComment: number | null
   onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
 }
 
-function RoundFilesChanged({ prId, run, comments, roundOf, onAdd, onDelete }: RoundFilesChangedProps) {
+function RoundFilesChanged({ prId, run, comments, roundOf, focusComment, onAdd, onDelete }: RoundFilesChangedProps) {
   const [files, setFiles] = useState<FileDiff[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const runId = run?.id
@@ -234,6 +243,7 @@ function RoundFilesChanged({ prId, run, comments, roundOf, onAdd, onDelete }: Ro
           files={files}
           comments={comments.filter((c) => c.baseSha === run.startSha && c.commitSha === run.endSha)}
           roundOf={roundOf}
+          focusComment={focusComment}
           onAdd={(comment) => onAdd(run.id, comment)}
           onDelete={onDelete}
         />

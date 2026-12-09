@@ -32,19 +32,25 @@ function commentOn(path: string, hunk: Hunk, selection: Selection, body: string)
 
 const MARKERS = { add: '+', del: '-', context: ' ' } as const
 
+/** `focusComment` is scrolled into view and highlighted. */
 type Props = {
   files: FileDiff[]
   comments: ReviewComment[]
   roundOf: (runId: number) => number
+  focusComment: number | null
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
 }
 
-export function FilesChanged({ files, comments, roundOf, onAdd, onDelete }: Props) {
+export function FilesChanged({ files, comments, roundOf, focusComment, onAdd, onDelete }: Props) {
   const [selection, setSelection] = useState<Selection | null>(null)
   const [dragging, setDragging] = useState(false)
   const [draft, setDraft] = useState('')
   const byAnchor = Map.groupBy(comments, (c) => anchorKey(c))
+
+  useEffect(() => {
+    if (focusComment !== null) document.getElementById(`comment-${focusComment}`)?.scrollIntoView({ block: 'center' })
+  }, [focusComment])
 
   useEffect(() => {
     if (!dragging) return
@@ -83,6 +89,7 @@ export function FilesChanged({ files, comments, roundOf, onAdd, onDelete }: Prop
           dragging={dragging}
           draft={draft}
           roundOf={roundOf}
+          focusComment={focusComment}
           onSelect={(hunk, index, extend) => select(file.path, hunk, index, extend)}
           onDragStart={() => setDragging(true)}
           onDraft={setDraft}
@@ -102,6 +109,7 @@ type FileViewProps = {
   dragging: boolean
   draft: string
   roundOf: (runId: number) => number
+  focusComment: number | null
   onSelect: (hunk: number, index: number, extend: boolean) => void
   onDragStart: () => void
   onDraft: (body: string) => void
@@ -111,7 +119,7 @@ type FileViewProps = {
 }
 
 function FileView(props: FileViewProps) {
-  const { file, byAnchor, selection, dragging, draft, roundOf } = props
+  const { file, byAnchor, selection, dragging, draft, roundOf, focusComment } = props
   const { onSelect, onDragStart, onDraft, onClose, onAdd, onDelete } = props
   const [open, setOpen] = useState(true)
   const lines = file.hunks.flatMap((h) => h.lines)
@@ -197,7 +205,13 @@ function FileView(props: FileViewProps) {
                             <td colSpan={3}>
                               <div className="thread">
                                 {thread.map((c) => (
-                                  <CommentBox key={c.id} comment={c} roundOf={roundOf} onDelete={onDelete} />
+                                  <CommentBox
+                                    key={c.id}
+                                    comment={c}
+                                    roundOf={roundOf}
+                                    focused={c.id === focusComment}
+                                    onDelete={onDelete}
+                                  />
                                 ))}
                                 {composing && (
                                   <Composer

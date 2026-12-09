@@ -5,30 +5,36 @@ import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { timeAgo } from './time.ts'
 
-/** `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen. */
+/**
+ * `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen.
+ * `locationHref` shows the comment's file and line, linked to the diff it was made on.
+ */
 type CommentBoxProps = {
   comment: ReviewComment
   roundOf?: (runId: number) => number
-  showLocation?: boolean
+  locationHref?: string
+  focused?: boolean
   onDelete?: (id: number) => void
 }
 
-export function CommentBox({ comment, roundOf, showLocation, onDelete }: CommentBoxProps) {
+export function CommentBox({ comment, roundOf, locationHref, focused, onDelete }: CommentBoxProps) {
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
   return (
-    <article className="comment">
+    <article id={`comment-${comment.id}`} className={`comment ${focused ? 'comment-focused' : ''}`}>
       <header className="comment-header">
         <div className="comment-meta">
           <strong>You</strong>
           <span>
             commented {timeAgo(comment.createdAt)}
-            {showLocation ? (
+            {locationHref ? (
               <>
                 {' on '}
-                <code title={comment.path}>
-                  {file}:{range ?? comment.line}
-                </code>
+                <a href={locationHref} title={`Show ${comment.path} in the diff`}>
+                  <code>
+                    {file}:{range ?? comment.line}
+                  </code>
+                </a>
                 {!range && comment.side === 'old' ? ', a removed line' : ''}
               </>
             ) : (
