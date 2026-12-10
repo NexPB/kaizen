@@ -23,6 +23,7 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
+import { ask, DiscussionError, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import {
@@ -216,6 +217,40 @@ const server = Bun.serve({
           return Response.json(await fetchReviewThreads(pr));
         } catch (e) {
           return error(502, (e as Error).message);
+        }
+      },
+    },
+    "/api/prs/:id/discussions": {
+      POST: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const repo = getRepo(pr.owner, pr.repo);
+        if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        const discussion = startCodeReview(pr, repo);
+        if (!discussion) return error(409, "The agent is already replying in a discussion of this pull request");
+        return Response.json(discussion, { status: 202 });
+      },
+    },
+    "/api/prs/:id/discussions/latest": {
+      GET: (req) => Response.json(showLatestDiscussion(Number(req.params.id))),
+    },
+    "/api/discussions/:id": {
+      GET: (req) => {
+        const discussion = showDiscussion(Number(req.params.id));
+        return discussion ? Response.json(discussion) : error(404, "Discussion not found");
+      },
+    },
+    "/api/discussions/:id/messages": {
+      POST: async (req) => {
+        const discussion = showDiscussion(Number(req.params.id));
+        if (!discussion) return error(404, "Discussion not found");
+        const { body } = (await req.json()) as { body?: unknown };
+        if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
+        try {
+          return Response.json(ask(discussion.id, getPullRequest(discussion.prId)!, body.trim()), { status: 202 });
+        } catch (e) {
+          if (e instanceof DiscussionError) return error(409, e.message);
+          throw e;
         }
       },
     },

@@ -323,7 +323,7 @@ async function runClaude(
   return { ok: true, result, report };
 }
 
-async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of stream) {
@@ -345,6 +345,8 @@ type ContentBlock = {
   input?: Record<string, unknown>;
 };
 
+type AgentEvent = { kind: Exclude<RunEvent["kind"], "setup">; text: string };
+
 /** The fields this runner reads from `claude -p --output-format stream-json` messages. */
 type StreamMessage = {
   type: string;
@@ -359,14 +361,14 @@ type StreamMessage = {
  * Maps an assistant message to text and tool events, and the result message to one `refused` event per distinct
  * tool call the CLI denied; the final result is kept on the run instead.
  */
-export function toEvents(message: StreamMessage, cwd: string): Pick<RunEvent, "kind" | "text">[] {
+export function toEvents(message: StreamMessage, cwd: string): AgentEvent[] {
   if (message.type === "result") {
     const refused = (message.permission_denials ?? []).map((d) => describeCall(d.tool_name, d.tool_input ?? {}, cwd));
     return [...new Set(refused)].map((text) => ({ kind: "refused", text }));
   }
   if (message.type !== "assistant") return [];
 
-  return (message.message?.content ?? []).flatMap((block): Pick<RunEvent, "kind" | "text">[] => {
+  return (message.message?.content ?? []).flatMap((block): AgentEvent[] => {
     if (block.type === "text" && block.text?.trim()) {
       return [{ kind: "text", text: block.text.trim() }];
     }

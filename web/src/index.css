@@ -291,7 +291,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .box-row:hover { background: var(--bgColor-muted); }
 .box-empty { padding: var(--base-size-40) var(--base-size-16); text-align: center; }
 .box-empty h2 { font: var(--text-title-shorthand-medium); margin: var(--base-size-8) 0 var(--base-size-4); }
-.box-empty svg { color: var(--fgColor-muted); }
+.box-empty > svg { color: var(--fgColor-muted); }
+.box-empty > .btn { margin-top: var(--base-size-16); }
 
 /* Pull request list */
 
@@ -655,7 +656,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .comment-agent { border-color: var(--borderColor-accent-muted); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
 .comment-github .comment-meta > svg { color: var(--fgColor-default); }
-.reviews { max-width: 920px; }
+.reviews, .discussion { max-width: 920px; }
+.discussion-ask { margin: var(--base-size-8) 0 0 calc(var(--base-size-16) + var(--base-size-24) + var(--borderWidth-thick)); }
 .review-list { margin: 0; padding: 0; list-style: none; }
 .review + .review { margin-top: var(--base-size-16); }
 .review > * + * { margin-top: var(--base-size-8); }

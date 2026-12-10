@@ -249,3 +249,28 @@ export type PullRequestDetail = {
   triage: Triage;
   cached: boolean;
 };
+
+/**
+ * One entry of a discussion: `user` is a message the reviewer sent (the first is the `/code-review` command),
+ * `text` and `tool` are the agent's, `refused` a tool call its permissions denied, `error` why a reply failed.
+ * The last `text` of a reply is its answer.
+ */
+export type DiscussionEvent = {
+  seq: number;
+  kind: "user" | "text" | "tool" | "refused" | "error";
+  text: string;
+  at: string;
+};
+
+/**
+ * A Claude session over a read-only checkout of the PR at `headSha`, started by `/code-review`, that the reviewer
+ * keeps asking questions in. `running` is true while the agent replies.
+ */
+export type Discussion = {
+  id: number;
+  prId: number;
+  headSha: string;
+  startedAt: string;
+  running: boolean;
+  events: DiscussionEvent[];
+};

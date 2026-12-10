@@ -52,6 +52,27 @@ export async function prepareWorktree(
 
 export class DivergedError extends Error {}
 
+/**
+ * Fetches `headRef` and checks out commit `sha` of it, detached, in a worktree of `clonePath` at `worktreePath`,
+ * discarding whatever the worktree held.
+ */
+export async function checkoutDetached(
+  clonePath: string,
+  worktreePath: string,
+  headRef: string,
+  sha: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await git(clonePath, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`], signal);
+  if (!existsSync(worktreePath)) {
+    await git(clonePath, ["worktree", "prune"], signal);
+    await git(clonePath, ["worktree", "add", "--detach", worktreePath, sha], signal);
+    return;
+  }
+  await git(worktreePath, ["checkout", "--detach", "--force", sha], signal);
+  await git(worktreePath, ["clean", "-fd"], signal);
+}
+
 const SEEDED = new Set(["deps", "_build", "node_modules", ".env"]);
 
 /**

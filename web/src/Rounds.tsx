@@ -91,7 +91,7 @@ export function Rounds(props: Props) {
   )
 }
 
-function TimelineItem({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+export function TimelineItem({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <div className="timeline-item">
       <span className="timeline-badge">{icon}</span>

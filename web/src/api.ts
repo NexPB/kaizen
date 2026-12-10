@@ -4,6 +4,7 @@ import type {
   CommentReply,
   CommitDetail,
   Dashboard,
+  Discussion,
   FileDiff,
   GitHubThread,
   NewReviewComment,
@@ -81,6 +82,14 @@ export const api = {
   /** Opens `path` in the reviewer's editor, from the PR's worktree, or its clone before the first round. */
   openInEditor: (prId: number, path: string) =>
     request<void>(`/prs/${prId}/open`, { method: 'POST', body: JSON.stringify({ path }) }),
+  /** Starts `/code-review` on the PR's head in a new discussion; the review runs on after this returns. */
+  startCodeReview: (prId: number) => request<Discussion>(`/prs/${prId}/discussions`, { method: 'POST' }),
+  /** The PR's last discussion, null before its first. */
+  getLatestDiscussion: (prId: number) => request<Discussion | null>(`/prs/${prId}/discussions/latest`),
+  getDiscussion: (id: number) => request<Discussion>(`/discussions/${id}`),
+  /** Sends `body` to the agent in discussion `id`; the reply runs on after this returns. */
+  ask: (id: number, body: string) =>
+    request<Discussion>(`/discussions/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
   getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
   addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {

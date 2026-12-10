@@ -28,10 +28,11 @@ export type Crumb = { label: string; href?: string }
 
 export default function App() {
   const [path, query] = useHashRoute().split('?')
-  const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews)?$/)
+  const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
-  const tab: Tab = route?.[2] === '/reviews' ? 'reviews' : route?.[2] ? 'files' : 'rounds'
+  const tab: Tab =
+    route?.[2] === '/reviews' ? 'reviews' : route?.[2] === '/discussion' ? 'discussion' : route?.[2] ? 'files' : 'rounds'
   const roundRunId = route?.[3] ? Number(route[3]) : null
   const commitSha = route?.[4] ?? null
   const params = new URLSearchParams(query)

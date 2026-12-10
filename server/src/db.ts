@@ -8,6 +8,8 @@ import type {
   AgentReport,
   AgentRunDetail,
   CommentReply,
+  Discussion,
+  DiscussionEvent,
   NewReviewComment,
   PullRequest,
   PullRequestPage,
@@ -149,6 +151,28 @@ db.run(`
     path TEXT NOT NULL,
     reason TEXT,
     PRIMARY KEY (pr_id, digest)
+  )
+`);
+
+// A Claude session the reviewer discusses the PR in; `session_id` is the CLI's, for `--resume`.
+db.run(`
+  CREATE TABLE IF NOT EXISTS discussions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    head_sha TEXT NOT NULL,
+    started_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS discussion_events (
+    discussion_id INTEGER NOT NULL REFERENCES discussions (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('user', 'text', 'tool', 'refused', 'error')),
+    text TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (discussion_id, seq)
   )
 `);
 
@@ -667,3 +691,55 @@ export const markDiscarded = db.transaction((id: number): void => {
   releaseComments(id);
   db.run("UPDATE agent_runs SET outcome = 'discarded' WHERE id = ?", [id]);
 });
+
+type DiscussionRow = { id: number; pr_id: number; session_id: string; head_sha: string; started_at: string };
+
+/** A discussion with its session id and events; `running` is false, as only the runner knows otherwise. */
+export type StoredDiscussion = Discussion & { sessionId: string };
+
+function toDiscussion(row: DiscussionRow): StoredDiscussion {
+  const events = db
+    .query<DiscussionEvent, [number]>(
+      "SELECT seq, kind, text, at FROM discussion_events WHERE discussion_id = ? ORDER BY seq",
+    )
+    .all(row.id);
+  return {
+    id: row.id,
+    prId: row.pr_id,
+    sessionId: row.session_id,
+    headSha: row.head_sha,
+    startedAt: row.started_at,
+    running: false,
+    events,
+  };
+}
+
+export function insertDiscussion(prId: number, sessionId: string, headSha: string): StoredDiscussion {
+  const row = db
+    .query<DiscussionRow, [number, string, string]>(
+      "INSERT INTO discussions (pr_id, session_id, head_sha) VALUES (?, ?, ?) RETURNING *",
+    )
+    .get(prId, sessionId, headSha)!;
+  return toDiscussion(row);
+}
+
+export function getDiscussion(id: number): StoredDiscussion | null {
+  const row = db.query<DiscussionRow, [number]>("SELECT * FROM discussions WHERE id = ?").get(id);
+  return row ? toDiscussion(row) : null;
+}
+
+/** The PR's last discussion, or null before its first. */
+export function latestDiscussion(prId: number): StoredDiscussion | null {
+  const row = db
+    .query<DiscussionRow, [number]>("SELECT * FROM discussions WHERE pr_id = ? ORDER BY id DESC LIMIT 1")
+    .get(prId);
+  return row ? toDiscussion(row) : null;
+}
+
+export function appendDiscussionEvent(discussionId: number, kind: DiscussionEvent["kind"], text: string): void {
+  db.run(
+    `INSERT INTO discussion_events (discussion_id, seq, kind, text)
+     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM discussion_events WHERE discussion_id = ?), ?, ?)`,
+    [discussionId, discussionId, kind, text],
+  );
+}

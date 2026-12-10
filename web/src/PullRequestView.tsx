@@ -13,6 +13,7 @@ import type {
 import {
   AlertIcon,
   ArchiveIcon,
+  CodeReviewIcon,
   CommentDiscussionIcon,
   FileDiffIcon,
   GitCommitIcon,
@@ -24,13 +25,14 @@ import {
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
+import { Discussion } from './Discussion.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
 import { Rounds } from './Rounds.tsx'
 import { Text } from './Text.tsx'
 
-export type Tab = 'rounds' | 'files' | 'reviews'
+export type Tab = 'rounds' | 'files' | 'reviews' | 'discussion'
 
 /**
  * `roundRunId` scopes Files changed to the diff of that run's round, `commitSha` to the diff of that round commit.
@@ -304,6 +306,9 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           <CommentDiscussionIcon size={16} /> Reviews
           {githubThreads && <span className="counter">{githubThreads.filter((t) => !t.resolved).length}</span>}
         </a>
+        <a className="tab" href={`#/prs/${id}/discussion`} aria-current={tab === 'discussion' ? 'page' : undefined}>
+          <CodeReviewIcon size={16} /> Discussion
+        </a>
         <div className="tabs-actions">
           <button className="btn btn-primary" disabled={!!sendBlocker} title={sendBlocker} onClick={send}>
             <HubotIcon size={16} />
@@ -325,6 +330,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onReviewed={reload}
           onRepliedOnGitHub={reloadThreads}
         />
+      ) : tab === 'discussion' ? (
+        <Discussion prId={id} blocker={repo ? undefined : 'Set a local clone first'} />
       ) : tab === 'reviews' ? (
         <Reviews prId={id} threads={githubThreads} comments={comments} roundOf={roundOf} onAdd={addThreadComment} />
       ) : commitSha !== null ? (
