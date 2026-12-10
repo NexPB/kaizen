@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ActionMenu } from './ActionMenu.tsx'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
+import type { GitHubReply } from './Comment.tsx'
 import { Discussion } from './Discussion.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import type { Finding } from './findings.ts'
@@ -291,6 +292,24 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     setComments((cs) => [...cs, saved])
   }
 
+  function repliedOnGitHub(reply: CommentReply) {
+    setComments((cs) => cs.map((c) => (c.id === reply.commentId ? { ...c, reply } : c)))
+    reloadThreads()
+  }
+
+  function githubReplyOf(comment: ReviewComment): GitHubReply | undefined {
+    const { reply } = comment
+    const run = runs.find((r) => r.id === comment.runId)
+    if (!reply || !run || run.outcome === 'discarded') return undefined
+    return {
+      blocker:
+        reply.action === 'changed' && run.outcome !== 'pushed'
+          ? 'Push the round first, so the reviewer on GitHub can see its commits'
+          : undefined,
+      onPost: async (body) => repliedOnGitHub(await api.replyOnGitHub(run.id, comment.id, body)),
+    }
+  }
+
   async function addRoundComment(runId: number, comment: NewReviewComment) {
     const saved = await api.addRunComment(runId, comment)
     setComments((cs) => [...cs, saved])
@@ -397,7 +416,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onDelete={deleteComment}
           onRunFinished={refresh}
           onReviewed={reload}
-          onRepliedOnGitHub={reloadThreads}
+          onRepliedOnGitHub={repliedOnGitHub}
+          githubReplyOf={githubReplyOf}
           onFollowUp={followUp}
         />
       ) : tab === 'discussion' ? (
@@ -431,6 +451,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           focusComment={focusComment}
           onAdd={addCommitComment}
           onDelete={deleteComment}
+          githubReplyOf={githubReplyOf}
+          onFollowUp={followUp}
         />
       ) : roundRunId !== null ? (
         <RoundFilesChanged
@@ -450,7 +472,9 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onAdd={addRoundComment}
           onDelete={deleteComment}
           onViewed={markViewed}
-          onRepliedOnGitHub={reloadThreads}
+          onRepliedOnGitHub={repliedOnGitHub}
+          githubReplyOf={githubReplyOf}
+          onFollowUp={followUp}
         />
       ) : (
         <FilesChanged
@@ -467,6 +491,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onDelete={deleteComment}
           onViewed={markViewed}
           onOpen={openInEditor}
+          githubReplyOf={githubReplyOf}
+          onFollowUp={followUp}
         />
       )}
     </section>
@@ -486,12 +512,14 @@ type RoundFilesChangedProps = {
   onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
   onViewed: (change: ViewedChange, viewed: boolean) => void
-  onRepliedOnGitHub: () => void
+  onRepliedOnGitHub: (reply: CommentReply) => void
+  githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
+  onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 function RoundFilesChanged(props: RoundFilesChangedProps) {
   const { prId, run, review, unresolvedThreads, comments, roundOf, focusComment, viewed, onAdd, onDelete, onViewed } = props
-  const { onRepliedOnGitHub } = props
+  const { onRepliedOnGitHub, githubReplyOf, onFollowUp } = props
   const [files, setFiles] = useState<FileDiff[] | null>(null)
   const [detail, setDetail] = useState<AgentRunDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -502,11 +530,6 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
     api.getRunFiles(runId).then(setFiles, (e: Error) => setError(e.message))
     api.getRun(runId).then(setDetail, (e: Error) => setError(e.message))
   }, [runId])
-
-  function posted(reply: CommentReply) {
-    setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === reply.commentId ? reply : r)) })
-    onRepliedOnGitHub()
-  }
 
   if (!run?.startSha || !run.endSha) {
     return (
@@ -536,7 +559,7 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
           comments={comments.filter((c) => c.runId === run.id)}
           review={review}
           unresolvedThreads={unresolvedThreads}
-          onPosted={posted}
+          onPosted={onRepliedOnGitHub}
         />
       )}
       {error && (
@@ -558,6 +581,8 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
           onDelete={onDelete}
           onViewed={onViewed}
           onOpen={(path) => api.openInEditor(prId, path)}
+          githubReplyOf={githubReplyOf}
+          onFollowUp={onFollowUp}
         />
       )}
     </div>
@@ -572,9 +597,12 @@ type CommitFilesChangedProps = {
   focusComment: number | null
   onAdd: (sha: string, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
+  onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
-function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd, onDelete }: CommitFilesChangedProps) {
+function CommitFilesChanged(props: CommitFilesChangedProps) {
+  const { prId, sha, comments, roundOf, focusComment, onAdd, onDelete, githubReplyOf, onFollowUp } = props
   const [detail, setDetail] = useState<CommitDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -615,6 +643,8 @@ function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd,
         onAdd={(comment) => onAdd(commit.sha, comment)}
         onDelete={onDelete}
         onOpen={(path) => api.openInEditor(prId, path)}
+        githubReplyOf={githubReplyOf}
+        onFollowUp={onFollowUp}
       />
     </div>
   )
@@ -649,7 +679,7 @@ function RoundReviewBox({ prId, run, comments, review, unresolvedThreads, onPost
           </div>
         </div>
       </div>
-      <GitHubReplies run={run} comments={comments} replies={run.replies} unresolved={unresolvedThreads} onPosted={onPosted} />
+      <GitHubReplies run={run} comments={comments} unresolved={unresolvedThreads} onPosted={onPosted} />
     </>
   )
 }

@@ -7,24 +7,23 @@ import { draftGitHubReply } from './thread.ts'
 import { toast } from './toast.ts'
 
 /**
- * Offers to post, in one go, the agent's replies to comments made from the `unresolved` GitHub threads (their IDs)
- * that are not on GitHub yet. Renders nothing until `run` is pushed. `onPosted` receives each reply once it is posted.
+ * Offers to post, in one go, the agent's replies to `run`'s `comments` made from the `unresolved` GitHub threads
+ * (their IDs) that are not on GitHub yet. Renders nothing until `run` is pushed. `onPosted` receives each reply once it is posted.
  */
 type Props = {
   run: AgentRun
   comments: ReviewComment[]
-  replies: CommentReply[]
   unresolved: Set<string>
   onPosted: (reply: CommentReply) => void
 }
 
-export function GitHubReplies({ run, comments, replies, unresolved, onPosted }: Props) {
+export function GitHubReplies({ run, comments, unresolved, onPosted }: Props) {
   const [open, setOpen] = useState(false)
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [skipped, setSkipped] = useState<Set<number>>(() => new Set())
   const [posting, setPosting] = useState(false)
   const fromThread = new Map(comments.filter((c) => c.githubThreadId && unresolved.has(c.githubThreadId)).map((c) => [c.id, c]))
-  const unposted = replies.filter((r) => r.githubReplyUrl === null && fromThread.has(r.commentId))
+  const unposted = [...fromThread.values()].flatMap((c) => (c.reply && c.reply.githubReplyUrl === null ? [c.reply] : []))
   if (run.outcome !== 'pushed' || unposted.length === 0) return null
 
   const bodyOf = (r: CommentReply) => drafts[r.commentId] ?? draftGitHubReply(r)

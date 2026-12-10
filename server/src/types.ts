@@ -116,6 +116,7 @@ export type Side = "old" | "new";
  * both are null on a single-line comment. `line` is null on a comment about the whole file, whose `side` is `old`
  * only when the file was deleted. `runId` is null until an agent run picks the comment up.
  * `githubThreadId` names the GitHub review thread the comment was made from, null on the reviewer's own.
+ * `reply` is what the agent reported doing with the comment in run `runId`, null until it reports.
  */
 export type ReviewComment = {
   id: number;
@@ -131,6 +132,7 @@ export type ReviewComment = {
   runId: number | null;
   githubThreadId: string | null;
   createdAt: string;
+  reply: CommentReply | null;
 };
 
 /**

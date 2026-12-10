@@ -364,7 +364,7 @@ type CommentRow = {
   run_id: number | null;
   github_thread_id: string | null;
   created_at: string;
-};
+} & Partial<Omit<ReplyRow, "comment_id">>;
 
 function toComment(row: CommentRow): ReviewComment {
   return {
@@ -381,12 +381,21 @@ function toComment(row: CommentRow): ReviewComment {
     runId: row.run_id,
     githubThreadId: row.github_thread_id,
     createdAt: row.created_at,
+    reply: row.action
+      ? toReply({ comment_id: row.id, action: row.action, reason: row.reason!, commits: row.commits!, github_reply_url: row.github_reply_url ?? null })
+      : null,
   };
 }
 
+const COMMENTS_WITH_REPLY = `
+  SELECT review_comments.*, comment_runs.action, comment_runs.reason, comment_runs.commits, comment_runs.github_reply_url
+  FROM review_comments
+  LEFT JOIN comment_runs ON comment_runs.comment_id = review_comments.id AND comment_runs.run_id = review_comments.run_id
+`;
+
 export function listComments(prId: number): ReviewComment[] {
   return db
-    .query<CommentRow, [number]>("SELECT * FROM review_comments WHERE pr_id = ? ORDER BY id")
+    .query<CommentRow, [number]>(`${COMMENTS_WITH_REPLY} WHERE review_comments.pr_id = ? ORDER BY review_comments.id`)
     .all(prId)
     .map(toComment);
 }
@@ -596,7 +605,7 @@ export function recordGitHubReply(runId: number, commentId: number, url: string)
 }
 
 export function getComment(id: number): ReviewComment | null {
-  const row = db.query<CommentRow, [number]>("SELECT * FROM review_comments WHERE id = ?").get(id);
+  const row = db.query<CommentRow, [number]>(`${COMMENTS_WITH_REPLY} WHERE review_comments.id = ?`).get(id);
   return row ? toComment(row) : null;
 }
 

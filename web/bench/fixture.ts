@@ -70,6 +70,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       runId: null,
       githubThreadId: null,
       createdAt: '2026-12-09T10:00:00Z',
+      reply: null,
     }
   })
   return {

@@ -15,7 +15,7 @@ import {
   TrashIcon,
   XCircleFillIcon,
 } from '@primer/octicons-react'
-import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
 import { CommentBox, type GitHubReply } from './Comment.tsx'
 import { GitHubReplies } from './GitHubReplies.tsx'
@@ -30,6 +30,7 @@ import { duration, timeAgo } from './time.ts'
  * `showPending` shows the next round, empty or not, after the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
  * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
+ * `githubReplyOf` lets the reviewer post the agent's reply to a comment on its GitHub thread.
  * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
  */
 type Props = {
@@ -43,13 +44,14 @@ type Props = {
   onDelete: (id: number) => void
   onRunFinished: () => void
   onReviewed: () => void
-  onRepliedOnGitHub: () => void
+  onRepliedOnGitHub: (reply: CommentReply) => void
+  githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 export function Rounds(props: Props) {
   const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { onRepliedOnGitHub, onFollowUp } = props
+  const { onRepliedOnGitHub, githubReplyOf, onFollowUp } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
@@ -82,6 +84,7 @@ export function Rounds(props: Props) {
           }
           onFinished={onRunFinished}
           onRepliedOnGitHub={onRepliedOnGitHub}
+          githubReplyOf={githubReplyOf}
           onFollowUp={onFollowUp}
         />
       ))}
@@ -123,14 +126,15 @@ type RoundProps = {
   hrefOf: (comment: ReviewComment) => string
   review: Review | null
   onFinished: () => void
-  onRepliedOnGitHub: () => void
+  onRepliedOnGitHub: (reply: CommentReply) => void
+  githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 function Round(props: RoundProps) {
-  const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub, onFollowUp } =
-    props
-  const [detail, setDetail] = useRunDetail(run, onFinished)
+  const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub } = props
+  const { githubReplyOf, onFollowUp } = props
+  const detail = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
   const refused = shown.events.filter((e) => e.kind === 'refused')
@@ -139,23 +143,6 @@ function Round(props: RoundProps) {
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
   const changed = hasCommits(shown)
-
-  function posted(reply: CommentReply) {
-    setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === reply.commentId ? reply : r)) })
-    onRepliedOnGitHub()
-  }
-
-  function githubReply(commentId: number): GitHubReply | undefined {
-    const reply = detail?.replies.find((r) => r.commentId === commentId)
-    if (!reply || run.outcome === 'discarded') return undefined
-    return {
-      blocker:
-        reply.action === 'changed' && run.outcome !== 'pushed'
-          ? 'Push the round first, so the reviewer on GitHub can see its commits'
-          : undefined,
-      onPost: async (body) => posted(await api.replyOnGitHub(run.id, commentId, body)),
-    }
-  }
 
   return (
     <div className="round">
@@ -187,8 +174,7 @@ function Round(props: RoundProps) {
             <CommentBox
               comment={c}
               locationHref={hrefOf(c)}
-              reply={detail?.replies.find((r) => r.commentId === c.id)}
-              githubReply={githubReply(c.id)}
+              githubReply={githubReplyOf(c)}
               onFollowUp={(body) => onFollowUp(c, body)}
             />
           </TimelineItem>
@@ -264,9 +250,8 @@ function Round(props: RoundProps) {
                 <GitHubReplies
                   run={shown}
                   comments={comments}
-                  replies={shown.replies}
                   unresolved={unresolvedThreads}
-                  onPosted={posted}
+                  onPosted={onRepliedOnGitHub}
                 />
               </>
             ) : (
@@ -444,10 +429,7 @@ function RunStatus({ status }: { status: AgentRun['status'] }) {
   return <span className="label label-danger">Failed</span>
 }
 
-function useRunDetail(
-  run: AgentRun,
-  onFinished: () => void,
-): [AgentRunDetail | null, Dispatch<SetStateAction<AgentRunDetail | null>>] {
+function useRunDetail(run: AgentRun, onFinished: () => void): AgentRunDetail | null {
   const [detail, setDetail] = useState<AgentRunDetail | null>(null)
 
   useEffect(() => {
@@ -467,7 +449,7 @@ function useRunDetail(
     }
   }, [run.id, run.status, onFinished])
 
-  return [detail, setDetail]
+  return detail
 }
 
 type PendingRoundProps = {

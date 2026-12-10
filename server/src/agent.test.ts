@@ -38,6 +38,7 @@ const comment = (overrides: Partial<ReviewComment>): ReviewComment => ({
   runId: null,
   githubThreadId: null,
   createdAt: "",
+  reply: null,
   ...overrides,
 });
 

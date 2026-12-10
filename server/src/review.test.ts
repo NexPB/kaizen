@@ -163,6 +163,17 @@ test("a run's replies are kept on the attempt they describe", async () => {
   expect(listReplies(round1.id)).toEqual([]);
 });
 
+test("a comment carries the reply of the run it is in, and none once that run is discarded", async () => {
+  const { pr, round2 } = await setup();
+  const [, c] = listComments(pr.id);
+  recordReplies(round2.id, [{ commentId: c!.id, action: "no_change", reason: "Fine.", commits: [] }]);
+
+  const reply = { commentId: c!.id, action: "no_change", reason: "Fine.", commits: [], githubReplyUrl: null };
+  expect(listComments(pr.id).map((x) => x.reply)).toEqual([null, reply]);
+  await discard(round2.id);
+  expect(listComments(pr.id).map((x) => x.reply)).toEqual([null, null]);
+});
+
 test("posts a reply to a GitHub thread once, and a changed one only after the push", async () => {
   const number = nextNumber++;
   const pr = upsertPullRequest(

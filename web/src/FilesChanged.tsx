@@ -19,7 +19,7 @@ import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions }
 import { useFileTreeSearch } from '@pierre/trees/react'
 import { ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { CommentBox, Composer, GitHubThreadBox } from './Comment.tsx'
+import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
 import { quoteThread } from './thread.ts'
 import { toast } from './toast.ts'
@@ -88,7 +88,8 @@ type Selection = { path: string; lines: Lines | null; githubThreadId?: string }
  * scrolled into view and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
  * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
  * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their lines,
- * which must be lines of `files`, or above the diff of their file.
+ * which must be lines of `files`, or above the diff of their file. `githubReplyOf` and `onFollowUp` act on the agent's
+ * reply to a comment, as in the Rounds tab.
  */
 type Props = {
   files: FileChange[]
@@ -104,11 +105,13 @@ type Props = {
   onDelete: (id: number) => void
   onViewed?: (change: ViewedChange, viewed: boolean) => void
   onOpen: (path: string) => Promise<void>
+  githubReplyOf?: (comment: ReviewComment) => GitHubReply | undefined
+  onFollowUp?: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 export function FilesChanged(props: Props) {
   const { files, runId, comments, githubThreads = NO_THREADS, roundOf, focusComment, focusThread = null, viewed } = props
-  const { triage = null, onAdd, onDelete, onViewed, onOpen } = props
+  const { triage = null, onAdd, onDelete, onViewed, onOpen, githubReplyOf, onFollowUp } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
@@ -233,6 +236,8 @@ export function FilesChanged(props: Props) {
               onAddThread={addThread}
               onAdd={add}
               onDelete={onDelete}
+              githubReplyOf={githubReplyOf}
+              onFollowUp={onFollowUp}
               onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
             />
           ))}
@@ -386,13 +391,15 @@ type FileViewProps = {
   onAddThread: (thread: GitHubThread) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  githubReplyOf: ((comment: ReviewComment) => GitHubReply | undefined) | undefined
+  onFollowUp: ((comment: ReviewComment, body: string) => Promise<void>) | undefined
   onViewed: ((viewed: boolean) => void) | undefined
 }
 
 function FileView(props: FileViewProps) {
   const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
   const { viewed, changed, skipReason } = props
-  const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed } = props
+  const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed, githubReplyOf, onFollowUp } = props
   const [open, setOpen] = useState(
     () => !viewed || comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread),
   )
@@ -488,7 +495,15 @@ function FileView(props: FileViewProps) {
     />
   )
   const commentBox = (c: ReviewComment) => (
-    <CommentBox key={c.id} comment={c} roundOf={roundOf} focused={c.id === focusComment} onDelete={onDelete} />
+    <CommentBox
+      key={c.id}
+      comment={c}
+      roundOf={roundOf}
+      focused={c.id === focusComment}
+      githubReply={githubReplyOf?.(c)}
+      onFollowUp={onFollowUp && ((body) => onFollowUp(c, body))}
+      onDelete={onDelete}
+    />
   )
   const wholeFile = { side: file.status === 'deleted' ? 'old' : 'new', line: null, startSide: null, startLine: null } as const
   const composer = selection && (

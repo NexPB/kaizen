@@ -22,23 +22,23 @@ import { toast } from './toast.ts'
 /**
  * `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen.
  * `locationHref` shows the comment's file and line, linked to the diff it was made on.
- * `reply` shows what the agent reported doing with the comment, under it in the same box.
- * `githubReply` lets the reviewer post `reply` to the GitHub thread the comment was made from.
- * `onFollowUp` saves a new pending comment on the same lines, to answer `reply` in the next round.
+ * The agent's reply to the comment shows under it in the same box.
+ * `githubReply` lets the reviewer post that reply to the GitHub thread the comment was made from.
+ * `onFollowUp` saves a new pending comment on the same lines, to answer the reply in the next round.
  */
 type CommentBoxProps = {
   comment: ReviewComment
   roundOf?: (runId: number) => number
   locationHref?: string
   focused?: boolean
-  reply?: CommentReply
   githubReply?: GitHubReply
   onFollowUp?: (body: string) => Promise<void>
   onDelete?: (id: number) => void
 }
 
 export function CommentBox(props: CommentBoxProps) {
-  const { comment, roundOf, locationHref, focused, reply, githubReply, onFollowUp, onDelete } = props
+  const { comment, roundOf, locationHref, focused, githubReply, onFollowUp, onDelete } = props
+  const { reply } = comment
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
   const { kind, rest } = splitKind(comment.body)
