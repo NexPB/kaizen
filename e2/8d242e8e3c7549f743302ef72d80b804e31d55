@@ -1,0 +1,26 @@
+web/src/notify.ts
+  s_b2321ded236d61::t_723d612e20c7ac 1-15
+web/src/PullRequestView.tsx
+  s_b2321ded236d61::t_7a195f36d1ac84 27,37,69-72,77-83,85-105,112,122,169,172,178,183-208,240
+  s_b2321ded236d61::t_a3570a49e43f1e 84,412
+web/src/Discussion.tsx
+  s_b2321ded236d61::t_7a195f36d1ac84 6,33,43,46-47,74,81,84,107
+notes/kaizen.md
+  s_b2321ded236d61::t_f6ebbb5e51e8c8 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e28d242e8e3c7549f743302ef72d80b804e31d55",
+  "prompts": {},
+  "sessions": {
+    "s_b2321ded236d61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "065a649b-9596-4b14-8e12-9263422cfad1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
