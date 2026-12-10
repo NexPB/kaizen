@@ -1,9 +1,15 @@
 import type { CommentReply, GitHubThread } from '@kaizen/server/types'
 
+const quote = (text: string) => text.trim().split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')
+
 /** The thread's conversation as Markdown quotes, to start a comment for the agent with. */
 export function quoteThread(thread: GitHubThread): string {
-  const quote = (text: string) => text.trim().split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')
   return thread.comments.map((c) => `${quote(`**${c.author}** on GitHub:`)}\n>\n${quote(c.body)}`).join('\n\n') + '\n\n'
+}
+
+/** The agent's reply as a Markdown quote, to start a follow-up comment with. */
+export function quoteAgentReply(reply: CommentReply): string {
+  return `${quote('**Agent** replied:')}\n>\n${quote(reply.reason)}\n\n`
 }
 
 /** A reply to the thread's author in the format of the pr-loop skill: the verdict, then the agent's reason. */

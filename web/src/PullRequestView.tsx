@@ -217,6 +217,19 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     setComments((cs) => [...cs, saved])
   }
 
+  async function followUp(original: ReviewComment, body: string) {
+    const { path, side, line, startSide, startLine, githubThreadId, baseSha, commitSha } = original
+    const comment = { path, side, line, startSide, startLine, body, githubThreadId }
+    const round = runs.find((r) => r.startSha === baseSha && r.endSha === commitSha)
+    const saved =
+      baseSha === null
+        ? await api.addComment(id, comment, commitSha)
+        : round
+          ? await api.addRunComment(round.id, comment)
+          : await api.addCommitComment(id, commitSha, comment)
+    setComments((cs) => [...cs, saved])
+  }
+
   async function addRoundComment(runId: number, comment: NewReviewComment) {
     const saved = await api.addRunComment(runId, comment)
     setComments((cs) => [...cs, saved])
@@ -324,6 +337,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onRunFinished={refresh}
           onReviewed={reload}
           onRepliedOnGitHub={reloadThreads}
+          onFollowUp={followUp}
         />
       ) : tab === 'discussion' ? (
         <Discussion

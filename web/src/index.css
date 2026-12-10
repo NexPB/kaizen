@@ -814,7 +814,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .comment-github-link { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 .comment-github-link:hover { color: var(--fgColor-accent); }
-.comment-reply .comment-actions { justify-content: flex-start; padding: 0; margin-top: var(--base-size-8); border-top: 0; }
+.comment-reply .comment-actions { justify-content: flex-start; gap: var(--base-size-8); padding: 0; margin-top: var(--base-size-8); border-top: 0; }
 .comment-github-composer { margin-top: var(--base-size-8); }
 .comment-github-reply {
   display: inline-flex;

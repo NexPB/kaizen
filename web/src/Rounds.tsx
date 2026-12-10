@@ -30,6 +30,7 @@ import { duration, timeAgo } from './time.ts'
  * `showPending` shows the next round, empty or not, after the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
  * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
+ * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
  */
 type Props = {
   prId: number
@@ -43,11 +44,12 @@ type Props = {
   onRunFinished: () => void
   onReviewed: () => void
   onRepliedOnGitHub: () => void
+  onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 export function Rounds(props: Props) {
   const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { onRepliedOnGitHub } = props
+  const { onRepliedOnGitHub, onFollowUp } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
@@ -80,6 +82,7 @@ export function Rounds(props: Props) {
           }
           onFinished={onRunFinished}
           onRepliedOnGitHub={onRepliedOnGitHub}
+          onFollowUp={onFollowUp}
         />
       ))}
       {showPending && (
@@ -121,10 +124,12 @@ type RoundProps = {
   review: Review | null
   onFinished: () => void
   onRepliedOnGitHub: () => void
+  onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 function Round(props: RoundProps) {
-  const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub } = props
+  const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub, onFollowUp } =
+    props
   const [detail, setDetail] = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
@@ -184,6 +189,7 @@ function Round(props: RoundProps) {
               locationHref={hrefOf(c)}
               reply={detail?.replies.find((r) => r.commentId === c.id)}
               githubReply={githubReply(c.id)}
+              onFollowUp={(body) => onFollowUp(c, body)}
             />
           </TimelineItem>
         ))}

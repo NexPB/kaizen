@@ -1,9 +1,9 @@
 import type { CommentReply, GitHubThread, ReplyAction, ReviewComment } from '@kaizen/server/types'
-import { HubotIcon, LinkExternalIcon, MarkGithubIcon, ReplyIcon, TrashIcon } from '@primer/octicons-react'
+import { CommentIcon, HubotIcon, LinkExternalIcon, MarkGithubIcon, ReplyIcon, TrashIcon } from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
-import { draftGitHubReply } from './thread.ts'
+import { draftGitHubReply, quoteAgentReply } from './thread.ts'
 import { timeAgo } from './time.ts'
 import { toast } from './toast.ts'
 
@@ -12,6 +12,7 @@ import { toast } from './toast.ts'
  * `locationHref` shows the comment's file and line, linked to the diff it was made on.
  * `reply` shows what the agent reported doing with the comment, under it in the same box.
  * `githubReply` lets the reviewer post `reply` to the GitHub thread the comment was made from.
+ * `onFollowUp` saves a new pending comment on the same lines, to answer `reply` in the next round.
  */
 type CommentBoxProps = {
   comment: ReviewComment
@@ -20,10 +21,12 @@ type CommentBoxProps = {
   focused?: boolean
   reply?: CommentReply
   githubReply?: GitHubReply
+  onFollowUp?: (body: string) => Promise<void>
   onDelete?: (id: number) => void
 }
 
-export function CommentBox({ comment, roundOf, locationHref, focused, reply, githubReply, onDelete }: CommentBoxProps) {
+export function CommentBox(props: CommentBoxProps) {
+  const { comment, roundOf, locationHref, focused, reply, githubReply, onFollowUp, onDelete } = props
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
   return (
@@ -66,7 +69,9 @@ export function CommentBox({ comment, roundOf, locationHref, focused, reply, git
         )}
       </header>
       <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
-      {reply && <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} />}
+      {reply && (
+        <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} onFollowUp={onFollowUp} />
+      )}
     </article>
   )
 }
@@ -168,9 +173,17 @@ const ACTION_LABELS: Record<ReplyAction, ReactNode> = {
 /** `blocker` says why the reply cannot be posted yet; `onPost` posts the reviewer's text. */
 export type GitHubReply = { blocker: string | undefined; onPost: (body: string) => Promise<void> }
 
-function AgentReply({ reply, github }: { reply: CommentReply; github: GitHubReply | undefined }) {
+type AgentReplyProps = {
+  reply: CommentReply
+  github: GitHubReply | undefined
+  onFollowUp: ((body: string) => Promise<void>) | undefined
+}
+
+function AgentReply({ reply, github, onFollowUp }: AgentReplyProps) {
   const [composing, setComposing] = useState(false)
+  const [following, setFollowing] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  const canReply = !!github && !reply.githubReplyUrl
   return (
     <div className="comment-reply">
       <div className="comment-meta">
@@ -190,32 +203,48 @@ function AgentReply({ reply, github }: { reply: CommentReply; github: GitHubRepl
         )}
       </div>
       <div className="markdown"><Markdown>{reply.reason}</Markdown></div>
-      {reply.githubReplyUrl ? (
+      {reply.githubReplyUrl && (
         <a className="comment-github-reply" href={reply.githubReplyUrl} target="_blank" rel="noreferrer">
           <MarkGithubIcon size={16} />
           Replied on GitHub
           <LinkExternalIcon size={12} />
         </a>
-      ) : (
-        github &&
-        (composing ? (
-          <div className="comment-github-composer">
-            <Composer
-              range={null}
-              initialBody={draft ?? draftGitHubReply(reply)}
-              onBody={setDraft}
-              onSubmit={async (body) => {
-                await github.onPost(body)
-                setComposing(false)
-              }}
-              onCancel={() => setComposing(false)}
-              placeholder="Reply on GitHub"
-              submitLabel="Post reply"
-              submittingLabel="Posting…"
-            />
-          </div>
-        ) : (
-          <div className="comment-actions">
+      )}
+      {composing && github && (
+        <div className="comment-github-composer">
+          <Composer
+            range={null}
+            initialBody={draft ?? draftGitHubReply(reply)}
+            onBody={setDraft}
+            onSubmit={async (body) => {
+              await github.onPost(body)
+              setComposing(false)
+            }}
+            onCancel={() => setComposing(false)}
+            placeholder="Reply on GitHub"
+            submitLabel="Post reply"
+            submittingLabel="Posting…"
+          />
+        </div>
+      )}
+      {following && onFollowUp && (
+        <div className="comment-github-composer">
+          <Composer
+            range={null}
+            initialBody={quoteAgentReply(reply)}
+            onBody={() => {}}
+            onSubmit={async (body) => {
+              await onFollowUp(body)
+              setFollowing(false)
+            }}
+            onCancel={() => setFollowing(false)}
+            submitLabel="Add follow-up"
+          />
+        </div>
+      )}
+      {!composing && !following && (canReply || onFollowUp) && (
+        <div className="comment-actions">
+          {github && !reply.githubReplyUrl && (
             <button
               className="btn btn-sm"
               disabled={!!github.blocker}
@@ -225,8 +254,18 @@ function AgentReply({ reply, github }: { reply: CommentReply; github: GitHubRepl
               <ReplyIcon size={16} />
               Reply on GitHub
             </button>
-          </div>
-        ))
+          )}
+          {onFollowUp && (
+            <button
+              className="btn btn-sm"
+              title="Add a comment on the same lines to the next round"
+              onClick={() => setFollowing(true)}
+            >
+              <CommentIcon size={16} />
+              Follow up
+            </button>
+          )}
+        </div>
       )}
     </div>
   )
