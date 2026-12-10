@@ -7,6 +7,7 @@ import { NeedsYou } from './NeedsYou.tsx'
 import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
+import { toast } from './toast.ts'
 
 export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen'
 
@@ -104,12 +105,17 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
 
   useEffect(() => {
     let current = true
+    const cached = lastDashboard(workspace) !== null
     api.getDashboard(workspace).then(
       (next) => {
         localStorage.setItem(dashboardKey(workspace), JSON.stringify(next))
         if (current) setDashboard(next)
       },
-      (e: Error) => current && setError(e.message),
+      (e: Error) => {
+        if (!current) return
+        if (cached) toast(`GitHub did not answer, so these are your pull requests as Kaizen last fetched them. ${e.message}`, 'attention')
+        else setError(e.message)
+      },
     )
     api.listWaitingRounds(workspace).then(
       (next) => current && setRounds(next),

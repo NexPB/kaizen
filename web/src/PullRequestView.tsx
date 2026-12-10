@@ -23,6 +23,7 @@ import {
   UndoIcon,
 } from '@primer/octicons-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ActionMenu } from './ActionMenu.tsx'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import { Discussion } from './Discussion.tsx'
@@ -31,6 +32,7 @@ import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
 import { Rounds } from './Rounds.tsx'
 import { Text } from './Text.tsx'
+import { toast } from './toast.ts'
 
 export type Tab = 'rounds' | 'files' | 'reviews' | 'discussion'
 
@@ -56,11 +58,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const [viewed, setViewed] = useState<ViewedChange[]>([])
   const [triage, setTriage] = useState<Triage | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [sendError, setSendError] = useState<string | null>(null)
-  const [staleError, setStaleError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [githubThreads, setGitHubThreads] = useState<GitHubThread[] | null>(null)
-  const [threadsError, setThreadsError] = useState<string | null>(null)
   const loadWorktree = useCallback(() => {
     api.getWorktree(id).then((w) => setUncommitted(w.uncommitted))
   }, [id])
@@ -75,7 +74,6 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     }
     setDetail(null)
     setError(null)
-    setStaleError(null)
     api.getPullRequest(id).then(
       (d) => {
         if (!current) return
@@ -88,7 +86,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         if (d.cached) {
           api.getPullRequest(id, true).then(
             (fresh) => current && showPullRequest(fresh),
-            (e: Error) => current && setStaleError(e.message),
+            (e: Error) =>
+              current && toast(`GitHub did not answer, so this is the pull request as Kaizen last fetched it. ${e.message}`, 'attention'),
           )
         }
       },
@@ -96,10 +95,9 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     )
     loadWorktree()
     setGitHubThreads(null)
-    setThreadsError(null)
     api.getGitHubThreads(id).then(
       (threads) => current && setGitHubThreads(threads),
-      (e: Error) => current && setThreadsError(e.message),
+      (e: Error) => current && toastThreadsError(e),
     )
     return () => {
       current = false
@@ -145,7 +143,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   }, [id, loadWorktree])
 
   const reloadThreads = useCallback(() => {
-    api.getGitHubThreads(id).then(setGitHubThreads, (e: Error) => setThreadsError(e.message))
+    api.getGitHubThreads(id).then(setGitHubThreads, toastThreadsError)
   }, [id])
 
   // Resolved threads need no work, and outdated ones have no line in the diff.
@@ -170,25 +168,23 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const roundOf = (runId: number) => ascendingIds.indexOf(runId) + 1
 
   async function send() {
-    setSendError(null)
     try {
       await api.startRun(id)
       refresh()
       location.hash = `#/prs/${id}`
     } catch (e) {
-      setSendError((e as Error).message)
+      toast((e as Error).message)
     }
   }
 
   const openInEditor = (path: string) => api.openInEditor(id, path)
 
   async function toggleArchived() {
-    setSendError(null)
     try {
       const saved = await api.setArchived(id, !pr.archivedAt)
       setDetail((d) => d && { ...d, pr: saved })
     } catch (e) {
-      setSendError((e as Error).message)
+      toast((e as Error).message)
     }
   }
 
@@ -244,18 +240,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   return (
     <section>
       <header className="pr-header">
-        <div className="pr-title-row">
-          <h1 className="pr-title">
-            {pr.title}{' '}
-            <a className="pr-number" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-              #{pr.number}
-            </a>
-          </h1>
-          <button className="btn btn-sm" onClick={toggleArchived}>
-            {pr.archivedAt ? <UndoIcon size={16} /> : <ArchiveIcon size={16} />}
-            {pr.archivedAt ? 'Unarchive' : 'Archive'}
-          </button>
-        </div>
+        <h1 className="pr-title">
+          {pr.title}{' '}
+          <a className="pr-number" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+            #{pr.number}
+          </a>
+        </h1>
         <div className="pr-meta">
           <PullRequestStateLabel pr={pr} />
           {pr.archivedAt && (
@@ -264,35 +254,24 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
               Archived
             </span>
           )}
-          <span>
+          <span className="pr-meta-author">
             <strong>{pr.author}</strong> wants to merge into <span className="ref">{pr.baseRef}</span> from{' '}
             <span className="ref">{pr.headRef}</span>
           </span>
+          <ActionMenu
+            label="Pull request actions"
+            className="pr-menu"
+            items={[
+              pr.archivedAt
+                ? { label: 'Unarchive', icon: <UndoIcon size={16} />, onSelect: toggleArchived }
+                : { label: 'Archive', icon: <ArchiveIcon size={16} />, onSelect: toggleArchived },
+            ]}
+          />
         </div>
       </header>
 
       {!repo && <RepoSetup owner={pr.owner} repo={pr.repo} onSaved={setRepo} />}
       {dirty && <UncommittedChanges prId={id} paths={uncommitted} onDiscarded={setUncommitted} />}
-      {staleError && (
-        <p className="flash flash-attention">
-          <AlertIcon size={16} />
-          <span className="flash-message">
-            GitHub did not answer, so this is the pull request as Kaizen last fetched it. {staleError}
-          </span>
-        </p>
-      )}
-      {threadsError && (
-        <p className="flash flash-attention">
-          <AlertIcon size={16} />
-          <span className="flash-message">GitHub did not send the review threads. {threadsError}</span>
-        </p>
-      )}
-      {sendError && (
-        <p className="flash flash-danger">
-          <AlertIcon size={16} />
-          <span className="flash-message">{sendError}</span>
-        </p>
-      )}
 
       <nav className="tabs" aria-label="Pull request">
         <a className="tab" href={`#/prs/${id}`} aria-current={tab === 'rounds' ? 'page' : undefined}>
@@ -506,20 +485,20 @@ function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd,
 
 const NO_VIEWED: ViewedChange[] = []
 
+const toastThreadsError = (e: Error) => toast(`GitHub did not send the review threads. ${e.message}`, 'attention')
+
 type UncommittedChangesProps = { prId: number; paths: string[]; onDiscarded: (uncommitted: string[]) => void }
 
 function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProps) {
   const [step, setStep] = useState<'idle' | 'confirm' | 'discarding'>('idle')
-  const [error, setError] = useState<string | null>(null)
   const files = `${paths.length} file${paths.length === 1 ? '' : 's'}`
 
   async function discard() {
     setStep('discarding')
-    setError(null)
     try {
       onDiscarded((await api.discardUncommitted(prId)).uncommitted)
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
     }
     setStep('idle')
   }
@@ -547,7 +526,6 @@ function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProp
       <ul className="flash-list">
         {paths.map((p) => <li key={p}>{p}</li>)}
       </ul>
-      {error && <p className="inline-error">{error}</p>}
     </div>
   )
 }

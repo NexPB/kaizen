@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
+import { Toaster } from './Toaster.tsx'
 
 function useHashRoute(): string {
   const [hash, setHash] = useState(location.hash)
@@ -78,6 +79,7 @@ export default function App() {
           />
         )}
       </main>
+      <Toaster />
     </>
   )
 }

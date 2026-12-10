@@ -1,9 +1,10 @@
 import type { PullRequest, PullRequestPage, Workspace } from '@kaizen/server/types'
 import { ArchiveIcon, GitPullRequestIcon, SearchIcon, UndoIcon } from '@primer/octicons-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
+import { toast } from './toast.ts'
 
 function listHref(archived: boolean, page = 1, search = ''): string {
   const query = [archived && 'archived', search.trim() && `q=${encodeURIComponent(search)}`, page > 1 && `page=${page}`]
@@ -51,6 +52,7 @@ export function PullRequestList({
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [reload, setReload] = useState(0)
+  const loaded = useRef(false)
 
   useEffect(() => {
     let current = true
@@ -59,9 +61,16 @@ export function PullRequestList({
         if (!current) return
         const last = Math.max(1, Math.ceil((archived ? next.archived : next.active) / next.pageSize))
         if (page > last) location.replace(listHref(archived, last, search))
-        else setList(next)
+        else {
+          loaded.current = true
+          setList(next)
+        }
       },
-      (e: Error) => current && setError(e.message),
+      (e: Error) => {
+        if (!current) return
+        if (loaded.current) toast(e.message)
+        else setError(e.message)
+      },
     )
     return () => {
       current = false
@@ -71,19 +80,17 @@ export function PullRequestList({
   async function add(event: FormEvent) {
     event.preventDefault()
     setAdding(true)
-    setError(null)
     try {
       const pr = await api.addPullRequest(url)
       location.hash = `#/prs/${pr.id}`
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
       setAdding(false)
     }
   }
 
   async function toggleArchived(pr: PullRequest) {
     const archive = !pr.archivedAt
-    setError(null)
     setList((l) =>
       l && {
         ...l,
@@ -95,7 +102,7 @@ export function PullRequestList({
     try {
       await api.setArchived(pr.id, archive)
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
     }
     setReload((n) => n + 1)
   }

@@ -5,6 +5,7 @@ import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { draftGitHubReply } from './thread.ts'
 import { timeAgo } from './time.ts'
+import { toast } from './toast.ts'
 
 /**
  * `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen.
@@ -238,7 +239,6 @@ export function Composer(props: ComposerProps) {
   const { placeholder = 'Leave a comment for the agent', submitLabel = 'Add comment', submittingLabel = 'Adding…' } = props
   const [body, setBody] = useState(initialBody)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
 
   // The diff view attaches the composer to the page a few frames after it mounts; focus() does nothing before.
@@ -258,11 +258,10 @@ export function Composer(props: ComposerProps) {
   async function submit() {
     if (!body.trim() || saving) return
     setSaving(true)
-    setError(null)
     try {
       await onSubmit(body)
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
       setSaving(false)
     }
   }
@@ -287,7 +286,6 @@ export function Composer(props: ComposerProps) {
         placeholder={placeholder}
         aria-label="Comment"
       />
-      {error && <p className="inline-error">{error}</p>}
       <div className="composer-actions">
         <span className="composer-hint">⌘↵ to {submitLabel.toLowerCase()} · Esc to cancel</span>
         <button className="btn" onClick={onCancel}>Cancel</button>

@@ -162,7 +162,7 @@ Under 768px the primary action moves above the tabs at full width, the title row
 
 ## Elevation & Depth
 
-Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The only shadows are Primer's own button and inset shadows (`--button-default-shadow-resting`, `--shadow-inset`), which read as pressable edges rather than elevation.
+Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The only shadows are Primer's own button and inset shadows (`--button-default-shadow-resting`, `--shadow-inset`), which read as pressable edges rather than elevation, and `--shadow-floating-small` on toasts and menus, the only layers that float over the page.
 
 ## Shapes
 
@@ -175,6 +175,7 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Default:** muted canvas with a 1px border; hover and active step through `--button-default-bgColor-*`.
 - **Primary:** merge green, white text. One per screen.
 - **Invisible:** no border or fill until hover; used for collapse chevrons and delete.
+- **Action menu:** an invisible square `kebab-horizontal` button opens a popover menu under its right edge: 12px radius on the overlay canvas, 32px items with a muted leading Octicon. It holds rare actions that would otherwise crowd a header, such as Archive on the PR page.
 - **Danger:** default button with danger text that fills red on hover; Discard only, behind an inline confirm.
 - **Disabled:** Primer's disabled tokens plus a `title` that says why ("Add comments in Files changed first").
 
@@ -185,7 +186,8 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 
 ### Containers
 - **Box:** 1px border, 6px radius, muted 16px header, rows separated by muted borders; rows tint on hover.
-- **Flash:** full 1px border with a tinted fill and a leading Octicon. Attention for setup steps, danger for errors.
+- **Flash:** full 1px border with a tinted fill and a leading Octicon. Attention for setup steps that need input, danger for a load failure that leaves nothing else to show.
+- **Toast:** the failure of an action, or a warning that arrives after the page has rendered, never pushes content down. It floats bottom-centre on `--bgColor-emphasis` (danger: `--bgColor-danger-emphasis`) with white text, a leading `alert` Octicon and a close button, at 12px radius. Up to 3 stack as a deck, the newest in front and the older ones peeking above it; hovering or focusing the deck fans them out and pauses them. Each closes itself after 6s (attention) or 8s (danger), and a message already shown is not repeated.
 
 ### Inputs
 - **Style:** 32px, 1px control border, inset shadow, 6px radius. Textareas sit on the muted canvas and turn white on focus.

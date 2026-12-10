@@ -6,6 +6,7 @@ import { Markdown } from './Markdown.tsx'
 import { TimelineItem } from './Rounds.tsx'
 import { Steps } from './Steps.tsx'
 import { duration, timeAgo } from './time.ts'
+import { toast } from './toast.ts'
 
 /** A message from the reviewer and the agent's events in reply to it. */
 type Turn = { ask: DiscussionEvent; events: DiscussionEvent[] }
@@ -63,29 +64,27 @@ export function Discussion({ prId, blocker }: Props) {
   }
 
   async function startReview() {
-    setError(null)
     try {
       setDiscussion(await api.startCodeReview(prId))
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
     }
   }
 
-  const failure = error && (
-    <p className="flash flash-danger">
-      <AlertIcon size={16} />
-      <span className="flash-message">{error}</span>
-    </p>
-  )
-
   if (discussion === undefined) {
-    return failure || <div className="skeleton skeleton-file" aria-busy="true" aria-label="Loading the discussion" />
+    return error ? (
+      <p className="flash flash-danger">
+        <AlertIcon size={16} />
+        <span className="flash-message">{error}</span>
+      </p>
+    ) : (
+      <div className="skeleton skeleton-file" aria-busy="true" aria-label="Loading the discussion" />
+    )
   }
 
   if (discussion === null) {
     return (
       <section className="discussion">
-        {failure}
         <div className="box box-empty">
           <CodeReviewIcon size={24} />
           <h2>Discuss a code review</h2>
@@ -105,7 +104,6 @@ export function Discussion({ prId, blocker }: Props) {
   const turns = toTurns(discussion.events)
   return (
     <section className="discussion">
-      {failure}
       <div className="round-head">
         <span className="round-badge"><CodeReviewIcon size={16} /></span>
         <h2 className="round-title">Code review</h2>
@@ -197,17 +195,15 @@ function TurnItems({ turn, live }: { turn: Turn; live: boolean }) {
 function Ask({ blocker, onAsk }: { blocker: string | undefined; onAsk: (body: string) => Promise<void> }) {
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   async function submit() {
     if (!body.trim() || sending || blocker) return
     setSending(true)
-    setError(null)
     try {
       await onAsk(body)
       setBody('')
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
     }
     setSending(false)
   }
@@ -226,7 +222,6 @@ function Ask({ blocker, onAsk }: { blocker: string | undefined; onAsk: (body: st
         placeholder="Ask the agent about its review"
         aria-label="Question for the agent"
       />
-      {error && <p className="inline-error">{error}</p>}
       <div className="composer-actions">
         <span className="composer-hint">⌘↵ to ask</span>
         <button className="btn btn-primary" disabled={sending || !!blocker || !body.trim()} title={blocker} onClick={submit}>

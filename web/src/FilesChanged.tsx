@@ -17,11 +17,12 @@ import {
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
 import { useFileTreeSearch } from '@pierre/trees/react'
-import { AlertIcon, ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
+import { ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer, GitHubThreadBox } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
 import { quoteThread } from './thread.ts'
+import { toast } from './toast.ts'
 import {
   indexLines,
   lineRange,
@@ -124,7 +125,6 @@ export function FilesChanged(props: Props) {
   const skipReasons = useMemo(() => new Map(triage?.skipped.map((s) => [s.digest, s.reason])), [triage])
   const skippedCount = files.filter((f) => skipReasons.has(f.digest)).length
   const [treeShown, setTreeShown] = useStoredFlag(TREE_KEY, true)
-  const [openError, setOpenError] = useState<string | null>(null)
   const prepared = usePreparedPaths(files)
   const pick = useStableCallback((path: string) => {
     document.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start' })
@@ -171,8 +171,7 @@ export function FilesChanged(props: Props) {
   }
 
   function open(path: string) {
-    setOpenError(null)
-    onOpen(path).catch((e: Error) => setOpenError(e.message))
+    onOpen(path).catch((e: Error) => toast(e.message))
   }
 
   return (
@@ -188,12 +187,6 @@ export function FilesChanged(props: Props) {
           ))}
         </div>
       </div>
-      {openError && (
-        <p className="flash flash-danger">
-          <AlertIcon size={16} />
-          <span className="flash-message">{openError}</span>
-        </p>
-      )}
       <div className="files-layout">
         <div className="files-side">
           <div className="files-side-sticky">

@@ -21,6 +21,7 @@ import { CommentBox, type GitHubReply } from './Comment.tsx'
 import { Markdown } from './Markdown.tsx'
 import { Steps, ToolCall } from './Steps.tsx'
 import { Text } from './Text.tsx'
+import { toast } from './toast.ts'
 import { duration, timeAgo } from './time.ts'
 
 /**
@@ -310,32 +311,27 @@ function Setup({ steps, status, error, endedAt }: SetupProps) {
 
 function StopRound({ runId }: { runId: number }) {
   const [stopping, setStopping] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   async function stop() {
     setStopping(true)
-    setError(null)
     try {
       await api.stopRun(runId)
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
       setStopping(false)
     }
   }
 
   return (
-    <>
-      {error && <span className="inline-error">{error}</span>}
-      <button
-        className="btn btn-sm round-stop"
-        disabled={stopping}
-        title="Stop the step that runs now and return the comments to pending"
-        onClick={stop}
-      >
-        <StopIcon size={16} />
-        {stopping ? 'Stopping…' : 'Stop round'}
-      </button>
-    </>
+    <button
+      className="btn btn-sm round-stop"
+      disabled={stopping}
+      title="Stop the step that runs now and return the comments to pending"
+      onClick={stop}
+    >
+      <StopIcon size={16} />
+      {stopping ? 'Stopping…' : 'Stop round'}
+    </button>
   )
 }
 
@@ -373,63 +369,51 @@ function OutcomeLabel({ outcome }: { outcome: AgentRun['outcome'] }) {
 
 function RoundActions({ run, count, review }: { run: AgentRun; count: number; review: Review }) {
   const [step, setStep] = useState<'idle' | 'confirm' | 'pushing' | 'discarding'>('idle')
-  const [error, setError] = useState<string | null>(null)
   const busy = step === 'pushing' || step === 'discarding'
 
   async function act(kind: 'push' | 'discard') {
     setStep(kind === 'push' ? 'pushing' : 'discarding')
-    setError(null)
     try {
       await (kind === 'push' ? api.pushRun(run.id) : api.discardRun(run.id))
       review.onReviewed()
     } catch (e) {
-      setError((e as Error).message)
+      toast((e as Error).message)
       setStep('idle')
     }
   }
 
-  return (
-    <>
-      {step === 'confirm' || step === 'discarding' ? (
-        <div className="round-actions">
-          <span>Discard {plural(count, 'commit')} and return the comments to pending?</span>
-          <button className="btn btn-sm" disabled={busy} onClick={() => setStep('idle')}>Cancel</button>
-          <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => act('discard')} autoFocus>
-            {step === 'discarding' ? 'Discarding…' : 'Discard commits'}
-          </button>
-        </div>
-      ) : (
-        <div className="round-actions">
-          <button
-            className="btn btn-sm"
-            disabled={busy || !!review.blocker}
-            title={review.blocker}
-            onClick={() => act('push')}
-          >
-            <RepoPushIcon size={16} />
-            {step === 'pushing' ? 'Pushing…' : 'Approve & push'}
-          </button>
-          <button
-            className="btn btn-sm btn-danger"
-            disabled={busy || !!review.blocker}
-            title={review.blocker}
-            onClick={() => setStep('confirm')}
-          >
-            <TrashIcon size={16} />
-            Discard
-          </button>
-          <span>
-            to <span className="ref">{review.headRef}</span>
-          </span>
-        </div>
-      )}
-      {error && (
-        <p className="flash flash-danger">
-          <AlertIcon size={16} />
-          <span className="flash-message">{error}</span>
-        </p>
-      )}
-    </>
+  return step === 'confirm' || step === 'discarding' ? (
+    <div className="round-actions">
+      <span>Discard {plural(count, 'commit')} and return the comments to pending?</span>
+      <button className="btn btn-sm" disabled={busy} onClick={() => setStep('idle')}>Cancel</button>
+      <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => act('discard')} autoFocus>
+        {step === 'discarding' ? 'Discarding…' : 'Discard commits'}
+      </button>
+    </div>
+  ) : (
+    <div className="round-actions">
+      <button
+        className="btn btn-sm"
+        disabled={busy || !!review.blocker}
+        title={review.blocker}
+        onClick={() => act('push')}
+      >
+        <RepoPushIcon size={16} />
+        {step === 'pushing' ? 'Pushing…' : 'Approve & push'}
+      </button>
+      <button
+        className="btn btn-sm btn-danger"
+        disabled={busy || !!review.blocker}
+        title={review.blocker}
+        onClick={() => setStep('confirm')}
+      >
+        <TrashIcon size={16} />
+        Discard
+      </button>
+      <span>
+        to <span className="ref">{review.headRef}</span>
+      </span>
+    </div>
   )
 }
 
