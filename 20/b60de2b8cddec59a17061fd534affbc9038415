@@ -1,0 +1,27 @@
+web/src/FilesChanged.tsx
+  s_04f9a29f8a9916::t_ed03bf11634416 197-198,211
+  s_04f9a29f8a9916::t_d4104029603bed 199-210
+web/src/index.css
+  s_04f9a29f8a9916::t_02702ddd4d656e 713,717-718
+  s_04f9a29f8a9916::t_7f6f7f20f3a16c 846
+  s_04f9a29f8a9916::t_7862603c825311 847
+  s_04f9a29f8a9916::t_2c901437857bc3 732,737
+  s_04f9a29f8a9916::t_95b9ab95a2a62a 712,714-716,719-731
+  s_04f9a29f8a9916::t_9ca755b0829c5f 742
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "20b60de2b8cddec59a17061fd534affbc9038415",
+  "prompts": {},
+  "sessions": {
+    "s_04f9a29f8a9916": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66e019ca-10ef-47f9-b36c-2682cce21658",
+        "model": "unknown"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
