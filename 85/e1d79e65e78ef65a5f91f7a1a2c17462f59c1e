@@ -1,0 +1,57 @@
+web/src/Comment.tsx
+  s_61a1442d5640a6::t_5c144092c730d1 403
+web/src/index.css
+  s_61a1442d5640a6::t_8fccb67521c2d2 782
+  s_61a1442d5640a6::t_6a104ced529daf 780-781
+server/src/github.ts
+  s_61a1442d5640a6::t_74c128b4d3efcf 175-176,178
+  s_61a1442d5640a6::t_bf068eb73205ae 161-163,166,177,180-192
+  s_61a1442d5640a6::t_bbdfc43d390bbc 158-160,164-165,167-174,179,193-194
+server/src/types.ts
+  s_61a1442d5640a6::t_41c40e01b851da 278-279,281-283
+server/src/discussion.ts
+  s_61a1442d5640a6::t_0edfe8596e8056 7,47-50
+  s_61a1442d5640a6::t_b9ff3f0b6de4e2 9
+  s_61a1442d5640a6::t_9d19d83ee2c03e 101-104,107-112,114,116,118-120,126-129
+  s_61a1442d5640a6::t_e14e527ea25c3e 115,117
+  s_61a1442d5640a6::t_bf068eb73205ae 15,105-106,113,121-125
+  s_61a1442d5640a6::t_f84c782e1590b6 98-100
+web/src/api.ts
+  s_61a1442d5640a6::t_8da8148406aa2c 93-98
+notes/kaizen.md
+  s_61a1442d5640a6::t_2f767388123076 43
+server/src/discussion.test.ts
+  s_61a1442d5640a6::t_bb760ed70a0a22 4,38-43,55-80
+  s_61a1442d5640a6::t_0edfe8596e8056 3,81-88
+  s_61a1442d5640a6::t_bcb835bca2f9e6 51
+  s_61a1442d5640a6::t_7ddfb320c8b3d2 33-37,44-50,52-54
+web/src/Discussion.tsx
+  s_61a1442d5640a6::t_6a104ced529daf 310-311,313,317-320,326,351-353,356,358-373,383-389
+  s_61a1442d5640a6::t_01aeae7787f6b0 1-8,106,112-116,157-158,184-194,200,214,217,303-304
+  s_61a1442d5640a6::t_4dab30264f6b4f 354-355,357
+  s_61a1442d5640a6::t_3d42bed0d0ad31 305-306
+server/src/index.ts
+  s_61a1442d5640a6::t_737e5aaead0611 26
+  s_61a1442d5640a6::t_0ef4e615616efe 257-274
+server/src/db.ts
+  s_61a1442d5640a6::t_7fd3c43f1f5987 13
+  s_61a1442d5640a6::t_39ccfbc968f468 180-191
+  s_61a1442d5640a6::t_f734514df4ed68 736-740,744-747
+  s_61a1442d5640a6::t_f50fa72831888a 748-749
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85e1d79e65e78ef65a5f91f7a1a2c17462f59c1e",
+  "prompts": {},
+  "sessions": {
+    "s_61a1442d5640a6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2757e50f-4538-41a0-b182-11d670e7e903",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
