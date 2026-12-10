@@ -143,6 +143,15 @@ export function FilesChanged(props: Props) {
   const deleted = useMemo(() => new Set(files.filter((f) => f.status === 'deleted').map((f) => f.path)), [files])
   const list = useRef<HTMLDivElement>(null)
   useFileAtTop(list, shown, treeShown && highlighterReady, reveal)
+  const toggleViewed = useStableCallback((path: string) => {
+    const file = files.find((f) => f.path === path)
+    if (file && onViewed) onViewed({ path, digest: file.digest, runId }, !viewedDigests.has(file.digest))
+  })
+  const isViewed = useStableCallback((path: string) => {
+    const file = files.find((f) => f.path === path)
+    return !!file && viewedDigests.has(file.digest)
+  })
+  useFileKeys(list, isViewed, toggleViewed)
 
   const saveDraft = useCallback((body: string) => {
     draft.current = body
@@ -261,9 +270,40 @@ function useFileAtTop(
   }, [list, files, enabled, onTop])
 }
 
+const KEYS_HINT = 'j / k: next or previous file · n: next unviewed file · v: mark the top file viewed'
+
+/** Moves between the files under `list` and marks them viewed from the keyboard; see `KEYS_HINT`. */
+function useFileKeys(
+  list: RefObject<HTMLElement | null>,
+  isViewed: (path: string) => boolean,
+  toggleViewed: (path: string) => void,
+) {
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || !list.current) return
+      if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return
+      if (!['j', 'k', 'n', 'v'].includes(event.key)) return
+      const files = [...list.current.querySelectorAll<HTMLElement>('[data-file]')]
+      if (files.length === 0) return
+      const tops = files.map((f) => f.getBoundingClientRect().top)
+      // The file at the top of the window: the last one that starts at or above it, -1 above the first file.
+      const current = tops.findLastIndex((top) => top <= 8)
+      let target: number | undefined
+      if (event.key === 'j') target = current + 1
+      if (event.key === 'k') target = current > 0 && tops[current]! > -8 ? current - 1 : Math.max(current, 0)
+      if (event.key === 'n') target = files.findIndex((f, i) => i > current && !isViewed(f.dataset.file!))
+      if (event.key === 'v') toggleViewed(files[Math.max(current, 0)]!.dataset.file!)
+      if (target !== undefined && files[target]) files[target].scrollIntoView({ block: 'start' })
+      event.preventDefault()
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [list, isViewed, toggleViewed])
+}
+
 function ViewedProgress({ viewed, total }: { viewed: number; total: number }) {
   return (
-    <div className="files-progress">
+    <div className="files-progress" title={KEYS_HINT}>
       <span className="progress" aria-hidden="true">
         <span className="progress-fill" style={{ width: `${total ? (viewed / total) * 100 : 0}%` }} />
       </span>
