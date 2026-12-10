@@ -8,6 +8,7 @@ import type {
   NewReviewComment,
   PullRequest,
   PullRequestDetail,
+  PullRequestPage,
   Repo,
   ReviewComment,
   TriageStatus,
@@ -27,7 +28,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  listPullRequests: () => request<PullRequest[]>('/prs'),
+  /** `page` counts from 1; `search` takes qualifiers such as `repo:owner/name` and `is:open`. */
+  listPullRequests: (archived: boolean, page: number, search = '') =>
+    request<PullRequestPage>(`/prs?${archived ? 'archived&' : ''}page=${page}&q=${encodeURIComponent(search)}`),
+  setArchived: (id: number, archived: boolean) =>
+    request<PullRequest>(`/prs/${id}/archived`, { method: 'PUT', body: JSON.stringify({ archived }) }),
   addPullRequest: (url: string) =>
     request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
   /** Without `refresh`, answers from the last fetch when there is one, without asking GitHub. */

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { PullRequestMeta, PullRequestRef } from "./github.ts";
+import { searchCondition } from "./search.ts";
 import type {
   AgentRun,
   AgentReport,
@@ -9,6 +10,7 @@ import type {
   CommentReply,
   NewReviewComment,
   PullRequest,
+  PullRequestPage,
   ReplyAction,
   Repo,
   ReviewComment,
@@ -106,6 +108,8 @@ addColumn("review_comments", "start_side", "TEXT CHECK (start_side IN ('old', 'n
 addColumn("review_comments", "start_line", "INTEGER");
 addColumn("agent_run_events", "at", "TEXT");
 addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
+addColumn("pull_requests", "archived_at", "TEXT");
+db.run("CREATE INDEX IF NOT EXISTS pull_requests_by_archive ON pull_requests (archived_at IS NULL, updated_at)");
 
 // Every run a comment was sent to; review_comments.run_id holds only the current one and is cleared on release.
 db.run(`
@@ -169,9 +173,11 @@ type PullRequestRow = {
   head_ref: string;
   head_sha: string;
   updated_at: string;
+  archived_at: string | null;
 };
 
-const PR_COLUMNS = "id, url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha, updated_at";
+const PR_COLUMNS =
+  "id, url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha, updated_at, archived_at";
 
 function toPullRequest(row: PullRequestRow): PullRequest {
   return {
@@ -188,6 +194,7 @@ function toPullRequest(row: PullRequestRow): PullRequest {
     headRef: row.head_ref,
     headSha: row.head_sha,
     updatedAt: row.updated_at,
+    archivedAt: row.archived_at,
   };
 }
 
@@ -233,11 +240,44 @@ export function savePullRequestDiff(id: number, diff: string): void {
   db.run("UPDATE pull_requests SET diff = ? WHERE id = ?", [diff, id]);
 }
 
-export function listPullRequests(): PullRequest[] {
-  return db
-    .query<PullRequestRow, []>(`SELECT ${PR_COLUMNS} FROM pull_requests ORDER BY updated_at DESC`)
-    .all()
-    .map(toPullRequest);
+export const PULL_REQUEST_PAGE_SIZE = 25;
+
+/**
+ * One page of the active or the archived pull requests that match `search` (see `searchCondition`), last opened first;
+ * `page` counts from 1.
+ */
+export function listPullRequests(archived: boolean, page: number, search = ""): PullRequestPage {
+  const { sql: matches, params } = searchCondition(search);
+  const rows = db
+    .query<PullRequestRow, (string | number)[]>(`
+      SELECT ${PR_COLUMNS} FROM pull_requests
+      WHERE (archived_at IS NULL) = ? AND ${matches}
+      ORDER BY updated_at DESC, id DESC
+      LIMIT ? OFFSET ?
+    `)
+    .all(archived ? 0 : 1, ...params, PULL_REQUEST_PAGE_SIZE, (page - 1) * PULL_REQUEST_PAGE_SIZE);
+  const counts = db
+    // Counts through pull_requests_by_archive: a scan reaches archived_at only through each row's diff.
+    .query<{ active: number; archived: number }, (string | number)[]>(`
+      SELECT
+        (SELECT count(*) FROM pull_requests WHERE (archived_at IS NULL) = 1 AND ${matches}) AS active,
+        (SELECT count(*) FROM pull_requests WHERE (archived_at IS NULL) = 0 AND ${matches}) AS archived
+    `)
+    .get(...params, ...params)!;
+  return { prs: rows.map(toPullRequest), page, pageSize: PULL_REQUEST_PAGE_SIZE, ...counts };
+}
+
+/** Archives or unarchives the PR; null when no PR has `id`. */
+export function setPullRequestArchived(id: number, archived: boolean): PullRequest | null {
+  const row = db
+    .query<PullRequestRow, [number, number]>(`
+      UPDATE pull_requests
+      SET archived_at = CASE WHEN ? THEN coalesce(archived_at, datetime('now')) END
+      WHERE id = ?
+      RETURNING ${PR_COLUMNS}
+    `)
+    .get(archived ? 1 : 0, id);
+  return row ? toPullRequest(row) : null;
 }
 
 export function getPullRequest(id: number): PullRequest | null {

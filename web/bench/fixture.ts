@@ -87,6 +87,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       headRef: 'feature',
       headSha: 'abc123',
       updatedAt: '2026-12-09T10:00:00Z',
+      archivedAt: null,
     },
     files,
     comments,

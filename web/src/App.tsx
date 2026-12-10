@@ -64,7 +64,7 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {prId === null ? <PullRequestList /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />}
+        {prId === null ? <PullRequestList archived={params.has('archived')} page={Math.max(1, Number(params.get('page')) || 1)} search={params.get('q') ?? ''} /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />}
       </main>
     </>
   )

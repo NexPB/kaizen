@@ -4,7 +4,9 @@ import {
   insertComment,
   listPullRequests,
   listViewed,
+  PULL_REQUEST_PAGE_SIZE,
   savePullRequestDiff,
+  setPullRequestArchived,
   setViewed,
   startRun,
   upsertPullRequest,
@@ -29,7 +31,7 @@ test("keeps the stored diff until the head or the base changes", () => {
   savePullRequestDiff(id, "diff at aaa");
   upsertPullRequest(url, ref, { ...meta, title: "renamed" });
   expect(getPullRequestDiff(id)).toBe("diff at aaa");
-  expect(listPullRequests().find((pr) => pr.id === id)).not.toHaveProperty("diff");
+  expect(listPullRequests(false, 1).prs.find((pr) => pr.id === id)).not.toHaveProperty("diff");
 
   upsertPullRequest(url, ref, { ...meta, headSha: "bbb" });
   expect(getPullRequestDiff(id)).toBeNull();
@@ -63,4 +65,26 @@ test("keeps a whole-file comment's line null", () => {
   const pr = upsertPullRequest("https://github.com/o/file/pull/1", { ...ref, repo: "file" }, meta);
   const saved = insertComment(pr, { path: "a.ts", side: "new", line: null, startSide: null, startLine: null, body: "b" });
   expect(saved.line).toBeNull();
+});
+
+test("lists active and archived PRs apart, a page at a time, and keeps when a PR was archived", () => {
+  const ids = Array.from({ length: PULL_REQUEST_PAGE_SIZE + 1 }, (_, i) => {
+    const url = `https://github.com/o/archive/pull/${i + 1}`;
+    return upsertPullRequest(url, { ...ref, repo: "archive", number: i + 1 }, meta).id;
+  });
+  const before = listPullRequests(false, 1);
+
+  const archived = setPullRequestArchived(ids[0]!, true)!;
+  expect(archived.archivedAt).not.toBeNull();
+  expect(setPullRequestArchived(ids[0]!, true)!.archivedAt).toBe(archived.archivedAt);
+
+  const active = listPullRequests(false, 1);
+  expect(active).toMatchObject({ active: before.active - 1, archived: before.archived + 1, page: 1 });
+  expect(active.prs).toHaveLength(PULL_REQUEST_PAGE_SIZE);
+  expect(listPullRequests(false, 2).prs.map((pr) => pr.id)).not.toContain(ids[0]);
+  expect(listPullRequests(true, 1).prs.map((pr) => pr.id)).toContain(ids[0]);
+
+  expect(setPullRequestArchived(ids[0]!, false)!.archivedAt).toBeNull();
+  expect(listPullRequests(true, 1).prs.map((pr) => pr.id)).not.toContain(ids[0]);
+  expect(setPullRequestArchived(-1, true)).toBeNull();
 });

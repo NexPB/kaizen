@@ -1,3 +1,4 @@
+/** `archivedAt` is when the reviewer archived the PR in Kaizen, null while it is active. */
 export type PullRequest = {
   id: number;
   url: string;
@@ -12,6 +13,16 @@ export type PullRequest = {
   headRef: string;
   headSha: string;
   updatedAt: string;
+  archivedAt: string | null;
+};
+
+/** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
+export type PullRequestPage = {
+  prs: PullRequest[];
+  page: number;
+  pageSize: number;
+  active: number;
+  archived: number;
 };
 
 export type FileStatus = "added" | "deleted" | "modified" | "renamed";

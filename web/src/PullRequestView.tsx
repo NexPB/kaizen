@@ -10,7 +10,17 @@ import type {
   Triage,
   ViewedChange,
 } from '@kaizen/server/types'
-import { AlertIcon, CommentDiscussionIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, TrashIcon } from '@primer/octicons-react'
+import {
+  AlertIcon,
+  ArchiveIcon,
+  CommentDiscussionIcon,
+  FileDiffIcon,
+  GitCommitIcon,
+  HubotIcon,
+  IterationsIcon,
+  TrashIcon,
+  UndoIcon,
+} from '@primer/octicons-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
@@ -170,6 +180,16 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
   const openInEditor = (path: string) => api.openInEditor(id, path)
 
+  async function toggleArchived() {
+    setSendError(null)
+    try {
+      const saved = await api.setArchived(id, !pr.archivedAt)
+      setDetail((d) => d && { ...d, pr: saved })
+    } catch (e) {
+      setSendError((e as Error).message)
+    }
+  }
+
   async function addComment(comment: NewReviewComment) {
     const saved = await api.addComment(id, comment)
     setComments((cs) => [...cs, saved])
@@ -222,14 +242,26 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   return (
     <section>
       <header className="pr-header">
-        <h1 className="pr-title">
-          {pr.title}{' '}
-          <a className="pr-number" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
-            #{pr.number}
-          </a>
-        </h1>
+        <div className="pr-title-row">
+          <h1 className="pr-title">
+            {pr.title}{' '}
+            <a className="pr-number" href={pr.url} target="_blank" rel="noreferrer" title="Open on GitHub">
+              #{pr.number}
+            </a>
+          </h1>
+          <button className="btn btn-sm" onClick={toggleArchived}>
+            {pr.archivedAt ? <UndoIcon size={16} /> : <ArchiveIcon size={16} />}
+            {pr.archivedAt ? 'Unarchive' : 'Archive'}
+          </button>
+        </div>
         <div className="pr-meta">
           <PullRequestStateLabel pr={pr} />
+          {pr.archivedAt && (
+            <span className="label">
+              <ArchiveIcon size={12} />
+              Archived
+            </span>
+          )}
           <span>
             <strong>{pr.author}</strong> wants to merge into <span className="ref">{pr.baseRef}</span> from{' '}
             <span className="ref">{pr.headRef}</span>

@@ -16,6 +16,7 @@ import {
   listViewed,
   savePullRequestDiff,
   saveRepo,
+  setPullRequestArchived,
   setViewed,
   upsertPullRequest,
 } from "./db.ts";
@@ -108,14 +109,19 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   routes: {
     "/api/prs": {
-      GET: () => Response.json(listPullRequests()),
+      GET: (req) => {
+        const params = new URL(req.url).searchParams;
+        const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+        return Response.json(listPullRequests(params.has("archived"), page, params.get("q") ?? ""));
+      },
       POST: async (req) => {
         const { url } = (await req.json()) as { url?: string };
         const ref = url ? parsePullRequestUrl(url) : null;
         if (!ref) return error(400, "Expected a GitHub pull request URL");
         try {
           const meta = await fetchPullRequestMeta(ref);
-          return Response.json(upsertPullRequest(canonicalUrl(ref), ref, meta), { status: 201 });
+          const pr = upsertPullRequest(canonicalUrl(ref), ref, meta);
+          return Response.json(pr.archivedAt ? setPullRequestArchived(pr.id, false) : pr, { status: 201 });
         } catch (e) {
           return error(502, (e as Error).message);
         }
@@ -154,6 +160,14 @@ const server = Bun.serve({
           triage: triageState(id),
           cached,
         } satisfies PullRequestDetail);
+      },
+    },
+    "/api/prs/:id/archived": {
+      PUT: async (req) => {
+        const { archived } = (await req.json()) as { archived?: unknown };
+        if (typeof archived !== "boolean") return error(400, "Expected archived (true|false)");
+        const pr = setPullRequestArchived(Number(req.params.id), archived);
+        return pr ? Response.json(pr) : error(404, "Pull request not found");
       },
     },
     "/api/prs/:id/github-threads": {
