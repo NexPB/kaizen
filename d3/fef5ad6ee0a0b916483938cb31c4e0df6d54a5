@@ -1,0 +1,35 @@
+web/src/Discussion.tsx
+  s_b2321ded236d61::t_47dc012fc88c56 5,31,38,40,43,46,82-91,96-99,101,164,169,171-175,186-187,240-245,297-309
+  s_b2321ded236d61::t_f3ecbb33eb0f76 92-95,268-270,278-285
+  s_b2321ded236d61::t_ea9a3710ccb970 170
+web/src/findings.ts
+  s_b2321ded236d61::t_47dc012fc88c56 1-4,6,18,30,36,39-41
+web/src/Comment.tsx
+  s_b2321ded236d61::t_c70bed23dba849 76-77,87-88,92,106-114
+web/src/index.css
+  s_b2321ded236d61::t_7220a8c4d1fd85 782-801
+web/src/PullRequestView.tsx
+  s_b2321ded236d61::t_c70bed23dba849 246,252-253,334,336,339-347
+web/src/Reviews.tsx
+  s_b2321ded236d61::t_c70bed23dba849 4,10-11,18,20,23,26,33-48,65-66,104-110
+web/src/BatchBar.tsx
+  s_b2321ded236d61::t_7a33f0742d2a8e 1-51
+notes/kaizen.md
+  s_b2321ded236d61::t_4f5f1aebd28158 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3fef5ad6ee0a0b916483938cb31c4e0df6d54a5",
+  "prompts": {},
+  "sessions": {
+    "s_b2321ded236d61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "065a649b-9596-4b14-8e12-9263422cfad1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
