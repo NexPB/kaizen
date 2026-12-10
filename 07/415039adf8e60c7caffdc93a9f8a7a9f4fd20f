@@ -1,0 +1,27 @@
+web/src/Steps.tsx
+  s_c1b4020a501514::t_50e8d18820caf2 140-141
+  s_c1b4020a501514::t_a183d00b5935dd 146-156
+  s_c1b4020a501514::t_738d24f9f7643c 103
+web/src/Rounds.tsx
+  s_c1b4020a501514::t_8507e6ad792746 212
+  s_c1b4020a501514::t_738d24f9f7643c 23
+  s_c1b4020a501514::t_8b5efafccbb248 139
+web/src/index.css
+  s_c1b4020a501514::t_681284aa1b5562 611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07415039adf8e60c7caffdc93a9f8a7a9f4fd20f",
+  "prompts": {},
+  "sessions": {
+    "s_c1b4020a501514": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1907e457-3b75-4fa9-baf4-704d115e6d63",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
