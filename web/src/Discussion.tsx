@@ -3,6 +3,7 @@ import { AlertIcon, CodeReviewIcon, HubotIcon, PersonIcon } from '@primer/octico
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { api } from './api.ts'
 import { BatchBar } from './BatchBar.tsx'
+import { askToNotify } from './notify.ts'
 import { Composer } from './Comment.tsx'
 import { splitFindings, type Finding } from './findings.ts'
 import { Markdown } from './Markdown.tsx'
@@ -29,6 +30,7 @@ const isStep = (e: DiscussionEvent): e is RunEvent & DiscussionEvent => e.kind =
  * The PR's last discussion with the agent, which `/code-review` starts; `blocker` says why none can start.
  * `onAddFinding` saves a pending comment on a finding's lines at `headSha`, the commit the review read.
  * `onSend` sends the next round; `sendBlocker` says why it cannot be sent, whatever it holds.
+ * `onReplyEnded` fires when a reply the page watched ends, `ok` false when it failed.
  */
 type Props = {
   prId: number
@@ -38,9 +40,11 @@ type Props = {
   sendBlocker: string | undefined
   onAddFinding: (finding: Finding, headSha: string, body: string) => Promise<void>
   onSend: () => Promise<void>
+  onReplyEnded: (ok: boolean) => void
 }
 
-export function Discussion({ prId, blocker, comments, roundOf, sendBlocker, onAddFinding, onSend }: Props) {
+export function Discussion(props: Props) {
+  const { prId, blocker, comments, roundOf, sendBlocker, onAddFinding, onSend, onReplyEnded } = props
   const [discussion, setDiscussion] = useState<DiscussionData | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<Map<string, Finding>>(() => new Map())
@@ -67,15 +71,17 @@ export function Discussion({ prId, blocker, comments, roundOf, sendBlocker, onAd
         if (!current) return
         setDiscussion(d)
         if (d.running) timer = setTimeout(poll, 1500)
+        else onReplyEnded(d.events.at(-1)?.kind !== 'error')
       })
     timer = setTimeout(poll, 1500)
     return () => {
       current = false
       clearTimeout(timer)
     }
-  }, [discussionId, running])
+  }, [discussionId, running, onReplyEnded])
 
   async function askQuestion(body: string) {
+    askToNotify()
     setDiscussion(await api.ask(discussion!.id, body))
   }
 
@@ -98,6 +104,7 @@ export function Discussion({ prId, blocker, comments, roundOf, sendBlocker, onAd
   }
 
   async function startReview() {
+    askToNotify()
     setPicked(new Map())
     try {
       setDiscussion(await api.startCodeReview(prId))

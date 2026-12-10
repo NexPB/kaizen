@@ -24,7 +24,7 @@ import {
   TrashIcon,
   UndoIcon,
 } from '@primer/octicons-react'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ActionMenu } from './ActionMenu.tsx'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
@@ -34,6 +34,7 @@ import type { Finding } from './findings.ts'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
 import { GitHubReplies } from './GitHubReplies.tsx'
+import { askToNotify, notify } from './notify.ts'
 import { OutcomeLabel, RoundReview, Rounds, type Review } from './Rounds.tsx'
 import { tipRunId } from './runs.ts'
 import { Text } from './Text.tsx'
@@ -65,9 +66,42 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const [error, setError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [githubThreads, setGitHubThreads] = useState<GitHubThread[] | null>(null)
+  // Marks the tab title when a round or a review ends while the window is in the background.
+  const [ended, setEnded] = useState<'✓' | '✗' | null>(null)
+  const knownRuns = useRef<AgentRun[]>([])
+  const prName = useRef('')
   const loadWorktree = useCallback(() => {
     api.getWorktree(id).then((w) => setUncommitted(w.uncommitted))
   }, [id])
+
+  const onEnded = useCallback(
+    (what: string, ok: boolean) => {
+      if (!document.hasFocus()) setEnded(ok ? '✓' : '✗')
+      notify(`${what} ${ok ? 'finished' : 'failed'}`, prName.current, `#/prs/${id}`)
+    },
+    [id],
+  )
+  const onReviewEnded = useCallback((ok: boolean) => onEnded('Code review', ok), [onEnded])
+
+  const applyRuns = useCallback(
+    (next: AgentRun[]) => {
+      for (const before of knownRuns.current.filter((r) => r.status === 'running')) {
+        const after = next.find((r) => r.id === before.id)
+        if (after && after.status !== 'running') {
+          onEnded(`Round ${next.length - next.indexOf(after)}`, after.status === 'succeeded')
+        }
+      }
+      knownRuns.current = next
+      setRuns(next)
+    },
+    [onEnded],
+  )
+
+  useEffect(() => {
+    const clear = () => setEnded(null)
+    addEventListener('focus', clear)
+    return () => removeEventListener('focus', clear)
+  }, [])
 
   useEffect(() => {
     let current = true
@@ -75,7 +109,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
       setDetail(d)
       setTriage(d.triage)
       onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
-      document.title = `${d.pr.title} · #${d.pr.number} · Kaizen`
+      prName.current = `${d.pr.owner}/${d.pr.repo}#${d.pr.number} ${d.pr.title}`
     }
     setDetail(null)
     setError(null)
@@ -85,6 +119,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         showPullRequest(d)
         setComments(d.comments)
         setRepo(d.repo)
+        knownRuns.current = d.runs
         setRuns(d.runs)
         setViewed(d.viewed)
         if (d.runs.length === 0 && location.hash === `#/prs/${id}`) location.replace(`#/prs/${id}/files`)
@@ -131,21 +166,46 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   }, [id, triageRunning])
 
   const refresh = useCallback(() => {
-    api.listRuns(id).then(setRuns)
+    api.listRuns(id).then(applyRuns)
     api.listComments(id).then(setComments)
     loadWorktree()
-  }, [id, loadWorktree])
+  }, [id, loadWorktree, applyRuns])
 
   const reload = useCallback(() => {
     api.getPullRequest(id, true).then((d) => {
       setDetail(d)
       setComments(d.comments)
-      setRuns(d.runs)
+      applyRuns(d.runs)
       setViewed(d.viewed)
       setTriage(d.triage)
     })
     loadWorktree()
-  }, [id, loadWorktree])
+  }, [id, loadWorktree, applyRuns])
+
+  const runningIndex = runs.findIndex((r) => r.status === 'running')
+  // The Rounds tab polls its running round itself; the other tabs need this to see the round end.
+  useEffect(() => {
+    if (runningIndex === -1) return
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    const poll = () =>
+      api.listRuns(id).then((next) => {
+        if (!current) return
+        if (next.some((r) => r.status === 'running')) timer = setTimeout(poll, 3000)
+        else refresh()
+      })
+    timer = setTimeout(poll, 3000)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [id, runningIndex, refresh])
+
+  const title = detail && `${detail.pr.title} · #${detail.pr.number} · Kaizen`
+  const titleMark = runningIndex !== -1 ? `● Round ${runs.length - runningIndex} · ` : ended ? `${ended} ` : ''
+  useEffect(() => {
+    if (title) document.title = titleMark + title
+  }, [title, titleMark])
 
   const reloadThreads = useCallback(() => {
     api.getGitHubThreads(id).then(setGitHubThreads, toastThreadsError)
@@ -177,6 +237,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const roundOf = (runId: number) => ascendingIds.indexOf(runId) + 1
 
   async function send() {
+    askToNotify()
     try {
       await api.startRun(id)
       refresh()
@@ -348,6 +409,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           sendBlocker={runBlocker}
           onAddFinding={addFindingComment}
           onSend={send}
+          onReplyEnded={onReviewEnded}
         />
       ) : tab === 'reviews' ? (
         <Reviews
