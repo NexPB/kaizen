@@ -1,0 +1,42 @@
+web/src/Comment.tsx
+  s_3544b55193ffa8::t_640bca652f3be9 25-27,40-41
+server/src/types.ts
+  s_3544b55193ffa8::t_651ca9854a5472 135
+  s_3544b55193ffa8::t_6094722fe23cbe 119
+server/src/db.ts
+  s_3544b55193ffa8::t_e3278705b25bff 367,390-395,398,608
+  s_3544b55193ffa8::t_1fa253f5e24c78 384-386
+server/src/agent.test.ts
+  s_3544b55193ffa8::t_9d2e807a438700 41
+web/bench/fixture.ts
+  s_3544b55193ffa8::t_e0b320d0af2cbf 73
+server/src/review.test.ts
+  s_3544b55193ffa8::t_bb08f938cdb73b 166-167,169-176
+  s_3544b55193ffa8::t_e0b320d0af2cbf 168
+web/src/Rounds.tsx
+  s_3544b55193ffa8::t_3a49f081648484 33,47-48,54,87,129-130,135-136,177
+  s_3544b55193ffa8::t_d6dc0dba37170a 18,137,432,452
+  s_3544b55193ffa8::t_6093ec418ca702 254
+web/src/PullRequestView.tsx
+  s_3544b55193ffa8::t_2181795404360a 31,295-312,419-420,454-455,475-477,494-495,515-517,522,562,584-585,600-601,604-605,646-647,682
+web/src/GitHubReplies.tsx
+  s_3544b55193ffa8::t_6093ec418ca702 10-11,20,26
+web/src/FilesChanged.tsx
+  s_3544b55193ffa8::t_721fca374f061f 22,91-92,108-109,114,239-240,394-395,402,498-506
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cfe42e784e17fb4584fc2c03711592e49ed1a92d",
+  "prompts": {},
+  "sessions": {
+    "s_3544b55193ffa8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a46e26a9-69d4-40be-9cc2-753358b7a5d2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
