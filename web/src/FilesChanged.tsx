@@ -178,15 +178,6 @@ export function FilesChanged(props: Props) {
   return (
     <WindowVirtualizer>
       <div className="files-toolbar">
-        <button
-          className="btn btn-invisible btn-sm files-tree-toggle"
-          aria-pressed={treeShown}
-          aria-label={treeShown ? 'Hide file tree' : 'Show file tree'}
-          title={treeShown ? 'Hide file tree' : 'Show file tree'}
-          onClick={() => setTreeShown(!treeShown)}
-        >
-          {treeShown ? <SidebarCollapseIcon size={16} /> : <SidebarExpandIcon size={16} />}
-        </button>
         {onViewed && <ViewedProgress viewed={viewedCount} total={files.length} />}
         {triage && <TriageNote triage={triage} skipped={skippedCount} />}
         <div className="segmented" role="group" aria-label="Diff view">
@@ -203,8 +194,21 @@ export function FilesChanged(props: Props) {
           <span className="flash-message">{openError}</span>
         </p>
       )}
-      <div className={treeShown ? 'files-layout' : undefined}>
-        {treeShown && <ChangedFilesTree model={tree} deleted={deleted} onPick={pick} onOpen={open} />}
+      <div className="files-layout">
+        <div className="files-side">
+          <div className="files-side-sticky">
+            <button
+              className="btn btn-invisible files-tree-toggle"
+              aria-pressed={treeShown}
+              aria-label={treeShown ? 'Hide file tree' : 'Show file tree'}
+              title={treeShown ? 'Hide file tree' : 'Show file tree'}
+              onClick={() => setTreeShown(!treeShown)}
+            >
+              {treeShown ? <SidebarCollapseIcon size={16} /> : <SidebarExpandIcon size={16} />}
+            </button>
+            {treeShown && <ChangedFilesTree model={tree} deleted={deleted} onPick={pick} onOpen={open} />}
+          </div>
+        </div>
         <div className="files-list" ref={list}>
           {highlighterReady && shown.map((file) => (
             <FileView

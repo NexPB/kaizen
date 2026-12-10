@@ -709,18 +709,37 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .files-toolbar .segmented { margin-left: auto; }
 .files-progress { display: flex; align-items: center; gap: var(--base-size-8); color: var(--fgColor-muted); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
-.files-layout { display: grid; grid-template-columns: 296px minmax(0, 1fr); gap: var(--base-size-24); align-items: start; }
+/* The file tree is a sidebar in the window's left margin; main moves right only when that margin is too narrow for it. */
+main:has(.files-side) {
+  --files-panel: calc(var(--base-size-16) + var(--control-medium-size) + var(--base-size-16));
+  --files-gutter: max(calc(var(--files-panel) + var(--base-size-24)), calc((100vw - 1280px) / 2 + var(--base-size-32)));
+  position: relative;
+  margin-left: calc(var(--files-gutter) - var(--base-size-32));
+}
+main:has(.tree) {
+  --files-panel: calc(var(--base-size-16) + var(--control-medium-size) + var(--base-size-8) + 256px + var(--base-size-16));
+}
+.files-side {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--base-size-32) - var(--files-gutter));
+  width: var(--files-panel);
+  background: var(--bgColor-muted);
+  border-right: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.files-side-sticky { position: sticky; top: 0; display: flex; align-items: flex-start; gap: var(--base-size-8); padding: var(--base-size-16); }
+.files-tree-toggle { width: var(--control-medium-size); padding: 0; }
 .tree {
   /* Pierre's host asks for `light dark`, which paints the tree dark under a dark OS. */
   color-scheme: light;
-  position: sticky;
-  top: var(--base-size-16);
   display: block;
+  width: 256px;
   height: calc(100vh - var(--base-size-32));
   --trees-font-family-override: var(--fontStack-sansSerif);
   --trees-font-size-override: var(--text-body-size-medium);
   --trees-border-radius-override: var(--borderRadius-medium);
-  --trees-bg-override: var(--bgColor-default);
+  --trees-bg-override: var(--bgColor-muted);
   --trees-bg-muted-override: var(--control-transparent-bgColor-hover);
   --trees-fg-override: var(--fgColor-default);
   --trees-fg-muted-override: var(--fgColor-muted);
@@ -824,8 +843,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   .round-head { flex-wrap: wrap; row-gap: 0; }
   .toolbar { flex-direction: column; }
   .flash .btn { width: 100%; }
-  .files-layout { display: block; }
-  .tree, .files-tree-toggle { display: none; }
+  main:has(.files-side) { margin-left: 0; }
+  .files-side { display: none; }
   .crumbs { flex-wrap: nowrap; min-width: 0; }
   .crumbs > .crumb:first-child:not(:last-child), .crumbs > .crumb:first-child:not(:last-child) + .sep { display: none; }
   .crumb { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
