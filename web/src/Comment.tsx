@@ -1,7 +1,18 @@
 import type { CommentReply, GitHubThread, ReplyAction, ReviewComment } from '@kaizen/server/types'
-import { CommentIcon, HubotIcon, LinkExternalIcon, MarkGithubIcon, ReplyIcon, TrashIcon } from '@primer/octicons-react'
+import {
+  CommentIcon,
+  HubotIcon,
+  LinkExternalIcon,
+  MarkGithubIcon,
+  PaintbrushIcon,
+  PencilIcon,
+  QuestionIcon,
+  ReplyIcon,
+  TrashIcon,
+  type Icon,
+} from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { KINDS, splitKind, toggleKind } from './kinds.ts'
+import { KINDS, splitKind, withKind } from './kinds.ts'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { draftGitHubReply, quoteAgentReply } from './thread.ts'
@@ -59,7 +70,7 @@ export function CommentBox(props: CommentBoxProps) {
             ) : (
               <span className="label">Round {roundOf(comment.runId)}</span>
             ))}
-          {kind && <span className="label label-accent">{kind}</span>}
+          {kind && <KindBadge kind={kind} />}
         </div>
         {onDelete && comment.runId === null && (
           <button
@@ -76,6 +87,24 @@ export function CommentBox(props: CommentBoxProps) {
         <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} onFollowUp={onFollowUp} />
       )}
     </article>
+  )
+}
+
+// `codestyle` is the tag typed by hand before the kind buttons existed.
+const KIND_ICONS: Record<string, { Icon: Icon; name: string }> = {
+  question: { Icon: QuestionIcon, name: 'Question' },
+  nit: { Icon: PaintbrushIcon, name: 'Nit' },
+  codestyle: { Icon: PaintbrushIcon, name: 'Code style' },
+  change: { Icon: PencilIcon, name: 'Change' },
+}
+
+function KindBadge({ kind }: { kind: string }) {
+  const known = KIND_ICONS[kind]
+  return (
+    <span className="label">
+      {known && <known.Icon size={12} />}
+      {known?.name ?? kind}
+    </span>
   )
 }
 
@@ -295,7 +324,13 @@ type ComposerProps = {
 export function Composer(props: ComposerProps) {
   const { range, initialBody, onBody, onSubmit, onCancel, kinds = false } = props
   const { placeholder = 'Leave a comment for the agent', submitLabel = 'Add comment', submittingLabel = 'Adding…' } = props
-  const [body, setBody] = useState(initialBody)
+  const [initial] = useState(() => {
+    const split = splitKind(initialBody)
+    return kinds && KINDS.some((k) => k === split.kind) ? split : { kind: null, rest: initialBody }
+  })
+  // The kind's tag stays out of the textarea; it is put back in front of the body on submit.
+  const [kind, setKind] = useState<string | null>(initial.kind)
+  const [body, setBody] = useState(initial.rest)
   const [saving, setSaving] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
 
@@ -317,7 +352,7 @@ export function Composer(props: ComposerProps) {
     if (!body.trim() || saving) return
     setSaving(true)
     try {
-      await onSubmit(body)
+      await onSubmit(withKind(kind, body))
     } catch (e) {
       toast((e as Error).message)
       setSaving(false)
@@ -329,36 +364,22 @@ export function Composer(props: ComposerProps) {
     if (event.key === 'Escape') onCancel()
   }
 
-  function tag(kind: string) {
-    const next = toggleKind(body, kind)
-    setBody(next)
-    onBody(next)
+  function pickKind(next: string) {
+    const picked = kind === next ? null : next
+    setKind(picked)
+    onBody(withKind(picked, body))
     textarea.current?.focus()
   }
 
-  const current = kinds ? splitKind(body).kind : null
   return (
     <div>
-      {(range || kinds) && (
-        <div className="composer-head">
-          {range && <p className="composer-range">Commenting on lines {range}</p>}
-          {kinds && (
-            <div className="segmented composer-kinds" role="group" aria-label="Kind of comment">
-              {KINDS.map((k) => (
-                <button key={k} type="button" className="segmented-item" aria-pressed={current === k} onClick={() => tag(k)}>
-                  {k[0]!.toUpperCase() + k.slice(1)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {range && <p className="composer-range">Commenting on lines {range}</p>}
       <textarea
         className="form-control"
         value={body}
         onChange={(e) => {
           setBody(e.target.value)
-          onBody(e.target.value)
+          onBody(withKind(kind, e.target.value))
         }}
         onKeyDown={onKeyDown}
         ref={textarea}
@@ -366,6 +387,19 @@ export function Composer(props: ComposerProps) {
         aria-label="Comment"
       />
       <div className="composer-actions">
+        {kinds && (
+          <div className="composer-kinds" role="group" aria-label="Kind of comment">
+            {KINDS.map((k) => {
+              const { Icon, name } = KIND_ICONS[k]!
+              return (
+                <button key={k} type="button" className="kind-chip" aria-pressed={kind === k} onClick={() => pickKind(k)}>
+                  <Icon size={12} />
+                  {name}
+                </button>
+              )
+            })}
+          </div>
+        )}
         <span className="composer-hint">⌘↵ to {submitLabel.toLowerCase()} · Esc to cancel</span>
         <button className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn btn-primary" disabled={saving || !body.trim()} onClick={submit}>

@@ -9,8 +9,7 @@ export function splitKind(body: string): { kind: string | null; rest: string } {
   return match ? { kind: match[1]!.toLowerCase(), rest: body.slice(match[0].length) } : { kind: null, rest: body }
 }
 
-/** `body` tagged `kind`, or untagged when it already is `kind`. */
-export function toggleKind(body: string, kind: string): string {
-  const { kind: current, rest } = splitKind(body)
-  return current === kind ? rest : `[${kind}] ${rest}`
+/** `rest` with the leading tag of `kind`, or untagged when `kind` is null. */
+export function withKind(kind: string | null, rest: string): string {
+  return kind ? `[${kind}] ${rest}` : rest
 }
