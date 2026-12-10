@@ -2,6 +2,7 @@ import type {
   AgentRun,
   CommitDetail,
   FileDiff,
+  GitHubThread,
   NewReviewComment,
   PullRequestDetail,
   Repo,
@@ -9,20 +10,21 @@ import type {
   Triage,
   ViewedChange,
 } from '@kaizen/server/types'
-import { AlertIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, TrashIcon } from '@primer/octicons-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { AlertIcon, CommentDiscussionIcon, FileDiffIcon, GitCommitIcon, HubotIcon, IterationsIcon, TrashIcon } from '@primer/octicons-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
+import { Reviews } from './Reviews.tsx'
 import { Rounds } from './Rounds.tsx'
 import { Text } from './Text.tsx'
 
-export type Tab = 'rounds' | 'files'
+export type Tab = 'rounds' | 'files' | 'reviews'
 
 /**
  * `roundRunId` scopes Files changed to the diff of that run's round, `commitSha` to the diff of that round commit.
- * Files changed scrolls to `focusComment`.
+ * Files changed scrolls to `focusComment` or the GitHub thread `focusThread`.
  */
 type Props = {
   id: number
@@ -30,10 +32,11 @@ type Props = {
   roundRunId: number | null
   commitSha: string | null
   focusComment: number | null
+  focusThread: string | null
   onCrumbs: (crumbs: Crumb[]) => void
 }
 
-export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, onCrumbs }: Props) {
+export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, focusThread, onCrumbs }: Props) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -44,6 +47,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const [sendError, setSendError] = useState<string | null>(null)
   const [staleError, setStaleError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
+  const [githubThreads, setGitHubThreads] = useState<GitHubThread[] | null>(null)
+  const [threadsError, setThreadsError] = useState<string | null>(null)
   const loadWorktree = useCallback(() => {
     api.getWorktree(id).then((w) => setUncommitted(w.uncommitted))
   }, [id])
@@ -78,6 +83,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
       (e: Error) => current && setError(e.message),
     )
     loadWorktree()
+    setGitHubThreads(null)
+    setThreadsError(null)
+    api.getGitHubThreads(id).then(
+      (threads) => current && setGitHubThreads(threads),
+      (e: Error) => current && setThreadsError(e.message),
+    )
     return () => {
       current = false
     }
@@ -121,6 +132,9 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     loadWorktree()
   }, [id, loadWorktree])
 
+  // Resolved threads need no work, and outdated ones have no line in the diff.
+  const openThreads = useMemo(() => (githubThreads ?? []).filter((t) => !t.resolved && !t.outdated), [githubThreads])
+
   if (error) {
     return (
       <p className="flash flash-danger">
@@ -154,6 +168,14 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
   async function addComment(comment: NewReviewComment) {
     const saved = await api.addComment(id, comment)
+    setComments((cs) => [...cs, saved])
+  }
+
+  async function addThreadComment(thread: GitHubThread, body: string) {
+    const { path, side, line, startSide, startLine, id: githubThreadId } = thread
+    const comment = { path, side, line, startSide, startLine, body, githubThreadId }
+    // The lines of an outdated thread are on the commit it was left on; the others' are on the head.
+    const saved = await api.addComment(id, comment, thread.outdated ? (thread.commitSha ?? undefined) : undefined)
     setComments((cs) => [...cs, saved])
   }
 
@@ -221,6 +243,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           </span>
         </p>
       )}
+      {threadsError && (
+        <p className="flash flash-attention">
+          <AlertIcon size={16} />
+          <span className="flash-message">GitHub did not send the review threads. {threadsError}</span>
+        </p>
+      )}
       {sendError && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />
@@ -235,6 +263,10 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         </a>
         <a className="tab" href={`#/prs/${id}/files`} aria-current={tab === 'files' ? 'page' : undefined}>
           <FileDiffIcon size={16} /> Files changed <span className="counter">{files.length}</span>
+        </a>
+        <a className="tab" href={`#/prs/${id}/reviews`} aria-current={tab === 'reviews' ? 'page' : undefined}>
+          <CommentDiscussionIcon size={16} /> Reviews
+          {githubThreads && <span className="counter">{githubThreads.filter((t) => !t.resolved).length}</span>}
         </a>
         <div className="tabs-actions">
           <button className="btn btn-primary" disabled={!!sendBlocker} title={sendBlocker} onClick={send}>
@@ -256,6 +288,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onRunFinished={refresh}
           onReviewed={reload}
         />
+      ) : tab === 'reviews' ? (
+        <Reviews prId={id} threads={githubThreads} comments={comments} roundOf={roundOf} onAdd={addThreadComment} />
       ) : commitSha !== null ? (
         <CommitFilesChanged
           key={commitSha}
@@ -284,8 +318,10 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         <FilesChanged
           files={files}
           comments={comments.filter((c) => c.baseSha === null)}
+          githubThreads={openThreads}
           roundOf={roundOf}
           focusComment={focusComment}
+          focusThread={focusThread}
           runId={null}
           viewed={viewed}
           triage={triage}

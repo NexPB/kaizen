@@ -1,4 +1,11 @@
-import type { FileDiff as FileChange, NewReviewComment, ReviewComment, Triage, ViewedChange } from '@kaizen/server/types'
+import type {
+  FileDiff as FileChange,
+  GitHubThread,
+  NewReviewComment,
+  ReviewComment,
+  Triage,
+  ViewedChange,
+} from '@kaizen/server/types'
 import {
   getFiletypeFromFileName,
   preloadHighlighter,
@@ -10,10 +17,11 @@ import {
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
 import { useFileTreeSearch } from '@pierre/trees/react'
-import { AlertIcon, ChevronDownIcon, ChevronRightIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
+import { AlertIcon, ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { CommentBox, Composer } from './Comment.tsx'
+import { CommentBox, Composer, GitHubThreadBox } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
+import { quoteThread } from './thread.ts'
 import {
   indexLines,
   lineRange,
@@ -41,6 +49,9 @@ const DIFF_STYLE_KEY = 'kaizen:diff-style'
 const TREE_KEY = 'kaizen:file-tree'
 
 const NO_COMMENTS: ReviewComment[] = []
+const NO_THREADS: GitHubThread[] = []
+
+const onLine = <T extends { line: number | null }>(x: T): x is T & { line: number } => x.line !== null
 
 function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
   const [style, setStyle] = useState<DiffStyle>(() =>
@@ -65,21 +76,27 @@ function useStoredFlag(key: string, initial: boolean): [boolean, (value: boolean
   return [value, save]
 }
 
-/** The lines picked in one file, where the comment composer opens. */
-type Selection = Lines & { path: string }
+/**
+ * Where the comment composer opens: the lines picked in one file, or the whole file when `lines` is null.
+ * `githubThreadId` names the thread the comment answers.
+ */
+type Selection = { path: string; lines: Lines | null; githubThreadId?: string }
 
 /**
- * `runId` is the round these files are the diff of, null for the PR's diff. `focusComment` is scrolled into view
- * and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
+ * `runId` is the round these files are the diff of, null for the PR's diff. `focusComment` or `focusThread` is
+ * scrolled into view and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
  * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
- * Without `onViewed`, files have no Viewed checkbox and no progress.
+ * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their lines,
+ * which must be lines of `files`, or above the diff of their file.
  */
 type Props = {
   files: FileChange[]
   runId: number | null
   comments: ReviewComment[]
+  githubThreads?: GitHubThread[]
   roundOf: (runId: number) => number
   focusComment: number | null
+  focusThread?: string | null
   viewed: ViewedChange[]
   triage?: Triage | null
   onAdd: (comment: NewReviewComment) => Promise<void>
@@ -89,12 +106,14 @@ type Props = {
 }
 
 export function FilesChanged(props: Props) {
-  const { files, runId, comments, roundOf, focusComment, viewed, triage = null, onAdd, onDelete, onViewed, onOpen } = props
+  const { files, runId, comments, githubThreads = NO_THREADS, roundOf, focusComment, focusThread = null, viewed } = props
+  const { triage = null, onAdd, onDelete, onViewed, onOpen } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
   const [diffStyle, setDiffStyle] = useDiffStyle()
   const byPath = useMemo(() => Map.groupBy(comments, (c) => c.path), [comments])
+  const threadsByPath = useMemo(() => Map.groupBy(githubThreads, (t) => t.path), [githubThreads])
   const highlighterReady = useHighlighter(files)
   const viewedDigests = useMemo(() => new Set(viewed.map((v) => v.digest)), [viewed])
   const viewedCount = files.filter((f) => viewedDigests.has(f.digest)).length
@@ -125,9 +144,24 @@ export function FilesChanged(props: Props) {
   const list = useRef<HTMLDivElement>(null)
   useFileAtTop(list, shown, treeShown && highlighterReady, reveal)
 
+  const saveDraft = useCallback((body: string) => {
+    draft.current = body
+  }, [])
+
   function select(path: string, lines: Lines | null) {
-    setSelection(lines && { ...lines, path })
+    setSelection(lines && { path, lines })
     draft.current = ''
+  }
+
+  function selectFile(path: string) {
+    setSelection({ path, lines: null })
+    draft.current = ''
+  }
+
+  function addThread(thread: GitHubThread) {
+    const { path, side, line, startSide, startLine, id } = thread
+    setSelection({ path, lines: line === null ? null : { side, line, startSide, startLine }, githubThreadId: id })
+    draft.current = quoteThread(thread)
   }
 
   async function add(comment: NewReviewComment) {
@@ -178,14 +212,19 @@ export function FilesChanged(props: Props) {
               file={file}
               diffStyle={diffStyle}
               comments={byPath.get(file.path) ?? NO_COMMENTS}
+              githubThreads={threadsByPath.get(file.path) ?? NO_THREADS}
               selection={selection?.path === file.path ? selection : null}
               draft={draft}
+              onDraft={saveDraft}
               roundOf={roundOf}
               focusComment={focusComment}
+              focusThread={focusThread}
               viewed={viewedDigests.has(file.digest)}
               changed={!viewedDigests.has(file.digest) && viewedPaths.has(file.path)}
               skipReason={skipReasons.get(file.digest) ?? null}
               onSelect={(lines) => select(file.path, lines)}
+              onSelectFile={() => selectFile(file.path)}
+              onAddThread={addThread}
               onAdd={add}
               onDelete={onDelete}
               onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
@@ -288,30 +327,38 @@ function WindowVirtualizer({ children }: { children: ReactNode }) {
   )
 }
 
-/** The comments that end on one line, and whether the composer opens under it. */
-type Thread = { comments: ReviewComment[]; composing: boolean }
+/** The comments and GitHub threads that end on one line, and whether the composer opens under it. */
+type Thread = { github: GitHubThread[]; comments: ReviewComment[]; composing: boolean }
 
 type FileViewProps = {
   file: FileChange
   diffStyle: DiffStyle
   comments: ReviewComment[]
-  selection: Lines | null
+  githubThreads: GitHubThread[]
+  selection: Selection | null
   draft: RefObject<string>
+  onDraft: (body: string) => void
   roundOf: (runId: number) => number
   focusComment: number | null
+  focusThread: string | null
   viewed: boolean
   changed: boolean
   skipReason: string | null
   onSelect: (lines: Lines | null) => void
+  onSelectFile: () => void
+  onAddThread: (thread: GitHubThread) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
   onViewed: ((viewed: boolean) => void) | undefined
 }
 
 function FileView(props: FileViewProps) {
-  const { file, diffStyle, comments, selection, draft, roundOf, focusComment, viewed, changed, skipReason } = props
-  const { onSelect, onAdd, onDelete, onViewed } = props
-  const [open, setOpen] = useState(() => !viewed || comments.some((c) => c.id === focusComment))
+  const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
+  const { viewed, changed, skipReason } = props
+  const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed } = props
+  const [open, setOpen] = useState(
+    () => !viewed || comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread),
+  )
   const [wasViewed, setWasViewed] = useState(viewed)
   if (viewed !== wasViewed) {
     setWasViewed(viewed)
@@ -330,8 +377,12 @@ function FileView(props: FileViewProps) {
   })
 
   // Lines far from the viewport are not rendered, so a linked comment is reached through Pierre's scroll.
-  const focused = comments.find((c) => c.id === focusComment)
-  const focusLine = focused && index ? scrollTarget(focused, index) : null
+  const focused = comments.find((c) => c.id === focusComment) ?? githubThreads.find((t) => t.id === focusThread)
+  const focusLine = focused && onLine(focused) && index ? scrollTarget(focused, index) : null
+  const focusFile = focused?.line === null
+  useEffect(() => {
+    if (focusFile) article.current?.scrollIntoView({ block: 'start' })
+  }, [focusFile])
   useEffect(() => {
     if (focusLine === null) return
     if (instance.current) instance.current.scrollToLine(focusLine, 'center', () => {})
@@ -370,16 +421,50 @@ function FileView(props: FileViewProps) {
     const at = ({ side, line }: Pick<Lines, 'side' | 'line'>) => {
       const key = `${side}:${line}`
       if (!threads.has(key)) {
-        threads.set(key, { side: toAnnotationSide(side), lineNumber: line, metadata: { comments: [], composing: false } })
+        threads.set(key, { side: toAnnotationSide(side), lineNumber: line, metadata: { github: [], comments: [], composing: false } })
       }
       return threads.get(key)!.metadata
     }
-    for (const comment of comments) at(comment).comments.push(comment)
-    if (selection) at(selection).composing = true
+    for (const thread of githubThreads.filter(onLine)) at(thread).github.push(thread)
+    for (const comment of comments.filter(onLine)) at(comment).comments.push(comment)
+    if (selection?.lines) at(selection.lines).composing = true
     return [...threads.values()]
-  }, [comments, selection])
+  }, [githubThreads, comments, selection])
 
-  const selected = useMemo(() => selection && toSelectedLineRange(selection), [selection])
+  const selected = useMemo(() => selection?.lines && toSelectedLineRange(selection.lines), [selection])
+  const fileThreads = githubThreads.filter((t) => t.line === null)
+  const fileComments = comments.filter((c) => c.line === null)
+  const composingFile = selection !== null && selection.lines === null
+  const fromThread = useMemo(
+    () => new Map(comments.flatMap((c) => (c.githubThreadId ? [[c.githubThreadId, c] as const] : []))),
+    [comments],
+  )
+
+  const threadBox = (t: GitHubThread) => (
+    <GitHubThreadBox
+      key={t.id}
+      thread={t}
+      focused={t.id === focusThread}
+      added={fromThread.get(t.id)}
+      roundOf={roundOf}
+      onAdd={selection?.githubThreadId === t.id ? undefined : () => onAddThread(t)}
+    />
+  )
+  const commentBox = (c: ReviewComment) => (
+    <CommentBox key={c.id} comment={c} roundOf={roundOf} focused={c.id === focusComment} onDelete={onDelete} />
+  )
+  const wholeFile = { side: file.status === 'deleted' ? 'old' : 'new', line: null, startSide: null, startLine: null } as const
+  const composer = selection && (
+    <Composer
+      range={selection.lines && lineRange(selection.lines)}
+      initialBody={draft.current}
+      onBody={onDraft}
+      onSubmit={(body) =>
+        onAdd({ ...(selection.lines ?? wholeFile), path: file.path, body, githubThreadId: selection.githubThreadId })
+      }
+      onCancel={() => onSelect(null)}
+    />
+  )
 
   return (
     <article ref={article} data-file={file.path} className={`file ${open ? '' : 'file-collapsed'}`}>
@@ -413,17 +498,37 @@ function FileView(props: FileViewProps) {
             <span className="file-skip-reason">{skipReason}</span>
           </span>
         )}
-        {onViewed && (
-          <label className="file-viewed">
-            <input
-              type="checkbox"
-              checked={viewed}
-              onChange={(e) => onViewed(e.target.checked)}
-            />
-            Viewed
-          </label>
-        )}
+        <div className="file-actions">
+          <button
+            className="btn btn-invisible btn-sm file-comment"
+            aria-label="Comment on this file"
+            title="Comment on this file"
+            onClick={() => {
+              setOpen(true)
+              onSelectFile()
+            }}
+          >
+            <CommentIcon size={16} />
+          </button>
+          {onViewed && (
+            <label className="file-viewed">
+              <input
+                type="checkbox"
+                checked={viewed}
+                onChange={(e) => onViewed(e.target.checked)}
+              />
+              Viewed
+            </label>
+          )}
+        </div>
       </header>
+      {open && (fileThreads.length > 0 || fileComments.length > 0 || composingFile) && (
+        <div className="thread thread-file">
+          {fileThreads.map(threadBox)}
+          {fileComments.map(commentBox)}
+          {composingFile && composer}
+        </div>
+      )}
       {open && file.binary && <p className="file-note">Binary file not shown.</p>}
       {open && diff?.hunks.length === 0 && <p className="file-note">File renamed without changes.</p>}
       {open && diff && diff.hunks.length > 0 && (
@@ -435,24 +540,9 @@ function FileView(props: FileViewProps) {
           lineAnnotations={annotations}
           renderAnnotation={({ metadata }) => (
             <div className="thread">
-              {metadata.comments.map((c) => (
-                <CommentBox
-                  key={c.id}
-                  comment={c}
-                  roundOf={roundOf}
-                  focused={c.id === focusComment}
-                  onDelete={onDelete}
-                />
-              ))}
-              {metadata.composing && selection && (
-                <Composer
-                  range={lineRange(selection)}
-                  initialBody={draft.current}
-                  onBody={(body) => (draft.current = body)}
-                  onSubmit={(body) => onAdd({ ...selection, path: file.path, body })}
-                  onCancel={() => onSelect(null)}
-                />
-              )}
+              {metadata.github.map(threadBox)}
+              {metadata.comments.map(commentBox)}
+              {metadata.composing && composer}
             </div>
           )}
         />

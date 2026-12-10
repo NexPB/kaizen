@@ -51,3 +51,16 @@ test("keeps the view each change was marked viewed in", () => {
     { path: "a.ts", digest: "round", runId: run.id },
   ]);
 });
+
+test("links a comment to the GitHub thread it was made from", () => {
+  const pr = upsertPullRequest("https://github.com/o/thread/pull/1", { ...ref, repo: "thread" }, meta);
+  const line = { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" } as const;
+  expect(insertComment(pr, { ...line, githubThreadId: "PRRT_1" }).githubThreadId).toBe("PRRT_1");
+  expect(insertComment(pr, line).githubThreadId).toBeNull();
+});
+
+test("keeps a whole-file comment's line null", () => {
+  const pr = upsertPullRequest("https://github.com/o/file/pull/1", { ...ref, repo: "file" }, meta);
+  const saved = insertComment(pr, { path: "a.ts", side: "new", line: null, startSide: null, startLine: null, body: "b" });
+  expect(saved.line).toBeNull();
+});

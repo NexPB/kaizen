@@ -3,6 +3,7 @@ import type {
   AgentRunDetail,
   CommitDetail,
   FileDiff,
+  GitHubThread,
   NewReviewComment,
   PullRequest,
   PullRequestDetail,
@@ -30,13 +31,16 @@ export const api = {
     request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
   /** Without `refresh`, answers from the last fetch when there is one, without asking GitHub. */
   getPullRequest: (id: number, refresh = false) => request<PullRequestDetail>(`/prs/${id}${refresh ? '?refresh' : ''}`),
-  addComment: (prId: number, comment: NewReviewComment) =>
+  /** `commitSha` places an outdated GitHub thread's comment on the commit the thread was left on. */
+  addComment: (prId: number, comment: NewReviewComment, commitSha?: string) =>
     request<ReviewComment>(`/prs/${prId}/comments`, {
       method: 'POST',
-      body: JSON.stringify(comment),
+      body: JSON.stringify({ ...comment, commitSha }),
     }),
   deleteComment: (id: number) => request<void>(`/comments/${id}`, { method: 'DELETE' }),
   listComments: (prId: number) => request<ReviewComment[]>(`/prs/${prId}/comments`),
+  /** Asks GitHub for the PR's review threads, on every call. */
+  getGitHubThreads: (prId: number) => request<GitHubThread[]>(`/prs/${prId}/github-threads`),
   getTriage: (prId: number) => request<TriageStatus>(`/prs/${prId}/triage`),
   setViewed: (prId: number, change: ViewedChange, viewed: boolean) =>
     request<void>(`/prs/${prId}/viewed`, { method: 'PUT', body: JSON.stringify({ ...change, viewed }) }),

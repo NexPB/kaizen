@@ -116,6 +116,7 @@ db.run(`
 `);
 // Attempts released before this table existed are lost.
 db.run("INSERT OR IGNORE INTO comment_runs (comment_id, run_id) SELECT id, run_id FROM review_comments WHERE run_id IS NOT NULL");
+addColumn("review_comments", "github_thread_id", "TEXT");
 addColumn("comment_runs", "action", "TEXT CHECK (action IN ('changed', 'no_change', 'declined'))");
 addColumn("comment_runs", "reason", "TEXT");
 addColumn("comment_runs", "commits", "TEXT");
@@ -258,6 +259,9 @@ export function saveRepo({ owner, repo, clonePath }: Repo): Repo {
   return { owner, repo, clonePath };
 }
 
+// review_comments.line is NOT NULL, and SQLite changes that only by rebuilding the table.
+const WHOLE_FILE = 0;
+
 type CommentRow = {
   id: number;
   pr_id: number;
@@ -270,6 +274,7 @@ type CommentRow = {
   commit_sha: string;
   body: string;
   run_id: number | null;
+  github_thread_id: string | null;
   created_at: string;
 };
 
@@ -279,13 +284,14 @@ function toComment(row: CommentRow): ReviewComment {
     prId: row.pr_id,
     path: row.path,
     side: row.side,
-    line: row.line,
+    line: row.line === WHOLE_FILE ? null : row.line,
     startSide: row.start_side,
     startLine: row.start_line,
     baseSha: row.base_sha,
     commitSha: row.commit_sha,
     body: row.body,
     runId: row.run_id,
+    githubThreadId: row.github_thread_id,
     createdAt: row.created_at,
   };
 }
@@ -297,16 +303,16 @@ export function listComments(prId: number): ReviewComment[] {
     .map(toComment);
 }
 
-/** Saves a comment on the PR's diff, or on the diff `range` of one round when given. */
+/** Saves a comment on the PR's diff at its head, or on the diff `range` when given. */
 export function insertComment(
   pr: PullRequest,
   comment: NewReviewComment,
-  range?: { baseSha: string; commitSha: string },
+  range?: { baseSha: string | null; commitSha: string },
 ): ReviewComment {
   const row = db
     .query<CommentRow, Params>(`
-      INSERT INTO review_comments (pr_id, path, side, line, start_side, start_line, base_sha, commit_sha, body)
-      VALUES ($prId, $path, $side, $line, $startSide, $startLine, $baseSha, $commitSha, $body)
+      INSERT INTO review_comments (pr_id, path, side, line, start_side, start_line, base_sha, commit_sha, body, github_thread_id)
+      VALUES ($prId, $path, $side, $line, $startSide, $startLine, $baseSha, $commitSha, $body, $githubThreadId)
       RETURNING *
     `)
     .get({
@@ -315,10 +321,11 @@ export function insertComment(
       commitSha: range?.commitSha ?? pr.headSha,
       path: comment.path,
       side: comment.side,
-      line: comment.line,
+      line: comment.line ?? WHOLE_FILE,
       startSide: comment.startSide,
       startLine: comment.startLine,
       body: comment.body,
+      githubThreadId: comment.githubThreadId ?? null,
     });
   return toComment(row!);
 }

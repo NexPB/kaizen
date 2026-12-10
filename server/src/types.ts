@@ -51,24 +51,53 @@ export type Side = "old" | "new";
  * A comment anchors to a line of the diff `baseSha..commitSha`. `baseSha` is null on the PR's own diff,
  * where `commitSha` is the PR head; on a round's diff the pair is that run's `startSha` and `endSha`.
  * `startSide` and `startLine` mark the first line of a multi-line comment, which ends at `side` and `line`;
- * both are null on a single-line comment. `runId` is null until an agent run picks the comment up.
+ * both are null on a single-line comment. `line` is null on a comment about the whole file, whose `side` is `old`
+ * only when the file was deleted. `runId` is null until an agent run picks the comment up.
+ * `githubThreadId` names the GitHub review thread the comment was made from, null on the reviewer's own.
  */
 export type ReviewComment = {
   id: number;
   prId: number;
   path: string;
   side: Side;
-  line: number;
+  line: number | null;
   startSide: Side | null;
   startLine: number | null;
   baseSha: string | null;
   commitSha: string;
   body: string;
   runId: number | null;
+  githubThreadId: string | null;
   createdAt: string;
 };
 
-export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "startSide" | "startLine" | "body">;
+/**
+ * One comment of a GitHub review thread; `id` is its REST id, as in the `#discussion_r<id>` of `url`.
+ * `createdAt` is in the format of `ReviewComment.createdAt`.
+ */
+export type GitHubComment = { id: number; author: string; body: string; createdAt: string; url: string };
+
+/**
+ * A review thread on the pull request on GitHub, anchored as a `ReviewComment` on the PR's diff.
+ * The lines are on `commitSha`: the PR's head, or the commit an `outdated` thread was left on, whose lines
+ * the head no longer has. `line` is null on a thread about the whole file; `commitSha` is null when GitHub
+ * no longer has the commit.
+ */
+export type GitHubThread = {
+  id: string;
+  path: string;
+  side: Side;
+  line: number | null;
+  startSide: Side | null;
+  startLine: number | null;
+  commitSha: string | null;
+  outdated: boolean;
+  resolved: boolean;
+  comments: GitHubComment[];
+};
+
+export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "startSide" | "startLine" | "body"> &
+  Partial<Pick<ReviewComment, "githubThreadId">>;
 
 /** A local clone of a GitHub repo that agent worktrees branch off. */
 export type Repo = {

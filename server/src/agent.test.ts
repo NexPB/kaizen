@@ -36,6 +36,7 @@ const comment = (overrides: Partial<ReviewComment>): ReviewComment => ({
   commitSha: "abcdef1234",
   body: "rename this",
   runId: null,
+  githubThreadId: null,
   createdAt: "",
   ...overrides,
 });
@@ -61,6 +62,12 @@ test("a multi-line comment names its range, across sides when it spans both", ()
   expect(prompt).toContain("#1 lib/a.ex, lines 10 to 12 at commit abcdef1\n");
   expect(prompt).toContain("#2 lib/a.ex, lines 4 to 6 of the base version, lines this PR removed\n");
   expect(prompt).toContain("#3 lib/a.ex, from removed line 9 at commit 1111111 to line 12 at commit 2222222\n");
+});
+
+test("a whole-file comment names the file", () => {
+  const prompt = buildPrompt(pr, [comment({ line: null }), comment({ id: 2, side: "old", line: null })]);
+  expect(prompt).toContain("#1 lib/a.ex, the whole file at commit abcdef1\n");
+  expect(prompt).toContain("#2 lib/a.ex, the whole file of the base version, a file this PR removed\n");
 });
 
 test("assistant messages become text and tool events", () => {

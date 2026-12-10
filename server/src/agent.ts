@@ -126,6 +126,7 @@ function location(c: ReviewComment): string {
         : "of the base version";
   const removedBy = c.baseSha ? `removed by commit ${c.commitSha.slice(0, 7)}` : "this PR removed";
 
+  if (c.line === null) return c.side === "new" ? `the whole file ${at("new")}` : `the whole file ${at("old")}, a file ${removedBy}`;
   if (c.startSide === null || c.startLine === null) {
     return c.side === "new" ? `line ${c.line} ${at("new")}` : `line ${c.line} ${at("old")}, a line ${removedBy}`;
   }

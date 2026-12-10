@@ -1,5 +1,5 @@
-import type { CommentReply, ReplyAction, ReviewComment } from '@kaizen/server/types'
-import { HubotIcon, TrashIcon } from '@primer/octicons-react'
+import type { CommentReply, GitHubThread, ReplyAction, ReviewComment } from '@kaizen/server/types'
+import { HubotIcon, MarkGithubIcon, TrashIcon } from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
@@ -34,10 +34,11 @@ export function CommentBox({ comment, roundOf, locationHref, focused, reply, onD
                 {' on '}
                 <a href={locationHref} title={`Show ${comment.path} in the diff`}>
                   <code>
-                    {file}:{range ?? comment.line}
+                    {file}
+                    {comment.line !== null && `:${range ?? comment.line}`}
                   </code>
                 </a>
-                {!range && comment.side === 'old' ? ', a removed line' : ''}
+                {!range && comment.line !== null && comment.side === 'old' ? ', a removed line' : ''}
               </>
             ) : (
               range && ` on lines ${range}`
@@ -62,6 +63,83 @@ export function CommentBox({ comment, roundOf, locationHref, focused, reply, onD
       </header>
       <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
       {reply && <AgentReply reply={reply} />}
+    </article>
+  )
+}
+
+/**
+ * A review thread from GitHub, read-only: its first comment heads the box and the replies follow.
+ * `added` is the comment made from the thread; without it, `onAdd` offers to make one. `showPath` names the file,
+ * linked to `pathHref` when given.
+ */
+type GitHubThreadBoxProps = {
+  thread: GitHubThread
+  showPath?: boolean
+  pathHref?: string
+  focused?: boolean
+  added: ReviewComment | undefined
+  roundOf: (runId: number) => number
+  onAdd: (() => void) | undefined
+}
+
+export function GitHubThreadBox(props: GitHubThreadBoxProps) {
+  const { thread, showPath, pathHref, focused, added, roundOf, onAdd } = props
+  const [first, ...replies] = thread.comments
+  if (!first) return null
+  const range = thread.line === null ? null : lineRange({ ...thread, line: thread.line })
+  const place = (
+    <code>
+      {thread.path}
+      {thread.line !== null && `:${range ?? thread.line}`}
+    </code>
+  )
+  return (
+    <article className={`comment comment-github ${focused ? 'comment-focused' : ''}`}>
+      <header className="comment-header">
+        <div className="comment-meta">
+          <MarkGithubIcon size={16} />
+          <strong>{first.author}</strong>
+          <span>
+            commented {timeAgo(first.createdAt)}
+            {showPath ? (
+              <>
+                {' on '}
+                {pathHref ? <a href={pathHref} title={`Show ${thread.path} in the diff`}>{place}</a> : place}
+              </>
+            ) : (
+              range && ` on lines ${range}`
+            )}
+          </span>
+          {thread.outdated && <span className="label">Outdated</span>}
+          {added &&
+            (added.runId === null ? (
+              <span className="label label-attention">Pending</span>
+            ) : (
+              <span className="label">Round {roundOf(added.runId)}</span>
+            ))}
+        </div>
+        <a className="comment-github-link" href={first.url} target="_blank" rel="noreferrer">
+          View on GitHub
+        </a>
+      </header>
+      <div className="comment-body markdown"><Markdown>{first.body}</Markdown></div>
+      {replies.map((reply) => (
+        <div key={reply.id} className="comment-reply">
+          <div className="comment-meta">
+            <strong>{reply.author}</strong>
+            <span>replied {timeAgo(reply.createdAt)}</span>
+          </div>
+          <div className="markdown"><Markdown>{reply.body}</Markdown></div>
+        </div>
+      ))}
+      {!added && onAdd && (
+        <footer className="comment-actions">
+          <button className="btn btn-sm" onClick={onAdd}>
+            <HubotIcon size={16} />
+            Add to next round
+          </button>
+        </footer>
+      )}
     </article>
   )
 }
@@ -117,7 +195,10 @@ export function Composer({ range, initialBody, onBody, onSubmit, onCancel }: Com
     let frames = 0
     let frame = requestAnimationFrame(function focus() {
       const el = textarea.current
-      if (el?.isConnected && el.getClientRects().length > 0) el.focus()
+      if (el?.isConnected && el.getClientRects().length > 0) {
+        el.focus()
+        el.setSelectionRange(el.value.length, el.value.length)
+      }
       else if (frames++ < 30) frame = requestAnimationFrame(focus)
     })
     return () => cancelAnimationFrame(frame)

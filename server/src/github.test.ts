@@ -1,0 +1,64 @@
+import { expect, test } from "bun:test";
+import { toThreads } from "./github.ts";
+
+const comment = {
+  databaseId: 7,
+  author: { login: "octo" },
+  body: "Hi",
+  createdAt: "2026-12-09T23:24:46Z",
+  url: "u",
+  commit: { oid: "head" },
+  originalCommit: { oid: "first" },
+};
+const node = {
+  id: "T",
+  isResolved: false,
+  isOutdated: false,
+  path: "a.ts",
+  line: 60,
+  startLine: null,
+  originalLine: 70,
+  originalStartLine: null,
+  diffSide: "RIGHT" as const,
+  startDiffSide: null,
+  comments: { nodes: [comment] },
+};
+
+test("maps sides and comments", () => {
+  expect(toThreads([{ ...node, diffSide: "LEFT" }])).toEqual([
+    {
+      id: "T",
+      path: "a.ts",
+      side: "old",
+      line: 60,
+      startSide: null,
+      startLine: null,
+      commitSha: "head",
+      outdated: false,
+      resolved: false,
+      comments: [{ id: 7, author: "octo", body: "Hi", createdAt: "2026-12-09 23:24:46", url: "u" }],
+    },
+  ]);
+});
+
+test("reads a start equal to the end as a single line", () => {
+  const [thread] = toThreads([{ ...node, startLine: 60, startDiffSide: "RIGHT" }]);
+  expect([thread!.startSide, thread!.startLine]).toEqual([null, null]);
+});
+
+test("keeps a range across sides", () => {
+  const [thread] = toThreads([{ ...node, startLine: 49, startDiffSide: "LEFT" }]);
+  expect([thread!.startSide, thread!.startLine, thread!.side, thread!.line]).toEqual(["old", 49, "new", 60]);
+});
+
+test("anchors an outdated thread to its lines on the commit it was left on", () => {
+  const [thread] = toThreads([
+    { ...node, isOutdated: true, line: null, originalStartLine: 52, startDiffSide: "RIGHT" },
+  ]);
+  expect([thread!.startLine, thread!.line, thread!.commitSha, thread!.outdated]).toEqual([52, 70, "first", true]);
+});
+
+test("names a deleted author ghost", () => {
+  const [thread] = toThreads([{ ...node, comments: { nodes: [{ ...comment, author: null }] } }]);
+  expect(thread!.comments[0]!.author).toBe("ghost");
+});

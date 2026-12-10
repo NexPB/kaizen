@@ -22,7 +22,13 @@ import {
 import { parseUnifiedDiff } from "./diff.ts";
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
-import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
+import {
+  canonicalUrl,
+  fetchPullRequestDiff,
+  fetchPullRequestMeta,
+  fetchReviewThreads,
+  parsePullRequestUrl,
+} from "./github.ts";
 import { approveAndPush, discard, discardUncommitted, isReviewing, ReviewError } from "./review.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
@@ -51,18 +57,24 @@ function isLine(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1;
 }
 
-const BAD_COMMENT = "Expected path, side (old|new), a positive line, an optional earlier startSide and startLine, and a body";
+const BAD_COMMENT =
+  "Expected path, side (old|new), a positive line or null for the whole file, an optional earlier startSide and startLine, a body, and an optional githubThreadId";
 
 function parseNewComment(input: unknown): NewReviewComment | null {
-  const { path, side, line, startSide = null, startLine = null, body } = (input ?? {}) as Record<string, unknown>;
+  const fields = (input ?? {}) as Record<string, unknown>;
+  const { path, side, line, startSide = null, startLine = null, body, githubThreadId = null } = fields;
   if (typeof path !== "string" || !path) return null;
-  if (!isSide(side) || !isLine(line)) return null;
+  if (!isSide(side) || (line !== null && !isLine(line))) return null;
   if ((startSide === null) !== (startLine === null)) return null;
+  if (line === null && startSide !== null) return null;
   if (startSide !== null && (!isSide(startSide) || !isLine(startLine))) return null;
-  if (startSide === side && (startLine as number) >= line) return null;
+  if (startSide === side && (startLine as number) >= (line as number)) return null;
   if (typeof body !== "string" || !body.trim()) return null;
-  return { path, side, line, startSide, startLine: startLine as number | null, body: body.trim() };
+  if (githubThreadId !== null && (typeof githubThreadId !== "string" || !githubThreadId)) return null;
+  return { path, side, line, startSide, startLine: startLine as number | null, body: body.trim(), githubThreadId };
 }
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
 
 function expandHome(path: string): string {
   return resolve(path.replace(/^~(?=$|\/)/, homedir()));
@@ -144,6 +156,17 @@ const server = Bun.serve({
         } satisfies PullRequestDetail);
       },
     },
+    "/api/prs/:id/github-threads": {
+      GET: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        try {
+          return Response.json(await fetchReviewThreads(pr));
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+      },
+    },
     "/api/prs/:id/triage": {
       GET: (req) => {
         const id = Number(req.params.id);
@@ -171,9 +194,16 @@ const server = Bun.serve({
       POST: async (req) => {
         const pr = getPullRequest(Number(req.params.id));
         if (!pr) return error(404, "Pull request not found");
-        const comment = parseNewComment(await req.json());
+        const input = await req.json();
+        const comment = parseNewComment(input);
         if (!comment) return error(400, BAD_COMMENT);
-        return Response.json(insertComment(pr, comment), { status: 201 });
+        // An outdated GitHub thread's lines are on the commit it was left on, not on the head.
+        const { commitSha = null } = input as Record<string, unknown>;
+        if (commitSha !== null && (!comment.githubThreadId || typeof commitSha !== "string" || !FULL_SHA.test(commitSha))) {
+          return error(400, "commitSha must be a full SHA, on a comment made from a GitHub thread");
+        }
+        const range = commitSha === null ? undefined : { baseSha: null, commitSha };
+        return Response.json(insertComment(pr, comment, range), { status: 201 });
       },
     },
     "/api/comments/:id": {

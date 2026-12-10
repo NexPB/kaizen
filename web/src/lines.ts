@@ -1,11 +1,12 @@
 import type { ReviewComment, Side } from '@kaizen/server/types'
 import type { AnnotationSide, FileDiffMetadata, SelectedLineRange } from '@pierre/diffs'
 
-export type Lines = Pick<ReviewComment, 'side' | 'line' | 'startSide' | 'startLine'>
+/** The lines a comment is on; a whole-file comment has none. */
+export type Lines = { side: Side; line: number; startSide: Side | null; startLine: number | null }
 
-/** Names a multi-line comment's lines as GitHub does, such as `-4 to +6`; null for a single line. */
-export function lineRange({ side, line, startSide, startLine }: Lines): string | null {
-  if (startSide === null || startLine === null) return null
+/** Names a multi-line comment's lines as GitHub does, such as `-4 to +6`; null for a single line or the whole file. */
+export function lineRange({ side, line, startSide, startLine }: Pick<ReviewComment, keyof Lines>): string | null {
+  if (line === null || startSide === null || startLine === null) return null
   const ref = (s: Side, n: number) => `${s === 'old' ? '-' : '+'}${n}`
   return `${ref(startSide, startLine)} to ${ref(side, line)}`
 }

@@ -68,6 +68,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       commitSha: 'abc123',
       body: `Rename this so it says what it **does**, not how. See \`loadItem${i}\`.`,
       runId: null,
+      githubThreadId: null,
       createdAt: '2026-12-09T10:00:00Z',
     }
   })

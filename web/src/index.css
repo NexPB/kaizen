@@ -607,6 +607,22 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .comment-reply .markdown { margin-top: var(--base-size-4); }
 .comment-agent { border-color: var(--borderColor-accent-muted); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
+.comment-github .comment-meta > svg { color: var(--fgColor-default); }
+.reviews { max-width: 920px; }
+.review-list { margin: 0; padding: 0; list-style: none; }
+.review + .review { margin-top: var(--base-size-16); }
+.review > * + * { margin-top: var(--base-size-8); }
+.reviews-resolved { margin-top: var(--base-size-16); }
+.reviews-resolved + .review-list { margin-top: var(--base-size-8); }
+.comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--base-size-8) var(--base-size-16);
+  border-top: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.comment-github-link { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.comment-github-link:hover { color: var(--fgColor-accent); }
+.comment-github .comment-reply .comment-meta { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 
 /* Files changed */
 
@@ -665,13 +681,13 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .file-skip svg { flex-shrink: 0; }
 .file-skip-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-actions { display: flex; flex-shrink: 0; align-items: center; gap: var(--base-size-4); margin-left: auto; }
 .file-viewed {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   gap: var(--base-size-6);
   height: var(--base-size-28);
-  margin-left: auto;
   padding: 0 var(--base-size-8);
   font-family: var(--fontStack-sansSerif);
   color: var(--fgColor-muted);
