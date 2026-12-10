@@ -730,6 +730,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 
 /* Pierre draws the diff in a shadow root; these custom properties reach into it. */
 .diff {
+  /* Pierre's host asks for `light dark`; under a dark OS the unrendered area of a diff then paints black. */
+  color-scheme: light;
   --diffs-font-family: var(--fontStack-monospace);
   --diffs-header-font-family: var(--fontStack-sansSerif);
   --diffs-font-size: var(--text-body-size-small);
