@@ -1,0 +1,52 @@
+notes/kaizen.md
+  s_adafaaec7d14c5::t_57e1e72224388b 23,26
+server/src/github.ts
+  s_adafaaec7d14c5::t_5b7d53d01ec4d3 136-149
+server/src/review.test.ts
+  s_adafaaec7d14c5::t_bb69c8bb4ed142 12,20,160-162,166-203
+  s_adafaaec7d14c5::t_c05dad239b7f2d 204-205
+web/src/index.css
+  s_adafaaec7d14c5::t_b13532493532f7 625-635
+server/src/index.ts
+  s_adafaaec7d14c5::t_92297daf399d83 32,98,335-340
+  s_adafaaec7d14c5::t_182c7281f701eb 341
+server/src/agent.ts
+  s_adafaaec7d14c5::t_1c2c789e51d4ac 15,218,222,243
+  s_adafaaec7d14c5::t_5b7d53d01ec4d3 181-182
+server/src/review.ts
+  s_adafaaec7d14c5::t_92297daf399d83 3-12,14-15,73-103
+  s_adafaaec7d14c5::t_548721511a0d32 104-105
+web/src/api.ts
+  s_adafaaec7d14c5::t_c5be3e02e387c9 4,58-60
+server/src/types.ts
+  s_adafaaec7d14c5::t_a6422b50b25381 158-161,167,170-171
+  s_adafaaec7d14c5::t_9868c96b032b57 172
+server/src/db.ts
+  s_adafaaec7d14c5::t_1c2c789e51d4ac 7
+  s_adafaaec7d14c5::t_a6422b50b25381 124,446-456,461,464-482,485
+web/src/PullRequestView.tsx
+  s_adafaaec7d14c5::t_87323ad34f2f06 135-138,294
+web/src/thread.ts
+  s_adafaaec7d14c5::t_c5be3e02e387c9 1,8-16
+  s_adafaaec7d14c5::t_88aa91d6f32b82 17
+web/src/Comment.tsx
+  s_adafaaec7d14c5::t_c5be3e02e387c9 2,6,13,21,25,68,156-161,181-218,231-233,236-238,287,292,295
+web/src/Rounds.tsx
+  s_adafaaec7d14c5::t_b13532493532f7 18,20,29,41,45-46,78,122,125-126,136-151,183,442-445,465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af92855aec6b4b475027ca26ca7104e91210fce2",
+  "prompts": {},
+  "sessions": {
+    "s_adafaaec7d14c5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bfca3d2b-ca93-4a43-a9f7-18b22eb4de56",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
