@@ -1,4 +1,4 @@
-import type { AgentRun, AgentRunDetail, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
+import type { AgentRun, AgentRunDetail, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
 import {
   AlertIcon,
   CheckCircleFillIcon,
@@ -18,6 +18,8 @@ import {
 import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { api } from './api.ts'
 import { CommentBox, type GitHubReply } from './Comment.tsx'
+import { GitHubReplies } from './GitHubReplies.tsx'
+import { hasCommits, tipRunId } from './runs.ts'
 import { Markdown } from './Markdown.tsx'
 import { Steps, ToolCall } from './Steps.tsx'
 import { Text } from './Text.tsx'
@@ -35,6 +37,7 @@ type Props = {
   headRef: string
   runs: AgentRun[]
   comments: ReviewComment[]
+  unresolvedThreads: Set<string>
   roundOf: (runId: number) => number
   onDelete: (id: number) => void
   onRunFinished: () => void
@@ -43,12 +46,11 @@ type Props = {
 }
 
 export function Rounds(props: Props) {
-  const { prId, showPending, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed, onRepliedOnGitHub } =
-    props
+  const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
+  const { onRepliedOnGitHub } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
-  // Rounds stack on one branch, so only the latest unreviewed round's commits are the worktree's HEAD.
-  const tipId = runs.find((r) => r.status !== 'running' && r.outcome === null && hasCommits(r))?.id
+  const tipId = tipRunId(runs)
   const byRun = Map.groupBy(comments, (c) => c.runId ?? 0)
   const pending = byRun.get(0) ?? []
 
@@ -69,6 +71,7 @@ export function Rounds(props: Props) {
           number={roundOf(run.id)}
           run={run}
           comments={byRun.get(run.id) ?? []}
+          unresolvedThreads={unresolvedThreads}
           hrefOf={hrefOf}
           review={
             run.id === tipId
@@ -101,31 +104,29 @@ export function TimelineItem({ icon, children }: { icon: ReactNode; children: Re
   )
 }
 
-function hasCommits(run: AgentRun): boolean {
-  return !!run.startSha && !!run.endSha && run.startSha !== run.endSha
-}
-
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 /** Set on the one round whose commits can be pushed or discarded now. */
-type Review = { headRef: string; blocker: string | undefined; onReviewed: () => void }
+export type Review = { headRef: string; blocker: string | undefined; onReviewed: () => void }
 
 type RoundProps = {
   prId: number
   number: number
   run: AgentRun
   comments: ReviewComment[]
+  unresolvedThreads: Set<string>
   hrefOf: (comment: ReviewComment) => string
   review: Review | null
   onFinished: () => void
   onRepliedOnGitHub: () => void
 }
 
-function Round({ prId, number, run, comments, hrefOf, review, onFinished, onRepliedOnGitHub }: RoundProps) {
+function Round(props: RoundProps) {
+  const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub } = props
   const [detail, setDetail] = useRunDetail(run, onFinished)
-  const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
+  const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
   const refused = shown.events.filter((e) => e.kind === 'refused')
   const refusedTexts = new Set(refused.map((e) => e.text))
@@ -133,6 +134,11 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished, onRepl
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
   const changed = hasCommits(shown)
+
+  function posted(reply: CommentReply) {
+    setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === reply.commentId ? reply : r)) })
+    onRepliedOnGitHub()
+  }
 
   function githubReply(commentId: number): GitHubReply | undefined {
     const reply = detail?.replies.find((r) => r.commentId === commentId)
@@ -142,11 +148,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished, onRepl
         reply.action === 'changed' && run.outcome !== 'pushed'
           ? 'Push the round first, so the reviewer on GitHub can see its commits'
           : undefined,
-      onPost: async (body) => {
-        const posted = await api.replyOnGitHub(run.id, commentId, body)
-        setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === commentId ? posted : r)) })
-        onRepliedOnGitHub()
-      },
+      onPost: async (body) => posted(await api.replyOnGitHub(run.id, commentId, body)),
     }
   }
 
@@ -251,7 +253,16 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished, onRepl
         {shown.status !== 'running' && (!changed || detail) && (
           <TimelineItem icon={<GitCommitIcon size={16} />}>
             {changed ? (
-              <RoundCommits prId={prId} run={shown} commits={shown.commits} review={review} />
+              <>
+                <RoundCommits prId={prId} run={shown} commits={shown.commits} review={review} />
+                <GitHubReplies
+                  run={shown}
+                  comments={comments}
+                  replies={shown.replies}
+                  unresolved={unresolvedThreads}
+                  onPosted={posted}
+                />
+              </>
             ) : (
               <span>No new commits.</span>
             )}
@@ -353,15 +364,19 @@ function RoundCommits({ prId, run, commits, review }: RoundCommitsProps) {
           </li>
         ))}
       </ol>
-      {review && <RoundActions run={run} count={commits.length} review={review} />}
-      {!review && run.outcome === null && (
-        <p className="round-note">A later round builds on these commits. Push or discard from the latest round.</p>
-      )}
+      <RoundReview run={run} count={commits.length} review={review} />
     </>
   )
 }
 
-function OutcomeLabel({ outcome }: { outcome: AgentRun['outcome'] }) {
+/** Push and Discard for the tip round (`review` set), else why a round that is not pushed has neither. */
+export function RoundReview({ run, count, review }: { run: AgentRun; count: number; review: Review | null }) {
+  if (review) return <RoundActions run={run} count={count} review={review} />
+  if (run.outcome !== null) return null
+  return <p className="round-note">A later round builds on these commits. Push or discard from the latest round.</p>
+}
+
+export function OutcomeLabel({ outcome }: { outcome: AgentRun['outcome'] }) {
   if (outcome === 'pushed') return <span className="label label-success">Pushed</span>
   if (outcome === 'discarded') return <span className="label">Discarded</span>
   return <span className="label label-attention">Not pushed</span>

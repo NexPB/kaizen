@@ -1,5 +1,7 @@
 import type {
   AgentRun,
+  AgentRunDetail,
+  CommentReply,
   CommitDetail,
   FileDiff,
   GitHubThread,
@@ -31,7 +33,9 @@ import { FilesChanged } from './FilesChanged.tsx'
 import type { Finding } from './findings.ts'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
-import { Rounds } from './Rounds.tsx'
+import { GitHubReplies } from './GitHubReplies.tsx'
+import { OutcomeLabel, RoundReview, Rounds, type Review } from './Rounds.tsx'
+import { tipRunId } from './runs.ts'
 import { Text } from './Text.tsx'
 import { toast } from './toast.ts'
 
@@ -149,6 +153,10 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
   // Resolved threads need no work, and outdated ones have no line in the diff.
   const openThreads = useMemo(() => (githubThreads ?? []).filter((t) => !t.resolved && !t.outdated), [githubThreads])
+  const unresolvedThreads = useMemo(
+    () => new Set((githubThreads ?? []).filter((t) => !t.resolved).map((t) => t.id)),
+    [githubThreads],
+  )
 
   if (error) {
     return (
@@ -311,6 +319,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           headRef={pr.headRef}
           runs={runs}
           comments={comments}
+          unresolvedThreads={unresolvedThreads}
           roundOf={roundOf}
           onDelete={deleteComment}
           onRunFinished={refresh}
@@ -343,6 +352,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           key={roundRunId}
           prId={id}
           run={runs.find((r) => r.id === roundRunId) ?? null}
+          unresolvedThreads={unresolvedThreads}
+          review={
+            roundRunId === tipRunId(runs)
+              ? { headRef: pr.headRef, blocker: running ? 'Wait for the agent to finish' : undefined, onReviewed: reload }
+              : null
+          }
           comments={comments}
           roundOf={roundOf}
           focusComment={focusComment}
@@ -350,6 +365,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onAdd={addRoundComment}
           onDelete={deleteComment}
           onViewed={markViewed}
+          onRepliedOnGitHub={reloadThreads}
         />
       ) : (
         <FilesChanged
@@ -372,9 +388,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   )
 }
 
+/** `review` is set when this round's commits can be pushed or discarded now. */
 type RoundFilesChangedProps = {
   prId: number
   run: AgentRun | null
+  review: Review | null
+  unresolvedThreads: Set<string>
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   focusComment: number | null
@@ -382,18 +401,27 @@ type RoundFilesChangedProps = {
   onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
   onViewed: (change: ViewedChange, viewed: boolean) => void
+  onRepliedOnGitHub: () => void
 }
 
 function RoundFilesChanged(props: RoundFilesChangedProps) {
-  const { prId, run, comments, roundOf, focusComment, viewed, onAdd, onDelete, onViewed } = props
+  const { prId, run, review, unresolvedThreads, comments, roundOf, focusComment, viewed, onAdd, onDelete, onViewed } = props
+  const { onRepliedOnGitHub } = props
   const [files, setFiles] = useState<FileDiff[] | null>(null)
+  const [detail, setDetail] = useState<AgentRunDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const runId = run?.id
 
   useEffect(() => {
     if (runId === undefined) return
     api.getRunFiles(runId).then(setFiles, (e: Error) => setError(e.message))
+    api.getRun(runId).then(setDetail, (e: Error) => setError(e.message))
   }, [runId])
+
+  function posted(reply: CommentReply) {
+    setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === reply.commentId ? reply : r)) })
+    onRepliedOnGitHub()
+  }
 
   if (!run?.startSha || !run.endSha) {
     return (
@@ -416,6 +444,16 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
         </span>
         <a href={`#/prs/${prId}/files`}>Show all changes</a>
       </p>
+      {detail && (
+        <RoundReviewBox
+          prId={prId}
+          run={{ ...detail, outcome: run.outcome }}
+          comments={comments.filter((c) => c.runId === run.id)}
+          review={review}
+          unresolvedThreads={unresolvedThreads}
+          onPosted={posted}
+        />
+      )}
       {error && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />
@@ -494,6 +532,40 @@ function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd,
         onOpen={(path) => api.openInEditor(prId, path)}
       />
     </div>
+  )
+}
+
+type RoundReviewBoxProps = {
+  prId: number
+  run: AgentRunDetail
+  comments: ReviewComment[]
+  review: Review | null
+  unresolvedThreads: Set<string>
+  onPosted: (reply: CommentReply) => void
+}
+
+function RoundReviewBox({ prId, run, comments, review, unresolvedThreads, onPosted }: RoundReviewBoxProps) {
+  const count = run.commits.length
+  const answered = run.replies.length
+  return (
+    <>
+      <div className="box round-review">
+        <div className="box-row">
+          <GitCommitIcon size={16} />
+          <span>
+            <strong>Agent</strong> added {count} commit{count === 1 ? '' : 's'}
+          </span>
+          <OutcomeLabel outcome={run.outcome} />
+          <a href={`#/prs/${prId}`}>
+            {answered > 0 ? `${answered} comment${answered === 1 ? '' : 's'} answered` : 'Show the round'}
+          </a>
+          <div className="round-review-actions">
+            <RoundReview run={run} count={count} review={review} />
+          </div>
+        </div>
+      </div>
+      <GitHubReplies run={run} comments={comments} replies={run.replies} unresolved={unresolvedThreads} onPosted={onPosted} />
+    </>
   )
 }
 

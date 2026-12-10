@@ -642,6 +642,35 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .commits-discarded .commit-subject { color: var(--fgColor-muted); text-decoration: line-through; }
 .round-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); }
 .round-note { font-size: var(--text-body-size-small); }
+
+.round-review { margin-bottom: var(--base-size-16); }
+.round-review .box-row { flex-wrap: wrap; align-items: center; border-top: 0; }
+.round-review .box-row:hover { background: none; }
+.round-review .box-row > svg { color: var(--fgColor-muted); }
+.round-review-actions { margin-left: auto; }
+.round-review-actions .round-note { margin: 0; color: var(--fgColor-muted); }
+
+.replies-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin: var(--base-size-8) 0 var(--base-size-16);
+  padding: var(--base-size-8) var(--base-size-16);
+  background: var(--bgColor-accent-muted);
+  border: var(--borderWidth-thin) solid var(--borderColor-accent-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.replies-prompt > svg { flex: none; }
+.replies-prompt .btn { margin-left: auto; }
+.replies { margin: var(--base-size-8) 0 var(--base-size-16); }
+.replies .box-row { flex-direction: column; }
+.replies .box-row:hover { background: none; }
+.replies-pick { display: inline-flex; align-items: center; gap: var(--base-size-8); cursor: pointer; }
+.replies-pick input { margin: 0; accent-color: var(--bgColor-accent-emphasis); }
+.replies-pick code { font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); }
+.replies-item textarea { min-height: 96px; }
+.replies-actions { flex-direction: row !important; justify-content: flex-end; }
 .commits .commit-sha { flex: none; padding: 0; font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); color: var(--fgColor-muted); background: none; }
 
 /* Comments */
