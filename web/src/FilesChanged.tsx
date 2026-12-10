@@ -9,9 +9,11 @@ import {
   type SelectedLineRange,
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
-import { ChevronDownIcon, ChevronRightIcon, HubotIcon } from '@primer/octicons-react'
+import { useFileTreeSearch } from '@pierre/trees/react'
+import { AlertIcon, ChevronDownIcon, ChevronRightIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer } from './Comment.tsx'
+import { ChangedFilesTree } from './FileTree.tsx'
 import {
   indexLines,
   lineRange,
@@ -21,6 +23,7 @@ import {
   toSelectedLineRange,
   type Lines,
 } from './lines.ts'
+import { useChangedFilesTree, usePreparedPaths } from './tree.ts'
 
 type DiffStyle = 'unified' | 'split'
 
@@ -35,6 +38,7 @@ const PRIMER_CSS = `
 `
 
 const DIFF_STYLE_KEY = 'kaizen:diff-style'
+const TREE_KEY = 'kaizen:file-tree'
 
 const NO_COMMENTS: ReviewComment[] = []
 
@@ -47,6 +51,18 @@ function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
     setStyle(next)
   }
   return [style, save]
+}
+
+function useStoredFlag(key: string, initial: boolean): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    const stored = localStorage.getItem(key)
+    return stored === null ? initial : stored === 'true'
+  })
+  const save = (next: boolean) => {
+    localStorage.setItem(key, String(next))
+    setValue(next)
+  }
+  return [value, save]
 }
 
 /** The lines picked in one file, where the comment composer opens. */
@@ -69,10 +85,11 @@ type Props = {
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
   onViewed?: (change: ViewedChange, viewed: boolean) => void
+  onOpen: (path: string) => Promise<void>
 }
 
 export function FilesChanged(props: Props) {
-  const { files, runId, comments, roundOf, focusComment, viewed, triage = null, onAdd, onDelete, onViewed } = props
+  const { files, runId, comments, roundOf, focusComment, viewed, triage = null, onAdd, onDelete, onViewed, onOpen } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
@@ -87,6 +104,26 @@ export function FilesChanged(props: Props) {
   )
   const skipReasons = useMemo(() => new Map(triage?.skipped.map((s) => [s.digest, s.reason])), [triage])
   const skippedCount = files.filter((f) => skipReasons.has(f.digest)).length
+  const [treeShown, setTreeShown] = useStoredFlag(TREE_KEY, true)
+  const [openError, setOpenError] = useState<string | null>(null)
+  const prepared = usePreparedPaths(files)
+  const pick = useStableCallback((path: string) => {
+    document.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start' })
+  })
+  const { model: tree, reveal } = useChangedFilesTree(files, prepared, pick)
+  const search = useFileTreeSearch(tree)
+  const filter = treeShown && search.value ? search.matchingPaths : null
+  const shown = useMemo(() => {
+    const byFile = new Map(files.map((f) => [f.path, f]))
+    const matching = filter && new Set(filter)
+    return prepared.paths.flatMap((path) => {
+      const file = byFile.get(path)
+      return file && (!matching || matching.has(path)) ? [file] : []
+    })
+  }, [files, prepared, filter])
+  const deleted = useMemo(() => new Set(files.filter((f) => f.status === 'deleted').map((f) => f.path)), [files])
+  const list = useRef<HTMLDivElement>(null)
+  useFileAtTop(list, shown, treeShown && highlighterReady, reveal)
 
   function select(path: string, lines: Lines | null) {
     setSelection(lines && { ...lines, path })
@@ -99,9 +136,23 @@ export function FilesChanged(props: Props) {
     draft.current = ''
   }
 
+  function open(path: string) {
+    setOpenError(null)
+    onOpen(path).catch((e: Error) => setOpenError(e.message))
+  }
+
   return (
     <WindowVirtualizer>
       <div className="files-toolbar">
+        <button
+          className="btn btn-invisible btn-sm files-tree-toggle"
+          aria-pressed={treeShown}
+          aria-label={treeShown ? 'Hide file tree' : 'Show file tree'}
+          title={treeShown ? 'Hide file tree' : 'Show file tree'}
+          onClick={() => setTreeShown(!treeShown)}
+        >
+          {treeShown ? <SidebarCollapseIcon size={16} /> : <SidebarExpandIcon size={16} />}
+        </button>
         {onViewed && <ViewedProgress viewed={viewedCount} total={files.length} />}
         {triage && <TriageNote triage={triage} skipped={skippedCount} />}
         <div className="segmented" role="group" aria-label="Diff view">
@@ -112,27 +163,66 @@ export function FilesChanged(props: Props) {
           ))}
         </div>
       </div>
-      {highlighterReady && files.map((file) => (
-        <FileView
-          key={file.path}
-          file={file}
-          diffStyle={diffStyle}
-          comments={byPath.get(file.path) ?? NO_COMMENTS}
-          selection={selection?.path === file.path ? selection : null}
-          draft={draft}
-          roundOf={roundOf}
-          focusComment={focusComment}
-          viewed={viewedDigests.has(file.digest)}
-          changed={!viewedDigests.has(file.digest) && viewedPaths.has(file.path)}
-          skipReason={skipReasons.get(file.digest) ?? null}
-          onSelect={(lines) => select(file.path, lines)}
-          onAdd={add}
-          onDelete={onDelete}
-          onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
-        />
-      ))}
+      {openError && (
+        <p className="flash flash-danger">
+          <AlertIcon size={16} />
+          <span className="flash-message">{openError}</span>
+        </p>
+      )}
+      <div className={treeShown ? 'files-layout' : undefined}>
+        {treeShown && <ChangedFilesTree model={tree} deleted={deleted} onPick={pick} onOpen={open} />}
+        <div className="files-list" ref={list}>
+          {highlighterReady && shown.map((file) => (
+            <FileView
+              key={file.path}
+              file={file}
+              diffStyle={diffStyle}
+              comments={byPath.get(file.path) ?? NO_COMMENTS}
+              selection={selection?.path === file.path ? selection : null}
+              draft={draft}
+              roundOf={roundOf}
+              focusComment={focusComment}
+              viewed={viewedDigests.has(file.digest)}
+              changed={!viewedDigests.has(file.digest) && viewedPaths.has(file.path)}
+              skipReason={skipReasons.get(file.digest) ?? null}
+              onSelect={(lines) => select(file.path, lines)}
+              onAdd={add}
+              onDelete={onDelete}
+              onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
+            />
+          ))}
+        </div>
+      </div>
     </WindowVirtualizer>
   )
+}
+
+/** Calls `onTop` with the file whose box crosses the top of the window, as the reviewer scrolls. */
+function useFileAtTop(
+  list: RefObject<HTMLElement | null>,
+  files: FileChange[],
+  enabled: boolean,
+  onTop: (path: string) => void,
+) {
+  useEffect(() => {
+    if (!enabled || !list.current) return
+    const atTop = new Set<string>()
+    // A band one percent of the window tall at its top edge; in the gap between two files it holds none.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const path = (entry.target as HTMLElement).dataset.file!
+          if (entry.isIntersecting) atTop.add(path)
+          else atTop.delete(path)
+        }
+        const top = files.find((f) => atTop.has(f.path))
+        if (top) onTop(top.path)
+      },
+      { rootMargin: '0px 0px -99% 0px' },
+    )
+    for (const file of list.current.querySelectorAll<HTMLElement>('[data-file]')) observer.observe(file)
+    return () => observer.disconnect()
+  }, [list, files, enabled, onTop])
 }
 
 function ViewedProgress({ viewed, total }: { viewed: number; total: number }) {
@@ -292,7 +382,7 @@ function FileView(props: FileViewProps) {
   const selected = useMemo(() => selection && toSelectedLineRange(selection), [selection])
 
   return (
-    <article ref={article} className={`file ${open ? '' : 'file-collapsed'}`}>
+    <article ref={article} data-file={file.path} className={`file ${open ? '' : 'file-collapsed'}`}>
       <header className="file-header">
         <button
           className="btn btn-invisible btn-sm"

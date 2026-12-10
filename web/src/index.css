@@ -693,6 +693,36 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .files-toolbar .segmented { margin-left: auto; }
 .files-progress { display: flex; align-items: center; gap: var(--base-size-8); color: var(--fgColor-muted); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
+.files-layout { display: grid; grid-template-columns: 296px minmax(0, 1fr); gap: var(--base-size-24); align-items: start; }
+.tree {
+  /* Pierre's host asks for `light dark`, which paints the tree dark under a dark OS. */
+  color-scheme: light;
+  position: sticky;
+  top: var(--base-size-16);
+  display: block;
+  height: calc(100vh - var(--base-size-32));
+  --trees-font-family-override: var(--fontStack-sansSerif);
+  --trees-font-size-override: var(--text-body-size-medium);
+  --trees-border-radius-override: var(--borderRadius-medium);
+  --trees-bg-override: var(--bgColor-default);
+  --trees-bg-muted-override: var(--control-transparent-bgColor-hover);
+  --trees-fg-override: var(--fgColor-default);
+  --trees-fg-muted-override: var(--fgColor-muted);
+  --trees-border-color-override: var(--borderColor-default);
+  --trees-accent-override: var(--fgColor-accent);
+  --trees-focus-ring-color-override: var(--focus-outlineColor);
+  --trees-selected-bg-override: var(--control-transparent-bgColor-selected);
+  --trees-selected-fg-override: var(--fgColor-default);
+  --trees-selected-focused-border-color-override: var(--borderColor-accent-emphasis);
+  --trees-input-bg-override: var(--bgColor-default);
+  --trees-search-bg-override: var(--bgColor-default);
+  --trees-search-fg-override: var(--fgColor-default);
+  --trees-git-added-color-override: var(--fgColor-success);
+  --trees-git-deleted-color-override: var(--fgColor-danger);
+  --trees-git-modified-color-override: var(--fgColor-attention);
+  --trees-git-renamed-color-override: var(--fgColor-muted);
+  --trees-padding-inline-override: 0px;
+}
 .files-progress strong { color: var(--fgColor-default); font-weight: var(--base-text-weight-semibold); }
 .progress {
   display: inline-block;
@@ -778,6 +808,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   .round-head { flex-wrap: wrap; row-gap: 0; }
   .toolbar { flex-direction: column; }
   .flash .btn { width: 100%; }
+  .files-layout { display: block; }
+  .tree, .files-tree-toggle { display: none; }
   .crumbs { flex-wrap: nowrap; min-width: 0; }
   .crumbs > .crumb:first-child:not(:last-child), .crumbs > .crumb:first-child:not(:last-child) + .sep { display: none; }
   .crumb { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -150,6 +150,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     }
   }
 
+  const openInEditor = (path: string) => api.openInEditor(id, path)
+
   async function addComment(comment: NewReviewComment) {
     const saved = await api.addComment(id, comment)
     setComments((cs) => [...cs, saved])
@@ -290,6 +292,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onAdd={addComment}
           onDelete={deleteComment}
           onViewed={markViewed}
+          onOpen={openInEditor}
         />
       )}
     </section>
@@ -358,6 +361,7 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
           onAdd={(comment) => onAdd(run.id, comment)}
           onDelete={onDelete}
           onViewed={onViewed}
+          onOpen={(path) => api.openInEditor(prId, path)}
         />
       )}
     </div>
@@ -414,6 +418,7 @@ function CommitFilesChanged({ prId, sha, comments, roundOf, focusComment, onAdd,
         viewed={NO_VIEWED}
         onAdd={(comment) => onAdd(commit.sha, comment)}
         onDelete={onDelete}
+        onOpen={(path) => api.openInEditor(prId, path)}
       />
     </div>
   )

@@ -56,6 +56,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(comment),
     }),
+  /** Opens `path` in the reviewer's editor, from the PR's worktree, or its clone before the first round. */
+  openInEditor: (prId: number, path: string) =>
+    request<void>(`/prs/${prId}/open`, { method: 'POST', body: JSON.stringify({ path }) }),
   getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
   addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {

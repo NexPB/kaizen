@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
@@ -19,6 +20,7 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
+import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { canonicalUrl, fetchPullRequestDiff, fetchPullRequestMeta, parsePullRequestUrl } from "./github.ts";
 import { approveAndPush, discard, discardUncommitted, isReviewing, ReviewError } from "./review.ts";
@@ -210,6 +212,24 @@ const server = Bun.serve({
           return error(e instanceof ReviewError ? e.status : 502, (e as Error).message);
         }
         return Response.json({ uncommitted: await uncommittedPaths(worktreePathFor(pr)) } satisfies Worktree);
+      },
+    },
+    "/api/prs/:id/open": {
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const { path } = (await req.json()) as { path?: string };
+        if (!path) return error(400, "Expected path");
+        const worktree = worktreePathFor(pr);
+        // The worktree holds the PR's branch with the agent's commits; before the first round only the clone exists.
+        const root = existsSync(worktree) ? worktree : getRepo(pr.owner, pr.repo)?.clonePath;
+        if (!root) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        try {
+          await openInEditor(root, path);
+        } catch (e) {
+          return error(e instanceof EditorError ? e.status : 502, (e as Error).message);
+        }
+        return new Response(null, { status: 204 });
       },
     },
     "/api/prs/:id/commits/:sha": {
