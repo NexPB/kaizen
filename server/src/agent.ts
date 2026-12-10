@@ -8,6 +8,7 @@ import {
   releaseComments,
   setRunStartSha,
   startRun,
+  STOPPED,
 } from "./db.ts";
 import { exec } from "./exec.ts";
 import { DivergedError, headSha, listCommits, prepareWorktree, resetWorktree, seedIgnored } from "./git.ts";
@@ -54,8 +55,6 @@ export function sendToAgent(pr: PullRequest, repo: Repo): AgentRun | null {
 }
 
 const stops = new Map<number, AbortController>();
-
-const STOPPED = "You stopped the round";
 
 /**
  * Kills the setup step or the agent that run `id` is running; the run then fails at that step,

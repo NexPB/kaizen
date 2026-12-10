@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
 import {
+  finishRun,
   getPullRequestDiff,
   insertComment,
   listPullRequests,
   listViewed,
+  listWaitingRounds,
+  markDiscarded,
+  markPushed,
   PULL_REQUEST_PAGE_SIZE,
   pullRequestIdsByUrl,
   savePullRequestDiff,
   setPullRequestArchived,
   setViewed,
+  setRunStartSha,
   startRun,
+  STOPPED,
   upsertPullRequest,
 } from "./db.ts";
 
@@ -104,4 +110,38 @@ test("lists only the PRs of one workspace, where the login owns the personal rep
     listPullRequests(false, 1, "repo:side", { workspace, login: "me" }).prs.map((pr) => pr.id);
   expect(ids("personal")).toEqual([mine.id]);
   expect(ids("work")).toEqual([work.id]);
+});
+
+test("lists the last round of each open, active PR when it waits for the reviewer", () => {
+  const round = (repo: string, end: { status: "succeeded" | "failed"; endSha: string | null; error?: string }) => {
+    const pr = upsertPullRequest(`https://github.com/w/${repo}/pull/1`, { owner: "w", repo, number: 1 }, meta);
+    insertComment(pr, { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" });
+    const { run } = startRun(pr.id, "/nowhere")!;
+    setRunStartSha(run.id, "s");
+    finishRun(run.id, { status: end.status, endSha: end.endSha, result: null, error: end.error ?? null });
+    return { pr, run };
+  };
+  const committed = round("committed", { status: "succeeded", endSha: "e" });
+  const broke = round("broke", { status: "failed", endSha: null, error: "mise failed" });
+  const stoppedWithCommits = round("stopped-commits", { status: "failed", endSha: "e", error: STOPPED });
+  round("stopped", { status: "failed", endSha: "s", error: STOPPED });
+  round("nothing", { status: "succeeded", endSha: "s" });
+  markPushed(round("pushed", { status: "succeeded", endSha: "e" }).run.id);
+  markDiscarded(round("discarded", { status: "succeeded", endSha: "e" }).run.id);
+  setPullRequestArchived(round("archived", { status: "succeeded", endSha: "e" }).pr.id, true);
+  const merged = round("merged", { status: "succeeded", endSha: "e" });
+  upsertPullRequest(merged.pr.url, merged.pr, { ...meta, state: "MERGED" });
+
+  const waiting = listWaitingRounds({ workspace: "work", login: "me" }).filter((w) => w.pr.owner === "w");
+  expect(waiting.map((w) => [w.pr.repo, w.status, w.hasCommits])).toEqual([
+    ["committed", "succeeded", true],
+    ["broke", "failed", false],
+    ["stopped-commits", "failed", true],
+  ]);
+  expect(waiting[1]).toMatchObject({ runId: broke.run.id, error: "mise failed" });
+  expect(listWaitingRounds({ workspace: "personal", login: "w" }).map((w) => w.runId)).toEqual([
+    committed.run.id,
+    broke.run.id,
+    stoppedWithCommits.run.id,
+  ]);
 });

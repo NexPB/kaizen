@@ -21,6 +21,7 @@ import type {
   SkippedFile,
   ViewedChange,
   ViewedFile,
+  WaitingRound,
   Workspace,
 } from "./types.ts";
 
@@ -488,6 +489,38 @@ export function listRuns(prId: number): AgentRun[] {
     .query<RunRow, [number]>("SELECT * FROM agent_runs WHERE pr_id = ? ORDER BY id DESC")
     .all(prId)
     .map(toRun);
+}
+
+/** The error of a run the reviewer stopped. */
+export const STOPPED = "You stopped the round";
+
+/** The rounds that wait for the reviewer (see `WaitingRound`), the longest waiting first. With `scope`, only its workspace's. */
+export function listWaitingRounds(scope?: { workspace: Workspace; login: string }): WaitingRound[] {
+  const owner = scope ? `AND p.owner ${scope.workspace === "personal" ? "=" : "<>"} $login COLLATE NOCASE` : "";
+  const prColumns = PR_COLUMNS.split(", ").map((c) => `p.${c}`).join(", ");
+  const rows = db
+    .query<
+      PullRequestRow & Pick<RunRow, "status" | "error"> & { run_id: number; has_commits: number; finished_at: string },
+      Params
+    >(`
+      SELECT ${prColumns}, r.id AS run_id, r.status, r.error, r.finished_at,
+        r.end_sha IS NOT NULL AND r.end_sha <> r.start_sha AS has_commits
+      FROM agent_runs r JOIN pull_requests p ON p.id = r.pr_id
+      WHERE r.id IN (SELECT max(id) FROM agent_runs GROUP BY pr_id)
+        AND r.status <> 'running' AND r.outcome IS NULL
+        AND (r.end_sha <> r.start_sha OR (r.status = 'failed' AND coalesce(r.error, '') <> $stopped))
+        AND p.state = 'OPEN' AND p.archived_at IS NULL ${owner}
+      ORDER BY r.finished_at, r.id
+    `)
+    .all({ stopped: STOPPED, ...(scope ? { login: scope.login } : {}) });
+  return rows.map((row) => ({
+    pr: toPullRequest(row),
+    runId: row.run_id,
+    status: row.status as WaitingRound["status"],
+    hasCommits: row.has_commits === 1,
+    error: row.error,
+    finishedAt: row.finished_at,
+  }));
 }
 
 export function getRun(id: number): AgentRun | null {

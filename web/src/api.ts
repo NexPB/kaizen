@@ -14,6 +14,7 @@ import type {
   ReviewComment,
   TriageStatus,
   ViewedChange,
+  WaitingRound,
   Workspace,
   Worktree,
 } from '@kaizen/server/types'
@@ -32,6 +33,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   /** Asks GitHub for the signed-in user's open PRs in `workspace`, on every call. */
   getDashboard: (workspace: Workspace) => request<Dashboard>(`/dashboard?workspace=${workspace}`),
+  /** The rounds of the PRs in `workspace` that wait for the reviewer, from Kaizen's own state. */
+  listWaitingRounds: (workspace: Workspace) => request<WaitingRound[]>(`/waiting-rounds?workspace=${workspace}`),
   /** `page` counts from 1; `search` takes qualifiers such as `repo:owner/name` and `is:open`. */
   listPullRequests: (archived: boolean, page: number, search: string, workspace: Workspace) =>
     request<PullRequestPage>(

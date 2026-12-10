@@ -1,5 +1,13 @@
 import { exec } from "./exec.ts";
-import type { Dashboard, DashboardSection, GitHubThread, Side, Workspace } from "./types.ts";
+import type {
+  ChecksState,
+  Dashboard,
+  DashboardSection,
+  GitHubThread,
+  ReviewDecision,
+  Side,
+  Workspace,
+} from "./types.ts";
 
 const PR_URL =/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
 
@@ -168,17 +176,20 @@ const SEARCH_FIELDS = `
   issueCount
   nodes {
     ... on PullRequest {
-      number title url isDraft state updatedAt headRefName
+      number title url isDraft state updatedAt headRefName reviewDecision additions deletions
       author { login }
       repository { name owner { login } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } }
     }
   }
 `;
 
+// One search a call: both in one query take over GitHub's 10 s limit and fail with a 502.
 const DASHBOARD_QUERY = `
-  query($created: String!, $reviewRequested: String!) {
-    created: search(query: $created, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
-    reviewRequested: search(query: $reviewRequested, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
+  query($search: String!) {
+    viewer { login }
+    search(query: $search, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
   }
 `;
 
@@ -192,13 +203,32 @@ type SearchResult = {
     state: string;
     updatedAt: string;
     headRefName: string;
+    reviewDecision: ReviewDecision | null;
+    additions: number;
+    deletions: number;
     author: { login: string } | null;
     repository: { name: string; owner: { login: string } };
+    commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+    reviewThreads: {
+      nodes: { isResolved: boolean; comments: { nodes: { author: { login: string } | null }[] } }[];
+    };
   }[];
 };
 
-/** Maps one search; `kaizenIds` gives the Kaizen id of each PR URL opened here. */
-export function toSection(query: string, result: SearchResult, kaizenIds: Map<string, number>): DashboardSection {
+// GitHub's StatusState also has ERROR and EXPECTED; Kaizen shows them as failing and pending.
+function toChecks(state: string | undefined): ChecksState | null {
+  if (state === undefined) return null;
+  if (state === "SUCCESS") return "SUCCESS";
+  return state === "FAILURE" || state === "ERROR" ? "FAILURE" : "PENDING";
+}
+
+/** Maps one search; `kaizenIds` gives the Kaizen id of each PR URL opened here, `login` is the signed-in user's. */
+export function toSection(
+  query: string,
+  result: SearchResult,
+  kaizenIds: Map<string, number>,
+  login: string,
+): DashboardSection {
   return {
     total: result.issueCount,
     searchUrl: `https://github.com/search?type=pullrequests&q=${encodeURIComponent(query)}`,
@@ -214,6 +244,13 @@ export function toSection(query: string, result: SearchResult, kaizenIds: Map<st
       headRef: n.headRefName,
       updatedAt: n.updatedAt.replace("T", " ").replace("Z", ""),
       kaizenId: kaizenIds.get(n.url) ?? null,
+      reviewDecision: n.reviewDecision,
+      checks: toChecks(n.commits.nodes[0]?.commit.statusCheckRollup?.state),
+      threadsAwaitingYou: n.reviewThreads.nodes.filter(
+        (t) => !t.isResolved && t.comments.nodes[0]?.author?.login.toLowerCase() !== login.toLowerCase(),
+      ).length,
+      additions: n.additions,
+      deletions: n.deletions,
     })),
   };
 }
@@ -224,17 +261,16 @@ export async function fetchDashboard(
   kaizenIdsOf: (urls: string[]) => Map<string, number>,
 ): Promise<Dashboard> {
   const searches = dashboardSearches(workspace);
-  const json = await gh([
-    "api", "graphql",
-    "-f", `query=${DASHBOARD_QUERY}`,
-    "-f", `created=${searches.created}`,
-    "-f", `reviewRequested=${searches.reviewRequested}`,
-  ]);
-  const { created, reviewRequested } = JSON.parse(json).data as Record<keyof Dashboard, SearchResult>;
-  const ids = kaizenIdsOf([...created.nodes, ...reviewRequested.nodes].map((n) => n.url));
+  const search = async (query: string) => {
+    const json = await gh(["api", "graphql", "-f", `query=${DASHBOARD_QUERY}`, "-f", `search=${query}`]);
+    return JSON.parse(json).data as { viewer: { login: string }; search: SearchResult };
+  };
+  const [created, reviewRequested] = await Promise.all([search(searches.created), search(searches.reviewRequested)]);
+  const ids = kaizenIdsOf([...created.search.nodes, ...reviewRequested.search.nodes].map((n) => n.url));
+  const login = created.viewer.login;
   return {
-    created: toSection(searches.created, created, ids),
-    reviewRequested: toSection(searches.reviewRequested, reviewRequested, ids),
+    created: toSection(searches.created, created.search, ids, login),
+    reviewRequested: toSection(searches.reviewRequested, reviewRequested.search, ids, login),
   };
 }
 

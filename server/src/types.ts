@@ -16,7 +16,16 @@ export type PullRequest = {
   archivedAt: string | null;
 };
 
-/** A pull request from GitHub's search; `kaizenId` is its id in Kaizen, null when it was never opened here. */
+/** GitHub's verdict from the PR's required reviews; null when the base branch requires none. */
+export type ReviewDecision = "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED";
+
+/** The combined state of the checks on the PR's head commit; null when it has none. */
+export type ChecksState = "SUCCESS" | "FAILURE" | "PENDING";
+
+/**
+ * A pull request from GitHub's search; `kaizenId` is its id in Kaizen, null when it was never opened here.
+ * `threadsAwaitingYou` counts the unresolved review threads whose last comment is not by the signed-in user.
+ */
 export type GitHubPullRequest = {
   url: string;
   owner: string;
@@ -29,6 +38,11 @@ export type GitHubPullRequest = {
   headRef: string;
   updatedAt: string;
   kaizenId: number | null;
+  reviewDecision: ReviewDecision | null;
+  checks: ChecksState | null;
+  threadsAwaitingYou: number;
+  additions: number;
+  deletions: number;
 };
 
 /** The first 100 matches of one search, last updated first; `total` counts every match, `searchUrl` shows them on GitHub. */
@@ -39,6 +53,19 @@ export type Workspace = "work" | "personal";
 
 /** The open pull requests of the user `gh` is signed in as, in one workspace. */
 export type Dashboard = { created: DashboardSection; reviewRequested: DashboardSection };
+
+/**
+ * The last round of an open, active PR in Kaizen, when it waits for the reviewer: it made commits that are
+ * neither pushed nor discarded, or it failed with none. A round the reviewer stopped never waits.
+ */
+export type WaitingRound = {
+  pr: PullRequest;
+  runId: number;
+  status: Exclude<RunStatus, "running">;
+  hasCommits: boolean;
+  error: string | null;
+  finishedAt: string;
+};
 
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
 export type PullRequestPage = {

@@ -1,12 +1,14 @@
-import type { Dashboard, DashboardSection, Workspace } from '@kaizen/server/types'
-import { EyeIcon, GitPullRequestIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
+import type { Dashboard, DashboardSection, WaitingRound, Workspace } from '@kaizen/server/types'
+import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
+import { needsYou } from './needs.ts'
+import { NeedsYou } from './NeedsYou.tsx'
 import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
 
-export type HomeTab = 'created' | 'review-requests' | 'kaizen'
+export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen'
 
 const WORKSPACE_KEY = 'kaizen.workspace'
 const dashboardKey = (workspace: Workspace) => `kaizen.dashboard.${workspace}`
@@ -83,18 +85,20 @@ function Section({ section, tab }: { section: DashboardSection; tab: 'created' |
   )
 }
 
-/** The home page: the user's open PRs on GitHub, and the PRs opened in Kaizen (`list`), in the workspace last picked. */
+/** The home page: what waits for the user, their open PRs on GitHub, and the PRs opened in Kaizen (`list`), in the workspace last picked. */
 export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; page: number; search: string } }) {
   const [workspace, setWorkspace] = useState<Workspace>(() =>
     localStorage.getItem(WORKSPACE_KEY) === 'personal' ? 'personal' : 'work',
   )
   const [dashboard, setDashboard] = useState(() => lastDashboard(workspace))
   const [error, setError] = useState<string | null>(null)
+  const [rounds, setRounds] = useState<WaitingRound[] | null>(null)
 
   function changeWorkspace(next: Workspace) {
     localStorage.setItem(WORKSPACE_KEY, next)
     setWorkspace(next)
     setDashboard(lastDashboard(next))
+    setRounds(null)
     setError(null)
   }
 
@@ -107,17 +111,26 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
       },
       (e: Error) => current && setError(e.message),
     )
+    api.listWaitingRounds(workspace).then(
+      (next) => current && setRounds(next),
+      (e: Error) => current && setError(e.message),
+    )
     return () => {
       current = false
     }
   }, [workspace])
 
   const section = tab === 'created' ? dashboard?.created : dashboard?.reviewRequested
+  const needs = rounds && needsYou(dashboard, rounds)
 
   return (
     <section>
       <nav className="tabs" aria-label="Pull requests">
-        <a className="tab" href="#/" aria-current={tab === 'kaizen' ? 'page' : undefined}>
+        <a className="tab" href="#/" aria-current={tab === 'needs-you' ? 'page' : undefined}>
+          <InboxIcon size={16} /> Needs you
+          {needs && dashboard && <span className="counter">{needs.needs.length}</span>}
+        </a>
+        <a className="tab" href="#/kaizen" aria-current={tab === 'kaizen' ? 'page' : undefined}>
           <IterationsIcon size={16} /> Opened in Kaizen
         </a>
         <a className="tab" href="#/created" aria-current={tab === 'created' ? 'page' : undefined}>
@@ -141,6 +154,21 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
 
       {tab === 'kaizen' ? (
         <PullRequestList {...list} workspace={workspace} />
+      ) : tab === 'needs-you' ? (
+        <>
+          {error && <p className="flash flash-danger">Could not load what needs you: {error}</p>}
+          {needs ? (
+            <NeedsYou {...needs} loading={!dashboard && !error} />
+          ) : (
+            !error && (
+              <div className="box" aria-busy="true">
+                <div className="box-row">
+                  <div className="skeleton skeleton-row" />
+                </div>
+              </div>
+            )
+          )}
+        </>
       ) : (
         <>
           {error && <p className="flash flash-danger">Could not ask GitHub for your pull requests: {error}</p>}

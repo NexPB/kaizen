@@ -63,7 +63,7 @@ test("names a deleted author ghost", () => {
   expect(thread!.comments[0]!.author).toBe("ghost");
 });
 
-test("maps a search, with the Kaizen id of each PR opened here", () => {
+test("maps a search, with the Kaizen id of each PR opened here and its review state", () => {
   const pr = {
     number: 3,
     title: "Fix",
@@ -72,10 +72,22 @@ test("maps a search, with the Kaizen id of each PR opened here", () => {
     state: "OPEN",
     updatedAt: "2026-12-10T03:01:57Z",
     headRefName: "fix",
+    reviewDecision: "CHANGES_REQUESTED" as const,
+    additions: 12,
+    deletions: 3,
     author: null,
     repository: { name: "r", owner: { login: "o" } },
+    commits: { nodes: [{ commit: { statusCheckRollup: { state: "ERROR" } } }] },
+    reviewThreads: {
+      nodes: [
+        { isResolved: false, comments: { nodes: [{ author: { login: "alice" } }] } },
+        { isResolved: false, comments: { nodes: [{ author: { login: "Me" } }] } },
+        { isResolved: true, comments: { nodes: [{ author: { login: "alice" } }] } },
+        { isResolved: false, comments: { nodes: [{ author: null }] } },
+      ],
+    },
   };
-  const section = toSection("is:pr author:@me", { issueCount: 120, nodes: [pr] }, new Map([[pr.url, 9]]));
+  const section = toSection("is:pr author:@me", { issueCount: 120, nodes: [pr] }, new Map([[pr.url, 9]]), "me");
   expect(section).toEqual({
     total: 120,
     searchUrl: "https://github.com/search?type=pullrequests&q=is%3Apr%20author%3A%40me",
@@ -92,7 +104,33 @@ test("maps a search, with the Kaizen id of each PR opened here", () => {
         headRef: "fix",
         updatedAt: "2026-12-10 03:01:57",
         kaizenId: 9,
+        reviewDecision: "CHANGES_REQUESTED",
+        checks: "FAILURE",
+        threadsAwaitingYou: 2,
+        additions: 12,
+        deletions: 3,
       },
     ],
   });
+});
+
+test("reads a PR without checks as having none", () => {
+  const pr = {
+    number: 4,
+    title: "Docs",
+    url: "https://github.com/o/r/pull/4",
+    isDraft: false,
+    state: "OPEN",
+    updatedAt: "2026-12-10T03:01:57Z",
+    headRefName: "docs",
+    reviewDecision: null,
+    additions: 1,
+    deletions: 0,
+    author: { login: "o" },
+    repository: { name: "r", owner: { login: "o" } },
+    commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+    reviewThreads: { nodes: [] },
+  };
+  const [mapped] = toSection("q", { issueCount: 1, nodes: [pr] }, new Map(), "o").prs;
+  expect(mapped).toMatchObject({ checks: null, reviewDecision: null, threadsAwaitingYou: 0 });
 });

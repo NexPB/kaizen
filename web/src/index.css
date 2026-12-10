@@ -30,6 +30,8 @@ code, .mono { font-family: var(--fontStack-monospace); }
 .icon-muted { color: var(--fgColor-muted); }
 .icon-done { color: var(--fgColor-done); }
 .icon-danger { color: var(--fgColor-closed); }
+.icon-accent { color: var(--fgColor-accent); }
+.icon-attention { color: var(--fgColor-attention); }
 
 /* App shell */
 
@@ -309,6 +311,9 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .list-filter { position: relative; flex: 0 1 360px; margin-left: auto; font-weight: var(--base-text-weight-normal); }
 .list-filter svg { position: absolute; left: var(--base-size-8); top: 50%; transform: translateY(-50%); color: var(--fgColor-muted); }
 .list-filter .form-control { width: 100%; height: var(--control-small-size); padding-left: var(--base-size-32); }
+.needs-box + .needs-box { margin-top: var(--base-size-16); }
+.needs-header { font-size: var(--text-body-size-medium); padding-block: var(--base-size-12); }
+.needs-waiting { margin-top: var(--base-size-16); }
 .box-header-link { margin-left: auto; display: inline-flex; align-items: center; gap: var(--base-size-4); font-weight: var(--base-text-weight-normal); }
 .pr-row-meta a { color: inherit; }
 .pr-row-meta a:hover { color: var(--fgColor-accent); }

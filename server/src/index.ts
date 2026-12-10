@@ -14,6 +14,7 @@ import {
   listPullRequests,
   listRuns,
   listViewed,
+  listWaitingRounds,
   pullRequestIdsByUrl,
   savePullRequestDiff,
   saveRepo,
@@ -137,6 +138,17 @@ const server = Bun.serve({
           const meta = await fetchPullRequestMeta(ref);
           const pr = upsertPullRequest(canonicalUrl(ref), ref, meta);
           return Response.json(pr.archivedAt ? setPullRequestArchived(pr.id, false) : pr, { status: 201 });
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+      },
+    },
+    "/api/waiting-rounds": {
+      GET: async (req) => {
+        const workspace = new URL(req.url).searchParams.get("workspace");
+        if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        try {
+          return Response.json(listWaitingRounds({ workspace, login: await fetchLogin() }));
         } catch (e) {
           return error(502, (e as Error).message);
         }
