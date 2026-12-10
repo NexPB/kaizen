@@ -1,0 +1,65 @@
+notes/kaizen.md
+  s_d671f55e9f278e::t_debe6baf142fb1 22
+  s_d671f55e9f278e::t_653ca2a30a4f58 21
+web/src/PullRequestView.tsx
+  s_d671f55e9f278e::t_34bad446b520ad 295
+  s_d671f55e9f278e::t_bdbdc1701ec9ed 153-154,364,421
+web/src/FileTree.tsx
+  s_d671f55e9f278e::t_d28a581612124b 4,9,14-15,31,41
+  s_d671f55e9f278e::t_9d86389051b0e9 1-2,10-11,17-21,29-30
+  s_d671f55e9f278e::t_e9ac3c5d9a8284 3,5-8,12,16,22-25,27,32-40
+  s_d671f55e9f278e::t_8a1f5723125ac5 26,28
+  s_d671f55e9f278e::t_34bad446b520ad 13
+web/src/tree.ts
+  s_d671f55e9f278e::t_37347317fc5894 4,20-22,28-30,45,55-68
+  s_d671f55e9f278e::t_213b642bdd7d7e 1,5,18-19,23,69-70,73
+  s_d671f55e9f278e::t_17160ba88d3688 6-13,41
+  s_d671f55e9f278e::t_8bd3432d5743e3 2-3,14-17,24-27,31-40,42-44,46-54,71-72
+web/src/FilesChanged.tsx
+  s_d671f55e9f278e::t_776f0ff572f106 175-193
+  s_d671f55e9f278e::t_34bad446b520ad 13,88,92,108,139-141,166-171
+  s_d671f55e9f278e::t_a360a971406d4d 194-195
+  s_d671f55e9f278e::t_93d47d51bf707c 107
+  s_d671f55e9f278e::t_573c082783c12a 12,16,26,60,109-112,114-124
+  s_d671f55e9f278e::t_03c69e63c3fa80 172
+  s_d671f55e9f278e::t_3aa68fbe6e9097 147-155
+  s_d671f55e9f278e::t_e9ac3c5d9a8284 173
+  s_d671f55e9f278e::t_37347317fc5894 113,125-126,174,200-225
+  s_d671f55e9f278e::t_aa959ebfcfc5be 41,56-59,61-67,142-143,226-227,385
+server/src/index.ts
+  s_d671f55e9f278e::t_fcdacf4b35b9d3 1,23
+  s_d671f55e9f278e::t_b8af8d662288ec 217-232
+  s_d671f55e9f278e::t_17806d3ea58dc5 233-234
+web/src/api.ts
+  s_d671f55e9f278e::t_34bad446b520ad 59-61
+web/src/index.css
+  s_d671f55e9f278e::t_17160ba88d3688 720-723
+  s_d671f55e9f278e::t_d6c465e1df695c 698-699,702-719,725
+  s_d671f55e9f278e::t_2db25647d46408 811-812
+  s_d671f55e9f278e::t_6fd173a72b0832 696-697,700-701
+  s_d671f55e9f278e::t_0e712e551ea57b 724
+web/package.json
+  s_d671f55e9f278e::t_7a343020a8a3e0 16
+server/src/editor.ts
+  s_d671f55e9f278e::t_49171afbabe14e 1-24
+server/src/editor.test.ts
+  s_d671f55e9f278e::t_96c00db5ecf2e8 1-31
+bun.lock
+  s_d671f55e9f278e::t_bfd0126d3014c9 20,96-97,422-425
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88060b23e696dc3acb327b2630cc44453d9ac129",
+  "prompts": {},
+  "sessions": {
+    "s_d671f55e9f278e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "210133ab-f6a2-4997-9cbb-ea408c0a6661",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
