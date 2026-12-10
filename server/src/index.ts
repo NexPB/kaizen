@@ -27,6 +27,7 @@ import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import {
   canonicalUrl,
   fetchDashboard,
+  fetchLogin,
   fetchPullRequestDiff,
   fetchPullRequestMeta,
   fetchReviewThreads,
@@ -43,6 +44,7 @@ import type {
   RunCommit,
   Side,
   TriageStatus,
+  Workspace,
   Worktree,
 } from "./types.ts";
 
@@ -54,6 +56,10 @@ function error(status: number, message: string): Response {
 
 function isSide(value: unknown): value is Side {
   return value === "old" || value === "new";
+}
+
+function isWorkspace(value: unknown): value is Workspace {
+  return value === "work" || value === "personal";
 }
 
 function isLine(value: unknown): value is number {
@@ -111,10 +117,17 @@ const server = Bun.serve({
   hostname: "127.0.0.1",
   routes: {
     "/api/prs": {
-      GET: (req) => {
+      GET: async (req) => {
         const params = new URL(req.url).searchParams;
         const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
-        return Response.json(listPullRequests(params.has("archived"), page, params.get("q") ?? ""));
+        const workspace = params.get("workspace");
+        if (workspace !== null && !isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        try {
+          const scope = workspace === null ? undefined : { workspace, login: await fetchLogin() };
+          return Response.json(listPullRequests(params.has("archived"), page, params.get("q") ?? "", scope));
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
       },
       POST: async (req) => {
         const { url } = (await req.json()) as { url?: string };
@@ -130,9 +143,11 @@ const server = Bun.serve({
       },
     },
     "/api/dashboard": {
-      GET: async () => {
+      GET: async (req) => {
+        const workspace = new URL(req.url).searchParams.get("workspace");
+        if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
         try {
-          return Response.json(await fetchDashboard(pullRequestIdsByUrl));
+          return Response.json(await fetchDashboard(workspace, pullRequestIdsByUrl));
         } catch (e) {
           return error(502, (e as Error).message);
         }

@@ -21,6 +21,7 @@ import type {
   SkippedFile,
   ViewedChange,
   ViewedFile,
+  Workspace,
 } from "./types.ts";
 
 export const dataDir = resolve(process.env.KAIZEN_DATA ?? resolve(import.meta.dir, "../../data"));
@@ -244,10 +245,19 @@ export const PULL_REQUEST_PAGE_SIZE = 25;
 
 /**
  * One page of the active or the archived pull requests that match `search` (see `searchCondition`), last opened first;
- * `page` counts from 1.
+ * `page` counts from 1. With `scope`, only the PRs in its workspace, where `login` owns the personal repos.
  */
-export function listPullRequests(archived: boolean, page: number, search = ""): PullRequestPage {
-  const { sql: matches, params } = searchCondition(search);
+export function listPullRequests(
+  archived: boolean,
+  page: number,
+  search = "",
+  scope?: { workspace: Workspace; login: string },
+): PullRequestPage {
+  const searched = searchCondition(search);
+  const matches = scope
+    ? `${searched.sql} AND owner ${scope.workspace === "personal" ? "=" : "<>"} ? COLLATE NOCASE`
+    : searched.sql;
+  const params = scope ? [...searched.params, scope.login] : searched.params;
   const rows = db
     .query<PullRequestRow, (string | number)[]>(`
       SELECT ${PR_COLUMNS} FROM pull_requests

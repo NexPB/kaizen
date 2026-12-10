@@ -34,7 +34,10 @@ export type GitHubPullRequest = {
 /** The first 100 matches of one search, last updated first; `total` counts every match, `searchUrl` shows them on GitHub. */
 export type DashboardSection = { prs: GitHubPullRequest[]; total: number; searchUrl: string };
 
-/** The open pull requests of the user `gh` is signed in as. */
+/** `personal` = repos owned by the user `gh` is signed in as, `work` = every other repo. */
+export type Workspace = "work" | "personal";
+
+/** The open pull requests of the user `gh` is signed in as, in one workspace. */
 export type Dashboard = { created: DashboardSection; reviewRequested: DashboardSection };
 
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */

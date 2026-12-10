@@ -1,4 +1,4 @@
-import type { PullRequest, PullRequestPage } from '@kaizen/server/types'
+import type { PullRequest, PullRequestPage, Workspace } from '@kaizen/server/types'
 import { ArchiveIcon, GitPullRequestIcon, SearchIcon, UndoIcon } from '@primer/octicons-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
@@ -9,7 +9,7 @@ function listHref(archived: boolean, page = 1, search = ''): string {
   const query = [archived && 'archived', search.trim() && `q=${encodeURIComponent(search)}`, page > 1 && `page=${page}`]
     .filter(Boolean)
     .join('&')
-  return query ? `#/kaizen?${query}` : '#/kaizen'
+  return query ? `#/?${query}` : '#/'
 }
 
 /** `search` with `key:value` in place of its other `key:` terms. */
@@ -29,7 +29,17 @@ function pageLinks(page: number, last: number): (number | null)[] {
 }
 
 /** `search` filters both tabs, in the syntax of the server's `searchCondition`. */
-export function PullRequestList({ archived, page, search }: { archived: boolean; page: number; search: string }) {
+export function PullRequestList({
+  archived,
+  page,
+  search,
+  workspace,
+}: {
+  archived: boolean
+  page: number
+  search: string
+  workspace: Workspace
+}) {
   const [list, setList] = useState<PullRequestPage | null>(null)
   const [filter, setFilter] = useState(search)
   const [shownSearch, setShownSearch] = useState(search)
@@ -44,7 +54,7 @@ export function PullRequestList({ archived, page, search }: { archived: boolean;
 
   useEffect(() => {
     let current = true
-    api.listPullRequests(archived, page, search).then(
+    api.listPullRequests(archived, page, search, workspace).then(
       (next) => {
         if (!current) return
         const last = Math.max(1, Math.ceil((archived ? next.archived : next.active) / next.pageSize))
@@ -56,7 +66,7 @@ export function PullRequestList({ archived, page, search }: { archived: boolean;
     return () => {
       current = false
     }
-  }, [archived, page, search, reload])
+  }, [archived, page, search, workspace, reload])
 
   async function add(event: FormEvent) {
     event.preventDefault()

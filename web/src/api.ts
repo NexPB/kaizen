@@ -14,6 +14,7 @@ import type {
   ReviewComment,
   TriageStatus,
   ViewedChange,
+  Workspace,
   Worktree,
 } from '@kaizen/server/types'
 
@@ -29,11 +30,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  /** Asks GitHub for the signed-in user's open PRs, on every call. */
-  getDashboard: () => request<Dashboard>('/dashboard'),
+  /** Asks GitHub for the signed-in user's open PRs in `workspace`, on every call. */
+  getDashboard: (workspace: Workspace) => request<Dashboard>(`/dashboard?workspace=${workspace}`),
   /** `page` counts from 1; `search` takes qualifiers such as `repo:owner/name` and `is:open`. */
-  listPullRequests: (archived: boolean, page: number, search = '') =>
-    request<PullRequestPage>(`/prs?${archived ? 'archived&' : ''}page=${page}&q=${encodeURIComponent(search)}`),
+  listPullRequests: (archived: boolean, page: number, search: string, workspace: Workspace) =>
+    request<PullRequestPage>(
+      `/prs?${archived ? 'archived&' : ''}page=${page}&q=${encodeURIComponent(search)}&workspace=${workspace}`,
+    ),
   setArchived: (id: number, archived: boolean) =>
     request<PullRequest>(`/prs/${id}/archived`, { method: 'PUT', body: JSON.stringify({ archived }) }),
   addPullRequest: (url: string) =>

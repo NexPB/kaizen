@@ -96,3 +96,12 @@ test("finds the Kaizen id of each opened PR URL", () => {
   expect([...ids]).toEqual([[opened.url, opened.id]]);
   expect(pullRequestIdsByUrl([]).size).toBe(0);
 });
+
+test("lists only the PRs of one workspace, where the login owns the personal repos", () => {
+  const mine = upsertPullRequest("https://github.com/Me/side/pull/1", { owner: "Me", repo: "side", number: 1 }, meta);
+  const work = upsertPullRequest("https://github.com/corp/side/pull/1", { owner: "corp", repo: "side", number: 1 }, meta);
+  const ids = (workspace: "work" | "personal") =>
+    listPullRequests(false, 1, "repo:side", { workspace, login: "me" }).prs.map((pr) => pr.id);
+  expect(ids("personal")).toEqual([mine.id]);
+  expect(ids("work")).toEqual([work.id]);
+});

@@ -1,4 +1,4 @@
-import type { Dashboard, DashboardSection } from '@kaizen/server/types'
+import type { Dashboard, DashboardSection, Workspace } from '@kaizen/server/types'
 import { EyeIcon, GitPullRequestIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
@@ -8,12 +8,13 @@ import { timeAgo } from './time.ts'
 
 export type HomeTab = 'created' | 'review-requests' | 'kaizen'
 
-const DASHBOARD_KEY = 'kaizen.dashboard'
+const WORKSPACE_KEY = 'kaizen.workspace'
+const dashboardKey = (workspace: Workspace) => `kaizen.dashboard.${workspace}`
 
 // GitHub's search takes seconds, so the page renders the last answer at once and asks again behind it.
-function lastDashboard(): Dashboard | null {
+function lastDashboard(workspace: Workspace): Dashboard | null {
   try {
-    return JSON.parse(localStorage.getItem(DASHBOARD_KEY) ?? 'null')
+    return JSON.parse(localStorage.getItem(dashboardKey(workspace)) ?? 'null')
   } catch {
     return null
   }
@@ -82,16 +83,26 @@ function Section({ section, tab }: { section: DashboardSection; tab: 'created' |
   )
 }
 
-/** The home page: the user's open PRs on GitHub, and the PRs opened in Kaizen (`list`). */
+/** The home page: the user's open PRs on GitHub, and the PRs opened in Kaizen (`list`), in the workspace last picked. */
 export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; page: number; search: string } }) {
-  const [dashboard, setDashboard] = useState(lastDashboard)
+  const [workspace, setWorkspace] = useState<Workspace>(() =>
+    localStorage.getItem(WORKSPACE_KEY) === 'personal' ? 'personal' : 'work',
+  )
+  const [dashboard, setDashboard] = useState(() => lastDashboard(workspace))
   const [error, setError] = useState<string | null>(null)
+
+  function changeWorkspace(next: Workspace) {
+    localStorage.setItem(WORKSPACE_KEY, next)
+    setWorkspace(next)
+    setDashboard(lastDashboard(next))
+    setError(null)
+  }
 
   useEffect(() => {
     let current = true
-    api.getDashboard().then(
+    api.getDashboard(workspace).then(
       (next) => {
-        localStorage.setItem(DASHBOARD_KEY, JSON.stringify(next))
+        localStorage.setItem(dashboardKey(workspace), JSON.stringify(next))
         if (current) setDashboard(next)
       },
       (e: Error) => current && setError(e.message),
@@ -99,14 +110,17 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
     return () => {
       current = false
     }
-  }, [])
+  }, [workspace])
 
   const section = tab === 'created' ? dashboard?.created : dashboard?.reviewRequested
 
   return (
     <section>
       <nav className="tabs" aria-label="Pull requests">
-        <a className="tab" href="#/" aria-current={tab === 'created' ? 'page' : undefined}>
+        <a className="tab" href="#/" aria-current={tab === 'kaizen' ? 'page' : undefined}>
+          <IterationsIcon size={16} /> Opened in Kaizen
+        </a>
+        <a className="tab" href="#/created" aria-current={tab === 'created' ? 'page' : undefined}>
           <GitPullRequestIcon size={16} /> Created
           {dashboard && <span className="counter">{dashboard.created.total}</span>}
         </a>
@@ -114,13 +128,19 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
           <EyeIcon size={16} /> Review requests
           {dashboard && <span className="counter">{dashboard.reviewRequested.total}</span>}
         </a>
-        <a className="tab" href="#/kaizen" aria-current={tab === 'kaizen' ? 'page' : undefined}>
-          <IterationsIcon size={16} /> Opened in Kaizen
-        </a>
+        <div className="tabs-actions">
+          <div className="segmented" role="group" aria-label="Workspace">
+            {(['work', 'personal'] as const).map((w) => (
+              <button key={w} className="segmented-item" aria-pressed={workspace === w} onClick={() => changeWorkspace(w)}>
+                {w === 'work' ? 'Work' : 'Personal'}
+              </button>
+            ))}
+          </div>
+        </div>
       </nav>
 
       {tab === 'kaizen' ? (
-        <PullRequestList {...list} />
+        <PullRequestList {...list} workspace={workspace} />
       ) : (
         <>
           {error && <p className="flash flash-danger">Could not ask GitHub for your pull requests: {error}</p>}

@@ -1,5 +1,5 @@
 import { exec } from "./exec.ts";
-import type { Dashboard, DashboardSection, GitHubThread, Side } from "./types.ts";
+import type { Dashboard, DashboardSection, GitHubThread, Side, Workspace } from "./types.ts";
 
 const PR_URL =/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
 
@@ -147,10 +147,22 @@ export async function postThreadReply(threadId: string, body: string): Promise<s
   return JSON.parse(json).data.addPullRequestReviewThreadReply.comment.url;
 }
 
-const DASHBOARD_SEARCHES = {
-  created: "is:pr is:open archived:false author:@me sort:updated-desc",
-  reviewRequested: "is:pr is:open archived:false review-requested:@me sort:updated-desc",
-};
+let login: Promise<string> | null = null;
+
+/** The login of the user `gh` is signed in as, asked once per server. */
+export function fetchLogin(): Promise<string> {
+  login ??= gh(["api", "user", "--jq", ".login"]).then((out) => out.trim());
+  login.catch(() => (login = null));
+  return login;
+}
+
+function dashboardSearches(workspace: Workspace) {
+  const owner = workspace === "personal" ? "user:@me" : "-user:@me";
+  return {
+    created: `is:pr is:open archived:false author:@me ${owner} sort:updated-desc`,
+    reviewRequested: `is:pr is:open archived:false review-requested:@me ${owner} sort:updated-desc`,
+  };
+}
 
 const SEARCH_FIELDS = `
   issueCount
@@ -206,19 +218,23 @@ export function toSection(query: string, result: SearchResult, kaizenIds: Map<st
   };
 }
 
-/** Searches GitHub for the signed-in user's open PRs; `kaizenIdsOf` maps PR URLs to their Kaizen ids. */
-export async function fetchDashboard(kaizenIdsOf: (urls: string[]) => Map<string, number>): Promise<Dashboard> {
+/** Searches GitHub for the signed-in user's open PRs in `workspace`; `kaizenIdsOf` maps PR URLs to their Kaizen ids. */
+export async function fetchDashboard(
+  workspace: Workspace,
+  kaizenIdsOf: (urls: string[]) => Map<string, number>,
+): Promise<Dashboard> {
+  const searches = dashboardSearches(workspace);
   const json = await gh([
     "api", "graphql",
     "-f", `query=${DASHBOARD_QUERY}`,
-    "-f", `created=${DASHBOARD_SEARCHES.created}`,
-    "-f", `reviewRequested=${DASHBOARD_SEARCHES.reviewRequested}`,
+    "-f", `created=${searches.created}`,
+    "-f", `reviewRequested=${searches.reviewRequested}`,
   ]);
   const { created, reviewRequested } = JSON.parse(json).data as Record<keyof Dashboard, SearchResult>;
   const ids = kaizenIdsOf([...created.nodes, ...reviewRequested.nodes].map((n) => n.url));
   return {
-    created: toSection(DASHBOARD_SEARCHES.created, created, ids),
-    reviewRequested: toSection(DASHBOARD_SEARCHES.reviewRequested, reviewRequested, ids),
+    created: toSection(searches.created, created, ids),
+    reviewRequested: toSection(searches.reviewRequested, reviewRequested, ids),
   };
 }
 

@@ -37,7 +37,7 @@ export default function App() {
   const params = new URLSearchParams(query)
   const focusComment = Number(params.get('comment')) || null
   const focusThread = params.get('thread')
-  const homeTab: HomeTab = path === '#/review-requests' ? 'review-requests' : path === '#/kaizen' ? 'kaizen' : 'created'
+  const homeTab: HomeTab = path === '#/created' ? 'created' : path === '#/review-requests' ? 'review-requests' : 'kaizen'
 
   useEffect(() => {
     if (prId === null) {
