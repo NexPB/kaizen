@@ -1,0 +1,35 @@
+web/src/index.css
+  s_c05c365388fdba::t_adb90525a0e39e 223,744-753
+web/src/findings.ts
+  s_c05c365388fdba::t_dd89d404536ab7 1-45
+web/src/api.ts
+  s_c05c365388fdba::t_c328e59a97d09e 50
+notes/kaizen.md
+  s_c05c365388fdba::t_68ab3f424ea802 36-37
+DESIGN.md
+  s_c05c365388fdba::t_24753382bfd525 183
+web/src/Discussion.tsx
+  s_c05c365388fdba::t_b4d2a2755774ec 1,5-6,27-37,39,136-141,149-157,205-211,225-285
+  s_c05c365388fdba::t_2d037ecbbda451 286
+web/src/PullRequestView.tsx
+  s_c05c365388fdba::t_ee99d9e2f1cf7c 31,321-327
+  s_c05c365388fdba::t_742c39bf07a164 205-211
+server/src/index.ts
+  s_c05c365388fdba::t_498bee48769ae3 287,289-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d83e5afbd3da28c8529a4c4e7c4125bde8b416bc",
+  "prompts": {},
+  "sessions": {
+    "s_c05c365388fdba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a54f44bd-705c-4897-a932-6f5b50c452c1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
