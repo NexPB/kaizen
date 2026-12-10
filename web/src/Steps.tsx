@@ -100,7 +100,7 @@ function summarize(events: RunEvent[]): string {
 }
 
 /** One tool call: an icon and a verb, then its argument on one line; `refused` marks a call permissions denied. */
-export const ToolCall = memo(function ToolCall({ text, refused }: { text: string; refused?: boolean }) {
+const ToolCall = memo(function ToolCall({ text, refused }: { text: string; refused?: boolean }) {
   const { tool, arg } = parseCall(text)
   const Glyph = tool.icon
   return (
@@ -137,11 +137,23 @@ export function Steps({ events, refused, live }: StepsProps) {
     if (live && el && following.current) el.scrollTop = el.scrollHeight
   }, [events.length, live])
 
+  const refusedCalls = events.filter((e) => e.kind === 'tool' && refused.has(e.text)).length
+
   return (
     <details className="steps" open={live}>
       <summary>
         <ChevronRightIcon size={16} className="steps-chevron" />
-        {summarize(events)}
+        <span>
+          {summarize(events)}
+          {refusedCalls > 0 && (
+            <>
+              {' · '}
+              <span className="steps-refused">
+                {refusedCalls} {refusedCalls === 1 ? 'call' : 'calls'} refused
+              </span>
+            </>
+          )}
+        </span>
       </summary>
       <ol
         ref={list}

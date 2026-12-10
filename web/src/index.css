@@ -608,8 +608,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   overflow-wrap: anywhere;
 }
 .step-text:not(:first-child) { margin-top: var(--base-size-4); border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
-.flash-details { flex-basis: 100%; min-width: 0; padding-left: var(--base-size-28); }
-.flash-details summary { color: var(--fgColor-default); }
+.steps-refused { color: var(--fgColor-attention); }
 
 .steps .checks {
   padding: 0;

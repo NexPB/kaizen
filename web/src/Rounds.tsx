@@ -1,6 +1,5 @@
 import type { AgentRun, AgentRunDetail, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
 import {
-  AlertIcon,
   CheckCircleFillIcon,
   ChevronRightIcon,
   CommentIcon,
@@ -21,7 +20,7 @@ import { CommentBox, type GitHubReply } from './Comment.tsx'
 import { GitHubReplies } from './GitHubReplies.tsx'
 import { hasCommits, tipRunId } from './runs.ts'
 import { Markdown } from './Markdown.tsx'
-import { Steps, ToolCall } from './Steps.tsx'
+import { Steps } from './Steps.tsx'
 import { Text } from './Text.tsx'
 import { toast } from './toast.ts'
 import { duration, timeAgo } from './time.ts'
@@ -137,8 +136,7 @@ function Round(props: RoundProps) {
   const detail = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
-  const refused = shown.events.filter((e) => e.kind === 'refused')
-  const refusedTexts = new Set(refused.map((e) => e.text))
+  const refused = new Set(shown.events.filter((e) => e.kind === 'refused').map((e) => e.text))
   const steps = shown.events.filter((e) => e.kind === 'tool' || (e.kind === 'text' && e.text !== shown.result))
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
@@ -211,27 +209,7 @@ function Round(props: RoundProps) {
                 </span>
               </p>
             )}
-            {refused.length > 0 && (
-              <div className="flash flash-attention">
-                <AlertIcon size={16} />
-                <span className="flash-message">
-                  Permissions refused {plural(refused.length, 'tool call')}. Allow the ones the agent needs in the
-                  repository&apos;s <code>.claude/settings.json</code>.
-                </span>
-                <details className="steps flash-details">
-                  <summary>
-                    <ChevronRightIcon size={16} className="steps-chevron" />
-                    Show the refused calls
-                  </summary>
-                  <ol className="step-list">
-                    {refused.map((e) => <ToolCall key={e.seq} text={e.text} />)}
-                  </ol>
-                </details>
-              </div>
-            )}
-            {steps.length > 0 && (
-              <Steps events={steps} refused={refusedTexts} live={shown.status === 'running'} />
-            )}
+            {steps.length > 0 && <Steps events={steps} refused={refused} live={shown.status === 'running'} />}
             {shown.result && (
               <article className="comment comment-agent">
                 <header className="comment-header">

@@ -227,15 +227,6 @@ function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findin
             {live ? `is replying · ${duration(turn.ask.at)}` : failed ? 'could not reply' : 'replied'}
           </span>
         </div>
-        {refused.size > 0 && (
-          <p className="flash flash-attention">
-            <AlertIcon size={16} />
-            <span className="flash-message">
-              Permissions refused {refused.size === 1 ? 'a tool call' : `${refused.size} tool calls`}. The review only
-              reads the code.
-            </span>
-          </p>
-        )}
         {shownSteps.length > 0 && <Steps events={shownSteps} refused={refused} live={live} />}
         {answer && (
           <article className="comment comment-agent">
