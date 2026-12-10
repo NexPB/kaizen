@@ -155,13 +155,20 @@ export type CommitDetail = { runId: number; commit: RunCommit; files: FileDiff[]
 
 export type ReplyAction = "changed" | "no_change" | "declined";
 
-/** What the agent reported doing with one comment in one run. `commits` holds full SHAs and is empty unless `changed`. */
+/**
+ * What the agent reported doing with one comment in one run. `commits` holds full SHAs and is empty unless `changed`.
+ * `githubReplyUrl` links the reply the reviewer posted from it to the comment's GitHub thread, null until posted.
+ */
 export type CommentReply = {
   commentId: number;
   action: ReplyAction;
   reason: string;
   commits: string[];
+  githubReplyUrl: string | null;
 };
+
+/** A reply as the agent reports it, before the reviewer can post it. */
+export type AgentReport = Omit<CommentReply, "githubReplyUrl">;
 
 /** `commits` lists the run's commits oldest first, read from its worktree. */
 export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[]; replies: CommentReply[] };

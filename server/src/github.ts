@@ -133,6 +133,20 @@ export async function fetchReviewThreads({ owner, repo, number }: PullRequestRef
   return toThreads(JSON.parse(json).data.repository.pullRequest.reviewThreads.nodes);
 }
 
+const REPLY_MUTATION = `
+  mutation($thread: ID!, $body: String!) {
+    addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) {
+      comment { url }
+    }
+  }
+`;
+
+/** Posts `body` as a reply to review thread `threadId`, as the user `gh` is signed in as; returns the reply's URL. */
+export async function postThreadReply(threadId: string, body: string): Promise<string> {
+  const json = await gh(["api", "graphql", "-f", `query=${REPLY_MUTATION}`, "-f", `thread=${threadId}`, "-f", `body=${body}`]);
+  return JSON.parse(json).data.addPullRequestReviewThreadReply.comment.url;
+}
+
 export function fetchPullRequestDiff(ref: PullRequestRef): Promise<string> {
   return gh(["pr", "diff", canonicalUrl(ref)]);
 }

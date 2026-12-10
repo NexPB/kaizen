@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentRunDetail,
+  CommentReply,
   CommitDetail,
   FileDiff,
   GitHubThread,
@@ -54,6 +55,9 @@ export const api = {
   pushRun: (id: number) => request<AgentRun>(`/runs/${id}/push`, { method: 'POST' }),
   discardRun: (id: number) => request<AgentRun>(`/runs/${id}/discard`, { method: 'POST' }),
   stopRun: (id: number) => request<AgentRun>(`/runs/${id}/stop`, { method: 'POST' }),
+  /** Posts `body` to the GitHub thread that comment `commentId` was made from, as its reply from run `runId`. */
+  replyOnGitHub: (runId: number, commentId: number, body: string) =>
+    request<CommentReply>(`/runs/${runId}/replies/${commentId}/github`, { method: 'POST', body: JSON.stringify({ body }) }),
   getRunFiles: (id: number) => request<FileDiff[]>(`/runs/${id}/files`),
   addRunComment: (runId: number, comment: NewReviewComment) =>
     request<ReviewComment>(`/runs/${runId}/comments`, {

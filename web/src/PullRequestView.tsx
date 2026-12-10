@@ -132,6 +132,10 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     loadWorktree()
   }, [id, loadWorktree])
 
+  const reloadThreads = useCallback(() => {
+    api.getGitHubThreads(id).then(setGitHubThreads, (e: Error) => setThreadsError(e.message))
+  }, [id])
+
   // Resolved threads need no work, and outdated ones have no line in the diff.
   const openThreads = useMemo(() => (githubThreads ?? []).filter((t) => !t.resolved && !t.outdated), [githubThreads])
 
@@ -287,6 +291,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onDelete={deleteComment}
           onRunFinished={refresh}
           onReviewed={reload}
+          onRepliedOnGitHub={reloadThreads}
         />
       ) : tab === 'reviews' ? (
         <Reviews prId={id} threads={githubThreads} comments={comments} roundOf={roundOf} onAdd={addThreadComment} />

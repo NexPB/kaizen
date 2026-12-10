@@ -29,7 +29,7 @@ import {
   fetchReviewThreads,
   parsePullRequestUrl,
 } from "./github.ts";
-import { approveAndPush, discard, discardUncommitted, isReviewing, ReviewError } from "./review.ts";
+import { approveAndPush, discard, discardUncommitted, isReviewing, replyOnGitHub, ReviewError } from "./review.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
   AgentRun,
@@ -95,7 +95,7 @@ async function findCommit(prId: number, sha: string): Promise<{ run: AgentRun; c
   return null;
 }
 
-async function review(action: () => Promise<AgentRun>): Promise<Response> {
+async function review(action: () => Promise<unknown>): Promise<Response> {
   try {
     return Response.json(await action());
   } catch (e) {
@@ -331,6 +331,13 @@ const server = Bun.serve({
     },
     "/api/runs/:id/discard": {
       POST: (req) => review(() => discard(Number(req.params.id))),
+    },
+    "/api/runs/:id/replies/:commentId/github": {
+      POST: async (req) => {
+        const { body } = (await req.json()) as { body?: unknown };
+        if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
+        return review(() => replyOnGitHub(Number(req.params.id), Number(req.params.commentId), body.trim()));
+      },
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {

@@ -15,9 +15,9 @@ import {
   TrashIcon,
   XCircleFillIcon,
 } from '@primer/octicons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { api } from './api.ts'
-import { CommentBox } from './Comment.tsx'
+import { CommentBox, type GitHubReply } from './Comment.tsx'
 import { Markdown } from './Markdown.tsx'
 import { Steps, ToolCall } from './Steps.tsx'
 import { Text } from './Text.tsx'
@@ -26,6 +26,7 @@ import { duration, timeAgo } from './time.ts'
 /**
  * `showPending` shows the next round, empty or not, after the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
+ * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
  */
 type Props = {
   prId: number
@@ -37,10 +38,12 @@ type Props = {
   onDelete: (id: number) => void
   onRunFinished: () => void
   onReviewed: () => void
+  onRepliedOnGitHub: () => void
 }
 
 export function Rounds(props: Props) {
-  const { prId, showPending, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed } = props
+  const { prId, showPending, headRef, runs, comments, roundOf, onDelete, onRunFinished, onReviewed, onRepliedOnGitHub } =
+    props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   // Rounds stack on one branch, so only the latest unreviewed round's commits are the worktree's HEAD.
@@ -72,6 +75,7 @@ export function Rounds(props: Props) {
               : null
           }
           onFinished={onRunFinished}
+          onRepliedOnGitHub={onRepliedOnGitHub}
         />
       ))}
       {showPending && (
@@ -115,10 +119,11 @@ type RoundProps = {
   hrefOf: (comment: ReviewComment) => string
   review: Review | null
   onFinished: () => void
+  onRepliedOnGitHub: () => void
 }
 
-function Round({ prId, number, run, comments, hrefOf, review, onFinished }: RoundProps) {
-  const detail = useRunDetail(run, onFinished)
+function Round({ prId, number, run, comments, hrefOf, review, onFinished, onRepliedOnGitHub }: RoundProps) {
+  const [detail, setDetail] = useRunDetail(run, onFinished)
   const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [] }
   const setup = shown.events.filter((e) => e.kind === 'setup')
   const refused = shown.events.filter((e) => e.kind === 'refused')
@@ -127,6 +132,22 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
   // Until the agent logs its first event, the run is still in setup, or failed there.
   const inSetup = shown.events.at(-1)?.kind === 'setup' && shown.status !== 'succeeded'
   const changed = hasCommits(shown)
+
+  function githubReply(commentId: number): GitHubReply | undefined {
+    const reply = detail?.replies.find((r) => r.commentId === commentId)
+    if (!reply || run.outcome === 'discarded') return undefined
+    return {
+      blocker:
+        reply.action === 'changed' && run.outcome !== 'pushed'
+          ? 'Push the round first, so the reviewer on GitHub can see its commits'
+          : undefined,
+      onPost: async (body) => {
+        const posted = await api.replyOnGitHub(run.id, commentId, body)
+        setDetail((d) => d && { ...d, replies: d.replies.map((r) => (r.commentId === commentId ? posted : r)) })
+        onRepliedOnGitHub()
+      },
+    }
+  }
 
   return (
     <div className="round">
@@ -159,6 +180,7 @@ function Round({ prId, number, run, comments, hrefOf, review, onFinished }: Roun
               comment={c}
               locationHref={hrefOf(c)}
               reply={detail?.replies.find((r) => r.commentId === c.id)}
+              githubReply={githubReply(c.id)}
             />
           </TimelineItem>
         ))}
@@ -417,7 +439,10 @@ function RunStatus({ status }: { status: AgentRun['status'] }) {
   return <span className="label label-danger">Failed</span>
 }
 
-function useRunDetail(run: AgentRun, onFinished: () => void): AgentRunDetail | null {
+function useRunDetail(
+  run: AgentRun,
+  onFinished: () => void,
+): [AgentRunDetail | null, Dispatch<SetStateAction<AgentRunDetail | null>>] {
   const [detail, setDetail] = useState<AgentRunDetail | null>(null)
 
   useEffect(() => {
@@ -437,7 +462,7 @@ function useRunDetail(run: AgentRun, onFinished: () => void): AgentRunDetail | n
     }
   }, [run.id, run.status, onFinished])
 
-  return detail
+  return [detail, setDetail]
 }
 
 type PendingRoundProps = {

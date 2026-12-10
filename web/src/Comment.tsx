@@ -1,14 +1,16 @@
 import type { CommentReply, GitHubThread, ReplyAction, ReviewComment } from '@kaizen/server/types'
-import { HubotIcon, MarkGithubIcon, TrashIcon } from '@primer/octicons-react'
+import { HubotIcon, LinkExternalIcon, MarkGithubIcon, ReplyIcon, TrashIcon } from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
+import { draftGitHubReply } from './thread.ts'
 import { timeAgo } from './time.ts'
 
 /**
  * `roundOf` shows which round a comment belongs to; leave it out where the round is already on screen.
  * `locationHref` shows the comment's file and line, linked to the diff it was made on.
  * `reply` shows what the agent reported doing with the comment, under it in the same box.
+ * `githubReply` lets the reviewer post `reply` to the GitHub thread the comment was made from.
  */
 type CommentBoxProps = {
   comment: ReviewComment
@@ -16,10 +18,11 @@ type CommentBoxProps = {
   locationHref?: string
   focused?: boolean
   reply?: CommentReply
+  githubReply?: GitHubReply
   onDelete?: (id: number) => void
 }
 
-export function CommentBox({ comment, roundOf, locationHref, focused, reply, onDelete }: CommentBoxProps) {
+export function CommentBox({ comment, roundOf, locationHref, focused, reply, githubReply, onDelete }: CommentBoxProps) {
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
   return (
@@ -62,7 +65,7 @@ export function CommentBox({ comment, roundOf, locationHref, focused, reply, onD
         )}
       </header>
       <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
-      {reply && <AgentReply reply={reply} />}
+      {reply && <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} />}
     </article>
   )
 }
@@ -150,7 +153,12 @@ const ACTION_LABELS: Record<ReplyAction, ReactNode> = {
   declined: <span className="label label-attention">Declined</span>,
 }
 
-function AgentReply({ reply }: { reply: CommentReply }) {
+/** `blocker` says why the reply cannot be posted yet; `onPost` posts the reviewer's text. */
+export type GitHubReply = { blocker: string | undefined; onPost: (body: string) => Promise<void> }
+
+function AgentReply({ reply, github }: { reply: CommentReply; github: GitHubReply | undefined }) {
+  const [composing, setComposing] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
   return (
     <div className="comment-reply">
       <div className="comment-meta">
@@ -170,6 +178,44 @@ function AgentReply({ reply }: { reply: CommentReply }) {
         )}
       </div>
       <div className="markdown"><Markdown>{reply.reason}</Markdown></div>
+      {reply.githubReplyUrl ? (
+        <a className="comment-github-reply" href={reply.githubReplyUrl} target="_blank" rel="noreferrer">
+          <MarkGithubIcon size={16} />
+          Replied on GitHub
+          <LinkExternalIcon size={12} />
+        </a>
+      ) : (
+        github &&
+        (composing ? (
+          <div className="comment-github-composer">
+            <Composer
+              range={null}
+              initialBody={draft ?? draftGitHubReply(reply)}
+              onBody={setDraft}
+              onSubmit={async (body) => {
+                await github.onPost(body)
+                setComposing(false)
+              }}
+              onCancel={() => setComposing(false)}
+              placeholder="Reply on GitHub"
+              submitLabel="Post reply"
+              submittingLabel="Posting…"
+            />
+          </div>
+        ) : (
+          <div className="comment-actions">
+            <button
+              className="btn btn-sm"
+              disabled={!!github.blocker}
+              title={github.blocker}
+              onClick={() => setComposing(true)}
+            >
+              <ReplyIcon size={16} />
+              Reply on GitHub
+            </button>
+          </div>
+        ))
+      )}
     </div>
   )
 }
@@ -182,9 +228,14 @@ type ComposerProps = {
   onBody: (body: string) => void
   onSubmit: (body: string) => Promise<void>
   onCancel: () => void
+  placeholder?: string
+  submitLabel?: string
+  submittingLabel?: string
 }
 
-export function Composer({ range, initialBody, onBody, onSubmit, onCancel }: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const { range, initialBody, onBody, onSubmit, onCancel } = props
+  const { placeholder = 'Leave a comment for the agent', submitLabel = 'Add comment', submittingLabel = 'Adding…' } = props
   const [body, setBody] = useState(initialBody)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -233,15 +284,15 @@ export function Composer({ range, initialBody, onBody, onSubmit, onCancel }: Com
         }}
         onKeyDown={onKeyDown}
         ref={textarea}
-        placeholder="Leave a comment for the agent"
+        placeholder={placeholder}
         aria-label="Comment"
       />
       {error && <p className="inline-error">{error}</p>}
       <div className="composer-actions">
-        <span className="composer-hint">⌘↵ to add · Esc to cancel</span>
+        <span className="composer-hint">⌘↵ to {submitLabel.toLowerCase()} · Esc to cancel</span>
         <button className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn btn-primary" disabled={saving || !body.trim()} onClick={submit}>
-          {saving ? 'Adding…' : 'Add comment'}
+          {saving ? submittingLabel : submitLabel}
         </button>
       </div>
     </div>

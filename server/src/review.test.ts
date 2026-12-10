@@ -9,6 +9,7 @@ import {
   listCommentRuns,
   listComments,
   listReplies,
+  markPushed,
   recordReplies,
   setRunStartSha,
   startRun,
@@ -16,7 +17,7 @@ import {
 } from "./db.ts";
 import { worktreePathFor } from "./agent.ts";
 import { git, headSha, uncommittedPaths } from "./git.ts";
-import { approveAndPush, discard, discardUncommitted, ReviewError } from "./review.ts";
+import { approveAndPush, discard, discardUncommitted, replyOnGitHub, ReviewError } from "./review.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -156,8 +157,50 @@ test("a run's replies are kept on the attempt they describe", async () => {
     { commentId: b!.id, action: "declined", reason: "Not in this run.", commits: [] },
   ]);
 
-  expect(listReplies(round2.id)).toEqual([{ commentId: c!.id, action: "changed", reason: "Done.", commits: [round2.end] }]);
+  expect(listReplies(round2.id)).toEqual([
+    { commentId: c!.id, action: "changed", reason: "Done.", commits: [round2.end], githubReplyUrl: null },
+  ]);
   expect(listReplies(round1.id)).toEqual([]);
+});
+
+test("posts a reply to a GitHub thread once, and a changed one only after the push", async () => {
+  const number = nextNumber++;
+  const pr = upsertPullRequest(
+    `https://github.com/o/r/pull/${number}`,
+    { owner: "o", repo: "r", number },
+    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "h" },
+  );
+  const line = { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" } as const;
+  const fixed = insertComment(pr, { ...line, githubThreadId: "PRRT_fixed" });
+  const kept = insertComment(pr, { ...line, githubThreadId: "PRRT_kept" });
+  const own = insertComment(pr, line);
+  const { run } = startRun(pr.id, "/nowhere")!;
+  setRunStartSha(run.id, "s");
+  finishRun(run.id, { status: "succeeded", endSha: "e", result: null, error: null });
+  recordReplies(run.id, [
+    { commentId: fixed.id, action: "changed", reason: "Done.", commits: ["e"] },
+    { commentId: kept.id, action: "declined", reason: "No.", commits: [] },
+    { commentId: own.id, action: "no_change", reason: "Fine.", commits: [] },
+  ]);
+  const posted: [string, string][] = [];
+  const post = async (thread: string, body: string) => {
+    posted.push([thread, body]);
+    return `https://github.com/r#${thread}`;
+  };
+
+  expect((await refusal(replyOnGitHub(run.id, fixed.id, "Fixed", post))).message).toStartWith("Push the round first");
+  expect((await refusal(replyOnGitHub(run.id, own.id, "Fine", post))).status).toBe(409);
+  expect((await replyOnGitHub(run.id, kept.id, "No", post)).githubReplyUrl).toBe("https://github.com/r#PRRT_kept");
+  markPushed(run.id);
+  await replyOnGitHub(run.id, fixed.id, "Fixed", post);
+  expect((await refusal(replyOnGitHub(run.id, fixed.id, "Again", post))).status).toBe(409);
+
+  expect(posted).toEqual([["PRRT_kept", "No"], ["PRRT_fixed", "Fixed"]]);
+  expect(listReplies(run.id).map((r) => r.githubReplyUrl)).toEqual([
+    "https://github.com/r#PRRT_fixed",
+    "https://github.com/r#PRRT_kept",
+    null,
+  ]);
 });
 
 test("discarding uncommitted changes clears edits and untracked files, and keeps commits and ignored files", async () => {

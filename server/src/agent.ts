@@ -12,8 +12,8 @@ import {
 import { exec } from "./exec.ts";
 import { DivergedError, headSha, listCommits, prepareWorktree, resetWorktree, seedIgnored } from "./git.ts";
 import type {
+  AgentReport,
   AgentRun,
-  CommentReply,
   PullRequest,
   ReplyAction,
   Repo,
@@ -178,6 +178,8 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
     "",
     "Do not push. Report on every comment by its # id: `changed` with the SHAs of the commits you made for it,",
     "or `no_change` or `declined` with no commits, and a reason of one or two sentences.",
+    "The reviewer can post a reason as a reply to the comment's author on GitHub: write it to that author,",
+    "in ASD-STE100 Simplified Technical English.",
   ].join("\n");
 }
 
@@ -213,11 +215,11 @@ export function parseReport(
   report: unknown,
   sentIds: number[],
   made: string[],
-): { replies: CommentReply[]; problems: string[] } {
+): { replies: AgentReport[]; problems: string[] } {
   const entries = (report as { comments?: unknown } | null)?.comments;
   if (!Array.isArray(entries)) return { replies: [], problems: ["The agent's report has no comments list"] };
 
-  const replies: CommentReply[] = [];
+  const replies: AgentReport[] = [];
   const problems: string[] = [];
   const reported = new Set<unknown>();
   for (const entry of entries as Record<string, unknown>[]) {
@@ -238,7 +240,7 @@ function checkEntry(
   sentIds: number[],
   made: string[],
   reported: Set<unknown>,
-): CommentReply | string {
+): AgentReport | string {
   if (typeof id !== "number" || !sentIds.includes(id)) return "no such comment in this round";
   if (reported.has(id)) return "reported twice";
   if (!ACTIONS.includes(action as ReplyAction)) return `unknown action ${String(action)}`;

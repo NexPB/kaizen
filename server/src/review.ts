@@ -1,8 +1,18 @@
 import { existsSync } from "node:fs";
 import { worktreePathFor } from "./agent.ts";
-import { getPullRequest, getRun, listRuns, markDiscarded, markPushed } from "./db.ts";
+import {
+  getComment,
+  getPullRequest,
+  getReply,
+  getRun,
+  listRuns,
+  markDiscarded,
+  markPushed,
+  recordGitHubReply,
+} from "./db.ts";
 import { headSha, pushFastForward, RemoteMovedError, resetWorktree } from "./git.ts";
-import type { AgentRun, PullRequest } from "./types.ts";
+import { postThreadReply } from "./github.ts";
+import type { AgentRun, CommentReply, PullRequest } from "./types.ts";
 
 /** `status` is the HTTP status that fits the refusal. */
 export class ReviewError extends Error {
@@ -58,6 +68,39 @@ export async function discardUncommitted(pr: PullRequest): Promise<void> {
   } finally {
     busy.delete(pr.id);
   }
+}
+
+const posting = new Set<string>();
+
+/**
+ * Posts `body` to the GitHub thread that comment `commentId` was made from, as the reply to what run `runId` did with it.
+ * Refuses a reply that names commits until the round is pushed, because the thread's author cannot see them before.
+ */
+export async function replyOnGitHub(
+  runId: number,
+  commentId: number,
+  body: string,
+  post: typeof postThreadReply = postThreadReply,
+): Promise<CommentReply> {
+  const run = getRun(runId);
+  const reply = getReply(runId, commentId);
+  const threadId = getComment(commentId)?.githubThreadId;
+  if (!run || !reply) throw new ReviewError("The agent did not report on that comment in that round", 404);
+  if (!threadId) throw new ReviewError("The comment was not made from a GitHub thread", 409);
+  if (reply.githubReplyUrl) throw new ReviewError("The reply is already on GitHub", 409);
+  if (run.outcome === "discarded") throw new ReviewError("The round was discarded", 409);
+  if (reply.action === "changed" && run.outcome !== "pushed") {
+    throw new ReviewError("Push the round first: the thread's author cannot see its commits yet", 409);
+  }
+  const key = `${runId}:${commentId}`;
+  if (posting.has(key)) throw new ReviewError("The reply is being posted", 409);
+  posting.add(key);
+  try {
+    recordGitHubReply(runId, commentId, await post(threadId, body));
+  } finally {
+    posting.delete(key);
+  }
+  return getReply(runId, commentId)!;
 }
 
 /** Runs `action` on an unreviewed round whose last commit is the worktree's HEAD, one action per PR at a time. */

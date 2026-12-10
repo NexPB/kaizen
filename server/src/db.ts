@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import type { PullRequestMeta, PullRequestRef } from "./github.ts";
 import type {
   AgentRun,
+  AgentReport,
   AgentRunDetail,
   CommentReply,
   NewReviewComment,
@@ -120,6 +121,7 @@ addColumn("review_comments", "github_thread_id", "TEXT");
 addColumn("comment_runs", "action", "TEXT CHECK (action IN ('changed', 'no_change', 'declined'))");
 addColumn("comment_runs", "reason", "TEXT");
 addColumn("comment_runs", "commits", "TEXT");
+addColumn("comment_runs", "github_reply_url", "TEXT");
 
 // One row per change the reviewer marked viewed, so a file's later change is unviewed until marked again.
 db.run(`
@@ -441,18 +443,46 @@ export function getRunDetail(id: number): Omit<AgentRunDetail, "commits"> | null
   return { ...toRun(row), events, replies: listReplies(id) };
 }
 
-type ReplyRow = { comment_id: number; action: ReplyAction; reason: string; commits: string };
+type ReplyRow = { comment_id: number; action: ReplyAction; reason: string; commits: string; github_reply_url: string | null };
+
+const toReply = (r: ReplyRow): CommentReply => ({
+  commentId: r.comment_id,
+  action: r.action,
+  reason: r.reason,
+  commits: JSON.parse(r.commits),
+  githubReplyUrl: r.github_reply_url,
+});
+
+const REPLY_COLUMNS = "comment_id, action, reason, commits, github_reply_url";
 
 export function listReplies(runId: number): CommentReply[] {
   return db
     .query<ReplyRow, [number]>(
-      "SELECT comment_id, action, reason, commits FROM comment_runs WHERE run_id = ? AND action IS NOT NULL ORDER BY comment_id",
+      `SELECT ${REPLY_COLUMNS} FROM comment_runs WHERE run_id = ? AND action IS NOT NULL ORDER BY comment_id`,
     )
     .all(runId)
-    .map((r) => ({ commentId: r.comment_id, action: r.action, reason: r.reason, commits: JSON.parse(r.commits) }));
+    .map(toReply);
 }
 
-export function recordReplies(runId: number, replies: CommentReply[]): void {
+export function getReply(runId: number, commentId: number): CommentReply | null {
+  const row = db
+    .query<ReplyRow, [number, number]>(
+      `SELECT ${REPLY_COLUMNS} FROM comment_runs WHERE run_id = ? AND comment_id = ? AND action IS NOT NULL`,
+    )
+    .get(runId, commentId);
+  return row ? toReply(row) : null;
+}
+
+export function recordGitHubReply(runId: number, commentId: number, url: string): void {
+  db.run("UPDATE comment_runs SET github_reply_url = ? WHERE run_id = ? AND comment_id = ?", [url, runId, commentId]);
+}
+
+export function getComment(id: number): ReviewComment | null {
+  const row = db.query<CommentRow, [number]>("SELECT * FROM review_comments WHERE id = ?").get(id);
+  return row ? toComment(row) : null;
+}
+
+export function recordReplies(runId: number, replies: AgentReport[]): void {
   const update = db.query<unknown, Params>(
     "UPDATE comment_runs SET action = $action, reason = $reason, commits = $commits WHERE comment_id = $commentId AND run_id = $runId",
   );
