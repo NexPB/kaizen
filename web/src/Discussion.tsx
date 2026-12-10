@@ -1,7 +1,9 @@
-import type { Discussion as DiscussionData, DiscussionEvent, RunEvent } from '@kaizen/server/types'
+import type { Discussion as DiscussionData, DiscussionEvent, ReviewComment, RunEvent } from '@kaizen/server/types'
 import { AlertIcon, CodeReviewIcon, HubotIcon, PersonIcon } from '@primer/octicons-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { api } from './api.ts'
+import { Composer } from './Comment.tsx'
+import { splitFindings, type Finding } from './findings.ts'
 import { Markdown } from './Markdown.tsx'
 import { TimelineItem } from './Rounds.tsx'
 import { Steps } from './Steps.tsx'
@@ -22,10 +24,19 @@ function toTurns(events: DiscussionEvent[]): Turn[] {
 
 const isStep = (e: DiscussionEvent): e is RunEvent & DiscussionEvent => e.kind === 'text' || e.kind === 'tool'
 
-/** The PR's last discussion with the agent, which `/code-review` starts; `blocker` says why none can start. */
-type Props = { prId: number; blocker: string | undefined }
+/**
+ * The PR's last discussion with the agent, which `/code-review` starts; `blocker` says why none can start.
+ * `onAddFinding` saves a pending comment on a finding's lines at `headSha`, the commit the review read.
+ */
+type Props = {
+  prId: number
+  blocker: string | undefined
+  comments: ReviewComment[]
+  roundOf: (runId: number) => number
+  onAddFinding: (finding: Finding, headSha: string, body: string) => Promise<void>
+}
 
-export function Discussion({ prId, blocker }: Props) {
+export function Discussion({ prId, blocker, comments, roundOf, onAddFinding }: Props) {
   const [discussion, setDiscussion] = useState<DiscussionData | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const discussionId = discussion?.id
@@ -122,7 +133,12 @@ export function Discussion({ prId, blocker }: Props) {
       </div>
       <div className="timeline">
         {turns.map((turn, i) => (
-          <TurnItems key={turn.ask.seq} turn={turn} live={running && i === turns.length - 1} />
+          <TurnItems
+            key={turn.ask.seq}
+            turn={turn}
+            live={running && i === turns.length - 1}
+            findings={{ prId, headSha: discussion.headSha, comments, roundOf, onAdd: onAddFinding }}
+          />
         ))}
       </div>
       <Ask blocker={running ? 'The agent is still replying' : undefined} onAsk={askQuestion} />
@@ -130,7 +146,15 @@ export function Discussion({ prId, blocker }: Props) {
   )
 }
 
-function TurnItems({ turn, live }: { turn: Turn; live: boolean }) {
+type FindingsContext = {
+  prId: number
+  headSha: string
+  comments: ReviewComment[]
+  roundOf: (runId: number) => number
+  onAdd: Props['onAddFinding']
+}
+
+function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findings: FindingsContext }) {
   const steps = turn.events.filter(isStep)
   const refused = new Set(turn.events.filter((e) => e.kind === 'refused').map((e) => e.text))
   const failed = turn.events.find((e) => e.kind === 'error')
@@ -178,7 +202,13 @@ function TurnItems({ turn, live }: { turn: Turn; live: boolean }) {
             <header className="comment-header">
               <div className="comment-meta"><strong>Agent</strong></div>
             </header>
-            <div className="comment-body markdown"><Markdown>{answer.text}</Markdown></div>
+            {splitFindings(answer.text).map((segment, i) =>
+              'finding' in segment ? (
+                <FindingItem key={i} finding={segment.finding} context={findings} />
+              ) : (
+                <div key={i} className="comment-body markdown"><Markdown>{segment.markdown}</Markdown></div>
+              ),
+            )}
           </article>
         )}
         {failed && (
@@ -189,6 +219,68 @@ function TurnItems({ turn, live }: { turn: Turn; live: boolean }) {
         )}
       </TimelineItem>
     </>
+  )
+}
+
+const SEVERITY_LABELS: Record<string, string> = {
+  Important: 'label-danger',
+  'Pre-existing': 'label-done',
+}
+
+function FindingItem({ finding, context }: { finding: Finding; context: FindingsContext }) {
+  const { prId, headSha, comments, roundOf, onAdd } = context
+  const [composing, setComposing] = useState(false)
+  const added = comments.find(
+    (c) =>
+      c.baseSha === null &&
+      c.commitSha === headSha &&
+      c.path === finding.path &&
+      c.side === 'new' &&
+      c.line === finding.line,
+  )
+  const lines = finding.startLine === null ? `${finding.line}` : `${finding.startLine}-${finding.line}`
+  const place = <code>{finding.path}:{lines}</code>
+
+  async function add(body: string) {
+    await onAdd(finding, headSha, body)
+    setComposing(false)
+  }
+
+  return (
+    <div className="finding">
+      <div className="finding-head">
+        <span className={`label ${SEVERITY_LABELS[finding.severity] ?? ''}`}>{finding.severity}</span>
+        {added ? (
+          <a href={`#/prs/${prId}/files?comment=${added.id}`} title="Show the comment in the diff">{place}</a>
+        ) : (
+          place
+        )}
+        {added &&
+          (added.runId === null ? (
+            <span className="label label-attention">Pending</span>
+          ) : (
+            <span className="label">Round {roundOf(added.runId)}</span>
+          ))}
+        {!added && !composing && (
+          <button className="btn btn-sm finding-add" onClick={() => setComposing(true)}>
+            <HubotIcon size={16} />
+            Add to next round
+          </button>
+        )}
+      </div>
+      <div className="markdown"><Markdown>{finding.text}</Markdown></div>
+      {composing && (
+        <div className="finding-composer">
+          <Composer
+            range={null}
+            initialBody={`${finding.text}\n`}
+            onBody={() => {}}
+            onSubmit={add}
+            onCancel={() => setComposing(false)}
+          />
+        </div>
+      )}
+    </div>
   )
 }
 

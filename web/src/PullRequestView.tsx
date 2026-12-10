@@ -28,6 +28,7 @@ import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import { Discussion } from './Discussion.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
+import type { Finding } from './findings.ts'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
 import { Rounds } from './Rounds.tsx'
@@ -201,6 +202,13 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     setComments((cs) => [...cs, saved])
   }
 
+  async function addFindingComment(finding: Finding, headSha: string, body: string) {
+    const { path, startLine, line } = finding
+    const comment = { path, side: 'new' as const, line, startSide: startLine === null ? null : ('new' as const), startLine, body }
+    const saved = await api.addComment(id, comment, headSha)
+    setComments((cs) => [...cs, saved])
+  }
+
   async function addRoundComment(runId: number, comment: NewReviewComment) {
     const saved = await api.addRunComment(runId, comment)
     setComments((cs) => [...cs, saved])
@@ -310,7 +318,13 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onRepliedOnGitHub={reloadThreads}
         />
       ) : tab === 'discussion' ? (
-        <Discussion prId={id} blocker={repo ? undefined : 'Set a local clone first'} />
+        <Discussion
+          prId={id}
+          blocker={repo ? undefined : 'Set a local clone first'}
+          comments={comments}
+          roundOf={roundOf}
+          onAddFinding={addFindingComment}
+        />
       ) : tab === 'reviews' ? (
         <Reviews prId={id} threads={githubThreads} comments={comments} roundOf={roundOf} onAdd={addThreadComment} />
       ) : commitSha !== null ? (

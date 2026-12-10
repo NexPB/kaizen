@@ -180,7 +180,7 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Disabled:** Primer's disabled tokens plus a `title` that says why ("Add comments in Files changed first").
 
 ### Labels, counters and state
-- **Label:** 20px pill, 1px border, 12px medium. Variants: attention (Pending, Not pushed), success (Done, Pushed), danger (Failed), accent (Running), neutral (Discarded).
+- **Label:** 20px pill, 1px border, 12px medium. Variants: attention (Pending, Not pushed), success (Done, Pushed), danger (Failed, Important finding), accent (Running), done (Pre-existing finding), neutral (Discarded, Nit).
 - **Counter:** 20px pill on `--bgColor-neutral-muted`, beside tab names.
 - **State pill:** 32px, filled, white text with the Octicon: Open green, Draft grey, Merged purple, Closed red.
 

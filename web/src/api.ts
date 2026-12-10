@@ -47,7 +47,7 @@ export const api = {
     request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
   /** Without `refresh`, answers from the last fetch when there is one, without asking GitHub. */
   getPullRequest: (id: number, refresh = false) => request<PullRequestDetail>(`/prs/${id}${refresh ? '?refresh' : ''}`),
-  /** `commitSha` places an outdated GitHub thread's comment on the commit the thread was left on. */
+  /** `commitSha` places the comment's lines on that commit of the PR instead of on its head. */
   addComment: (prId: number, comment: NewReviewComment, commitSha?: string) =>
     request<ReviewComment>(`/prs/${prId}/comments`, {
       method: 'POST',

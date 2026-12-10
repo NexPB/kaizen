@@ -284,10 +284,10 @@ const server = Bun.serve({
         const input = await req.json();
         const comment = parseNewComment(input);
         if (!comment) return error(400, BAD_COMMENT);
-        // An outdated GitHub thread's lines are on the commit it was left on, not on the head.
+        // The lines of an outdated GitHub thread, or of a code review of an older head, are on that commit.
         const { commitSha = null } = input as Record<string, unknown>;
-        if (commitSha !== null && (!comment.githubThreadId || typeof commitSha !== "string" || !FULL_SHA.test(commitSha))) {
-          return error(400, "commitSha must be a full SHA, on a comment made from a GitHub thread");
+        if (commitSha !== null && (typeof commitSha !== "string" || !FULL_SHA.test(commitSha))) {
+          return error(400, "commitSha must be a full SHA");
         }
         const range = commitSha === null ? undefined : { baseSha: null, commitSha };
         return Response.json(insertComment(pr, comment, range), { status: 201 });

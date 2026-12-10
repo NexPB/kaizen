@@ -220,6 +220,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .label-success { color: var(--fgColor-success); border-color: var(--borderColor-success-emphasis); }
 .label-danger { color: var(--fgColor-danger); border-color: var(--borderColor-danger-emphasis); }
 .label-accent { color: var(--fgColor-accent); border-color: var(--borderColor-accent-emphasis); }
+.label-done { color: var(--fgColor-done); border-color: var(--borderColor-done-emphasis); }
 
 .counter {
   display: inline-block;
@@ -740,6 +741,16 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .comment-agent .comment-header { background: var(--bgColor-accent-muted); border-bottom-color: var(--borderColor-accent-muted); }
 .comment-github .comment-meta > svg { color: var(--fgColor-default); }
 .reviews, .discussion { max-width: 920px; }
+.finding { padding: var(--base-size-8) var(--base-size-16); overflow-wrap: anywhere; border-top: var(--borderWidth-thin) solid var(--borderColor-muted); }
+.finding-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); }
+.finding-head code {
+  padding: 0.2em 0.4em;
+  font-size: 85%;
+  background: var(--bgColor-neutral-muted);
+  border-radius: var(--borderRadius-medium);
+}
+.finding-add { margin-left: auto; }
+.finding > .markdown, .finding-composer { margin-top: var(--base-size-8); }
 .discussion-ask { margin: var(--base-size-8) 0 0 calc(var(--base-size-16) + var(--base-size-24) + var(--borderWidth-thick)); }
 .review-list { margin: 0; padding: 0; list-style: none; }
 .review + .review { margin-top: var(--base-size-16); }
