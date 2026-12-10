@@ -191,7 +191,8 @@ async function send(headRef: string, files: Record<string, string>) {
     { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef, headSha: "" },
   );
   insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
-  return { pr, run: sendToAgent(pr, { owner: "o", repo: "setup", clonePath: clone })! };
+  const repo = { owner: "o", repo: "setup", clonePath: clone };
+  return { pr, repo, run: sendToAgent(pr, repo)! };
 }
 
 async function finished(id: number) {
@@ -265,6 +266,50 @@ exit 1
 
     expect(await headSha(failed.worktreePath)).toBe(failed.startSha!);
     expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("a round after a force-push resets the worktree to GitHub once no unreviewed round holds commits", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(
+    join(bin, "claude"),
+    `#!/bin/sh
+cat > /dev/null
+git commit -q --allow-empty -m "agent change"
+echo "the agent crashed" >&2
+exit 1
+`,
+  );
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const { pr, repo, run } = await send("feat", { "a.txt": "a\n" });
+    const committed = await finished(run.id);
+    await git(repo.clonePath, ["commit", "-q", "--amend", "-m", "rewritten"]);
+    await git(repo.clonePath, ["push", "-q", "-f", "origin", "HEAD:refs/heads/feat"]);
+    const rewritten = await headSha(repo.clonePath);
+
+    const sendAgain = () => {
+      insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "again" });
+      return finished(sendToAgent(pr, repo)!.id);
+    };
+    const refused = await sendAgain();
+    expect(refused.error).toBe(
+      "feat was rewritten on GitHub after the last round committed. Discard that round's commits, then send the comments again.",
+    );
+    expect(await headSha(committed.worktreePath)).toBe(committed.endSha!);
+
+    await discard(run.id);
+    const reset = await sendAgain();
+    expect(reset.events.map((e) => e.text).slice(0, 3)).toEqual([
+      "Check out feat",
+      "Reset to feat, which was rewritten on GitHub",
+      "Copy ignored dependencies from the clone",
+    ]);
+    expect(reset.startSha).toBe(rewritten);
   } finally {
     process.env.PATH = path;
   }

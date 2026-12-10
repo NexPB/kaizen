@@ -25,7 +25,7 @@ export async function isCloneOf(path: string, owner: string, repo: string): Prom
 /**
  * Checks out `origin/<headRef>` in a worktree of `clonePath` at `worktreePath` on `branch`.
  * An existing worktree is fast-forwarded and keeps commits that were never pushed.
- * Throws when the worktree has uncommitted changes or has diverged from the PR branch.
+ * Throws when the worktree has uncommitted changes, and `DivergedError` when it has commits that `origin/<headRef>` lacks.
  */
 export async function prepareWorktree(
   clonePath: string,
@@ -46,9 +46,11 @@ export async function prepareWorktree(
     throw new Error(`Worktree ${worktreePath} has uncommitted changes`);
   }
   await git(worktreePath, ["merge", "--ff-only", `origin/${headRef}`], signal).catch(() => {
-    throw new Error(`Worktree branch ${branch} has diverged from origin/${headRef}`);
+    throw new DivergedError(`Worktree branch ${branch} has diverged from origin/${headRef}`);
   });
 }
+
+export class DivergedError extends Error {}
 
 const SEEDED = new Set(["deps", "_build", "node_modules", ".env"]);
 
@@ -98,7 +100,6 @@ export function diffRange(cwd: string, from: string, to: string): Promise<string
   return git(cwd, ["diff", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", from, to]);
 }
 
-/** Resets the worktree's branch, index and files to `sha` and deletes untracked files. */
 /** Lists the paths in `worktreePath` whose changes no commit holds, untracked files included; empty when it does not exist. */
 export async function uncommittedPaths(worktreePath: string): Promise<string[]> {
   if (!existsSync(worktreePath)) return [];
@@ -114,9 +115,10 @@ export async function uncommittedPaths(worktreePath: string): Promise<string[]> 
   return paths;
 }
 
-export async function resetWorktree(cwd: string, sha: string): Promise<void> {
-  await git(cwd, ["reset", "--hard", sha]);
-  await git(cwd, ["clean", "-fd"]);
+/** Resets the worktree's branch, index and files to `sha` and deletes untracked files. */
+export async function resetWorktree(cwd: string, sha: string, signal?: AbortSignal): Promise<void> {
+  await git(cwd, ["reset", "--hard", sha], signal);
+  await git(cwd, ["clean", "-fd"], signal);
 }
 
 export class RemoteMovedError extends Error {}

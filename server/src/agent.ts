@@ -3,13 +3,14 @@ import {
   appendRunEvent,
   dataDir,
   finishRun,
+  listRuns,
   recordReplies,
   releaseComments,
   setRunStartSha,
   startRun,
 } from "./db.ts";
 import { exec } from "./exec.ts";
-import { headSha, listCommits, prepareWorktree, seedIgnored } from "./git.ts";
+import { DivergedError, headSha, listCommits, prepareWorktree, resetWorktree, seedIgnored } from "./git.ts";
 import type {
   AgentRun,
   CommentReply,
@@ -80,7 +81,24 @@ async function execute(
   };
   try {
     setup(`Check out ${pr.headRef}`);
-    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef, signal);
+    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef, signal).catch(
+      async (e) => {
+        if (!(e instanceof DivergedError)) throw e;
+        // Rounds commit only in this worktree, so with every round pushed or discarded, the commits GitHub lacks
+        // are pushed ones that a force-push to the branch replaced.
+        const unreviewed = listRuns(pr.id).some(
+          (r) => r.id !== run.id && !r.outcome && r.startSha && r.endSha && r.startSha !== r.endSha,
+        );
+        if (unreviewed) {
+          throw new Error(
+            `${pr.headRef} was rewritten on GitHub after the last round committed. ` +
+              "Discard that round's commits, then send the comments again.",
+          );
+        }
+        setup(`Reset to ${pr.headRef}, which was rewritten on GitHub`);
+        await resetWorktree(run.worktreePath, `origin/${pr.headRef}`, signal);
+      },
+    );
     setup("Copy ignored dependencies from the clone");
     await seedIgnored(repo.clonePath, run.worktreePath, signal);
     const startSha = await headSha(run.worktreePath);
