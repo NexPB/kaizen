@@ -1033,6 +1033,10 @@ main:has(.tree) {
 .thread > * { max-width: 760px; }
 .thread > * + * { margin-top: var(--base-size-8); }
 .composer-range { margin-bottom: var(--base-size-8); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.composer-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); margin-bottom: var(--base-size-8); }
+.composer-head .composer-range { margin: 0; }
+.composer-kinds { margin-left: auto; }
+.composer-kinds .segmented-item { height: var(--base-size-24); padding: 0 var(--base-size-8); font-size: var(--text-body-size-small); }
 .composer-actions { display: flex; justify-content: flex-end; gap: var(--base-size-8); margin-top: var(--base-size-8); }
 .composer-hint { margin-right: auto; align-self: center; font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 

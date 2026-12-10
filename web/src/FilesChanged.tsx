@@ -460,6 +460,7 @@ function FileView(props: FileViewProps) {
         onAdd({ ...(selection.lines ?? wholeFile), path: file.path, body, githubThreadId: selection.githubThreadId })
       }
       onCancel={() => onSelect(null)}
+      kinds
     />
   )
 

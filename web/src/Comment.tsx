@@ -1,6 +1,7 @@
 import type { CommentReply, GitHubThread, ReplyAction, ReviewComment } from '@kaizen/server/types'
 import { CommentIcon, HubotIcon, LinkExternalIcon, MarkGithubIcon, ReplyIcon, TrashIcon } from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { KINDS, splitKind, toggleKind } from './kinds.ts'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
 import { draftGitHubReply, quoteAgentReply } from './thread.ts'
@@ -29,6 +30,7 @@ export function CommentBox(props: CommentBoxProps) {
   const { comment, roundOf, locationHref, focused, reply, githubReply, onFollowUp, onDelete } = props
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
+  const { kind, rest } = splitKind(comment.body)
   return (
     <article id={`comment-${comment.id}`} className={`comment ${focused ? 'comment-focused' : ''}`}>
       <header className="comment-header">
@@ -57,6 +59,7 @@ export function CommentBox(props: CommentBoxProps) {
             ) : (
               <span className="label">Round {roundOf(comment.runId)}</span>
             ))}
+          {kind && <span className="label label-accent">{kind}</span>}
         </div>
         {onDelete && comment.runId === null && (
           <button
@@ -68,7 +71,7 @@ export function CommentBox(props: CommentBoxProps) {
           </button>
         )}
       </header>
-      <div className="comment-body markdown"><Markdown>{comment.body}</Markdown></div>
+      <div className="comment-body markdown"><Markdown>{rest}</Markdown></div>
       {reply && (
         <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} onFollowUp={onFollowUp} />
       )}
@@ -239,6 +242,7 @@ function AgentReply({ reply, github, onFollowUp }: AgentReplyProps) {
             }}
             onCancel={() => setFollowing(false)}
             submitLabel="Add follow-up"
+            kinds
           />
         </div>
       )}
@@ -272,7 +276,10 @@ function AgentReply({ reply, github, onFollowUp }: AgentReplyProps) {
 }
 
 // The parent owns `body` so the draft survives the composer moving when the range's last line changes.
-/** `initialBody` fills the box when it mounts; `onBody` reports each edit, so a later mount can restore it. */
+/**
+ * `initialBody` fills the box when it mounts; `onBody` reports each edit, so a later mount can restore it.
+ * `kinds` offers buttons that tag the comment with one of `KINDS`.
+ */
 type ComposerProps = {
   range: string | null
   initialBody: string
@@ -282,10 +289,11 @@ type ComposerProps = {
   placeholder?: string
   submitLabel?: string
   submittingLabel?: string
+  kinds?: boolean
 }
 
 export function Composer(props: ComposerProps) {
-  const { range, initialBody, onBody, onSubmit, onCancel } = props
+  const { range, initialBody, onBody, onSubmit, onCancel, kinds = false } = props
   const { placeholder = 'Leave a comment for the agent', submitLabel = 'Add comment', submittingLabel = 'Adding…' } = props
   const [body, setBody] = useState(initialBody)
   const [saving, setSaving] = useState(false)
@@ -321,9 +329,30 @@ export function Composer(props: ComposerProps) {
     if (event.key === 'Escape') onCancel()
   }
 
+  function tag(kind: string) {
+    const next = toggleKind(body, kind)
+    setBody(next)
+    onBody(next)
+    textarea.current?.focus()
+  }
+
+  const current = kinds ? splitKind(body).kind : null
   return (
     <div>
-      {range && <p className="composer-range">Commenting on lines {range}</p>}
+      {(range || kinds) && (
+        <div className="composer-head">
+          {range && <p className="composer-range">Commenting on lines {range}</p>}
+          {kinds && (
+            <div className="segmented composer-kinds" role="group" aria-label="Kind of comment">
+              {KINDS.map((k) => (
+                <button key={k} type="button" className="segmented-item" aria-pressed={current === k} onClick={() => tag(k)}>
+                  {k[0]!.toUpperCase() + k.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <textarea
         className="form-control"
         value={body}
