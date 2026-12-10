@@ -347,9 +347,13 @@ type ContentBlock = {
 
 type AgentEvent = { kind: Exclude<RunEvent["kind"], "setup">; text: string };
 
-/** The fields this runner reads from `claude -p --output-format stream-json` messages. */
-type StreamMessage = {
+/**
+ * The fields this runner reads from `claude -p --output-format stream-json` messages.
+ * `parent_tool_use_id` is set on a subagent's messages; a forked skill's is `forked-command-<skill>`.
+ */
+export type StreamMessage = {
   type: string;
+  parent_tool_use_id?: string | null;
   message?: { content?: ContentBlock[] };
   result?: string;
   structured_output?: unknown;

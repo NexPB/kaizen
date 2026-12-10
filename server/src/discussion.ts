@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { lines, toEvents } from "./agent.ts";
+import { lines, toEvents, type StreamMessage } from "./agent.ts";
 import {
   appendDiscussionEvent,
   dataDir,
@@ -8,6 +8,7 @@ import {
   latestDiscussion,
   type StoredDiscussion,
 } from "./db.ts";
+import { ForkTail } from "./forks.ts";
 import { checkoutDetached } from "./git.ts";
 import type { Discussion, PullRequest, Repo } from "./types.ts";
 
@@ -93,6 +94,17 @@ export function ask(id: number, pr: PullRequest, question: string): Discussion {
 
 async function reply(discussion: StoredDiscussion, cwd: string, prompt: string, resume: boolean): Promise<void> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
+  let lastText: string | null = null;
+  const record = (message: StreamMessage) => {
+    for (const event of toEvents(message, cwd)) {
+      // The answer after a forked skill repeats the fork's last message.
+      if (event.kind === "text" && event.text === lastText) continue;
+      if (event.kind === "text") lastText = event.text;
+      appendDiscussionEvent(discussion.id, event.kind, event.text);
+    }
+  };
+  const forks = new ForkTail(discussion.sessionId, record);
+  await forks.start();
   const proc = Bun.spawn(
     [
       "claude",
@@ -106,17 +118,27 @@ async function reply(discussion: StoredDiscussion, cwd: string, prompt: string, 
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe" },
   );
   const stderr = new Response(proc.stderr).text();
+  const polling = setInterval(() => void forks.drain(), 1000);
   let failed: string | null = null;
-  for await (const line of lines(proc.stdout)) {
-    let message: Parameters<typeof toEvents>[0];
-    try {
-      message = JSON.parse(line);
-    } catch {
-      continue;
+  try {
+    for await (const line of lines(proc.stdout)) {
+      let message: StreamMessage;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (message.parent_tool_use_id?.startsWith("forked-command-")) {
+        await forks.drain();
+        if (forks.tailed) continue;
+      }
+      record(message);
+      if (message.type === "result" && message.is_error) failed = message.result?.trim() || "The agent ended with an error";
     }
-    for (const event of toEvents(message, cwd)) appendDiscussionEvent(discussion.id, event.kind, event.text);
-    if (message.type === "result" && message.is_error) failed = message.result?.trim() || "The agent ended with an error";
+  } finally {
+    clearInterval(polling);
   }
+  await forks.drain();
   const code = await proc.exited;
   if (code !== 0) failed = (await stderr).trim() || `claude exited with ${code}`;
   if (failed) appendDiscussionEvent(discussion.id, "error", failed);
