@@ -1,0 +1,32 @@
+server/src/discussion.ts
+  s_c05c365388fdba::t_fbbfd1aad60b50 2
+  s_c05c365388fdba::t_cf573edef78395 11
+  s_c05c365388fdba::t_627c2f4076b561 97-107
+  s_c05c365388fdba::t_af0ac0f3e0f7b1 121,123-136,138-139,141
+server/src/forks.test.ts
+  s_c05c365388fdba::t_7350a9ee657a0e 1-29,31-33,35-36
+  s_c05c365388fdba::t_9a0b3d29e57ab4 30,34
+server/src/forks.ts
+  s_c05c365388fdba::t_567ef7082777bc 47-49
+  s_c05c365388fdba::t_883b7449212c09 1-46,50-75
+notes/kaizen.md
+  s_c05c365388fdba::t_130ab57ad081f7 35
+server/src/agent.ts
+  s_c05c365388fdba::t_e03de1c8c50e32 350-354,356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c1f379892d33a3b2f7d8ecd46292ef80c1b89bd",
+  "prompts": {},
+  "sessions": {
+    "s_c05c365388fdba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a54f44bd-705c-4897-a932-6f5b50c452c1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
