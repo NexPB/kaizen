@@ -2,6 +2,7 @@ import type { Discussion as DiscussionData, DiscussionEvent, ReviewComment, RunE
 import { AlertIcon, CodeReviewIcon, HubotIcon, PersonIcon } from '@primer/octicons-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { api } from './api.ts'
+import { BatchBar } from './BatchBar.tsx'
 import { Composer } from './Comment.tsx'
 import { splitFindings, type Finding } from './findings.ts'
 import { Markdown } from './Markdown.tsx'
@@ -27,18 +28,22 @@ const isStep = (e: DiscussionEvent): e is RunEvent & DiscussionEvent => e.kind =
 /**
  * The PR's last discussion with the agent, which `/code-review` starts; `blocker` says why none can start.
  * `onAddFinding` saves a pending comment on a finding's lines at `headSha`, the commit the review read.
+ * `onSend` sends the next round; `sendBlocker` says why it cannot be sent, whatever it holds.
  */
 type Props = {
   prId: number
   blocker: string | undefined
   comments: ReviewComment[]
   roundOf: (runId: number) => number
+  sendBlocker: string | undefined
   onAddFinding: (finding: Finding, headSha: string, body: string) => Promise<void>
+  onSend: () => Promise<void>
 }
 
-export function Discussion({ prId, blocker, comments, roundOf, onAddFinding }: Props) {
+export function Discussion({ prId, blocker, comments, roundOf, sendBlocker, onAddFinding, onSend }: Props) {
   const [discussion, setDiscussion] = useState<DiscussionData | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Map<string, Finding>>(() => new Map())
   const discussionId = discussion?.id
   const running = discussion?.running ?? false
 
@@ -74,7 +79,26 @@ export function Discussion({ prId, blocker, comments, roundOf, onAddFinding }: P
     setDiscussion(await api.ask(discussion!.id, body))
   }
 
+  function pick(key: string, finding: Finding | null) {
+    setPicked((p) => {
+      const next = new Map(p)
+      if (finding) next.set(key, finding)
+      else next.delete(key)
+      return next
+    })
+  }
+
+  async function addPicked(send: boolean) {
+    const { headSha } = discussion!
+    for (const finding of picked.values()) {
+      if (!addedComment(comments, headSha, finding)) await onAddFinding(finding, headSha, `${finding.text}\n`)
+    }
+    setPicked(new Map())
+    if (send) await onSend()
+  }
+
   async function startReview() {
+    setPicked(new Map())
     try {
       setDiscussion(await api.startCodeReview(prId))
     } catch (e) {
@@ -137,11 +161,18 @@ export function Discussion({ prId, blocker, comments, roundOf, onAddFinding }: P
             key={turn.ask.seq}
             turn={turn}
             live={running && i === turns.length - 1}
-            findings={{ prId, headSha: discussion.headSha, comments, roundOf, onAdd: onAddFinding }}
+            findings={{ prId, headSha: discussion.headSha, comments, roundOf, onAdd: onAddFinding, picked, onPick: pick }}
           />
         ))}
       </div>
       <Ask blocker={running ? 'The agent is still replying' : undefined} onAsk={askQuestion} />
+      <BatchBar
+        count={[...picked.values()].filter((f) => !addedComment(comments, discussion.headSha, f)).length}
+        noun={['finding', 'findings']}
+        sendBlocker={sendBlocker}
+        onAdd={addPicked}
+        onClear={() => setPicked(new Map())}
+      />
     </section>
   )
 }
@@ -152,6 +183,8 @@ type FindingsContext = {
   comments: ReviewComment[]
   roundOf: (runId: number) => number
   onAdd: Props['onAddFinding']
+  picked: Map<string, Finding>
+  onPick: (key: string, finding: Finding | null) => void
 }
 
 function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findings: FindingsContext }) {
@@ -204,7 +237,12 @@ function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findin
             </header>
             {splitFindings(answer.text).map((segment, i) =>
               'finding' in segment ? (
-                <FindingItem key={i} finding={segment.finding} context={findings} />
+                <FindingItem
+                  key={i}
+                  pickKey={`${turn.ask.seq}:${segment.finding.number}`}
+                  finding={segment.finding}
+                  context={findings}
+                />
               ) : (
                 <div key={i} className="comment-body markdown"><Markdown>{segment.markdown}</Markdown></div>
               ),
@@ -227,10 +265,9 @@ const SEVERITY_LABELS: Record<string, string> = {
   'Pre-existing': 'label-done',
 }
 
-function FindingItem({ finding, context }: { finding: Finding; context: FindingsContext }) {
-  const { prId, headSha, comments, roundOf, onAdd } = context
-  const [composing, setComposing] = useState(false)
-  const added = comments.find(
+/** The comment made from `finding`: one on its path and last line in the diff at `headSha`. */
+function addedComment(comments: ReviewComment[], headSha: string, finding: Finding): ReviewComment | undefined {
+  return comments.find(
     (c) =>
       c.baseSha === null &&
       c.commitSha === headSha &&
@@ -238,6 +275,14 @@ function FindingItem({ finding, context }: { finding: Finding; context: Findings
       c.side === 'new' &&
       c.line === finding.line,
   )
+}
+
+type FindingItemProps = { pickKey: string; finding: Finding; context: FindingsContext }
+
+function FindingItem({ pickKey, finding, context }: FindingItemProps) {
+  const { prId, headSha, comments, roundOf, onAdd, picked, onPick } = context
+  const [composing, setComposing] = useState(false)
+  const added = addedComment(comments, headSha, finding)
   const lines = finding.startLine === null ? `${finding.line}` : `${finding.startLine}-${finding.line}`
   const place = <code>{finding.path}:{lines}</code>
 
@@ -249,6 +294,19 @@ function FindingItem({ finding, context }: { finding: Finding; context: Findings
   return (
     <div className="finding">
       <div className="finding-head">
+        {added ? (
+          <span className="finding-number">{finding.number}.</span>
+        ) : (
+          <label className="finding-number finding-pick">
+            <input
+              type="checkbox"
+              checked={picked.has(pickKey)}
+              onChange={(e) => onPick(pickKey, e.target.checked ? finding : null)}
+              aria-label={`Pick finding ${finding.number}`}
+            />
+            {finding.number}.
+          </label>
+        )}
         <span className={`label ${SEVERITY_LABELS[finding.severity] ?? ''}`}>{finding.severity}</span>
         {added ? (
           <a href={`#/prs/${prId}/files?comment=${added.id}`} title="Show the comment in the diff">{place}</a>

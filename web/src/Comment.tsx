@@ -73,8 +73,8 @@ export function CommentBox({ comment, roundOf, locationHref, focused, reply, git
 
 /**
  * A review thread from GitHub, read-only: its first comment heads the box and the replies follow.
- * `added` is the comment made from the thread; without it, `onAdd` offers to make one. `showPath` names the file,
- * linked to `pathHref` when given.
+ * `added` is the comment made from the thread; without it, `onAdd` offers to make one and `onPick` shows a checkbox.
+ * `showPath` names the file, linked to `pathHref` when given.
  */
 type GitHubThreadBoxProps = {
   thread: GitHubThread
@@ -84,10 +84,12 @@ type GitHubThreadBoxProps = {
   added: ReviewComment | undefined
   roundOf: (runId: number) => number
   onAdd: (() => void) | undefined
+  picked?: boolean
+  onPick?: (picked: boolean) => void
 }
 
 export function GitHubThreadBox(props: GitHubThreadBoxProps) {
-  const { thread, showPath, pathHref, focused, added, roundOf, onAdd } = props
+  const { thread, showPath, pathHref, focused, added, roundOf, onAdd, picked = false, onPick } = props
   const [first, ...replies] = thread.comments
   if (!first) return null
   const range = thread.line === null ? null : lineRange({ ...thread, line: thread.line })
@@ -101,6 +103,15 @@ export function GitHubThreadBox(props: GitHubThreadBoxProps) {
     <article className={`comment comment-github ${focused ? 'comment-focused' : ''}`}>
       <header className="comment-header">
         <div className="comment-meta">
+          {onPick && !added && (
+            <input
+              type="checkbox"
+              className="comment-pick"
+              checked={picked}
+              onChange={(e) => onPick(e.target.checked)}
+              aria-label={`Pick the thread of ${first.author} on ${thread.path}`}
+            />
+          )}
           <MarkGithubIcon size={16} />
           <strong>{first.author}</strong>
           <span>

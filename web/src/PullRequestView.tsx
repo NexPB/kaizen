@@ -243,15 +243,14 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   }
 
   const dirty = !running && uncommitted.length > 0
-  const sendBlocker = !repo
+  const runBlocker = !repo
     ? 'Set a local clone first'
     : running
       ? 'An agent is already working on this pull request'
       : dirty
         ? "Discard the worktree's uncommitted changes first"
-        : pending === 0
-          ? 'Add comments in Files changed first'
-          : undefined
+        : undefined
+  const sendBlocker = runBlocker ?? (pending === 0 ? 'Add comments in Files changed first' : undefined)
 
   return (
     <section>
@@ -332,10 +331,20 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           blocker={repo ? undefined : 'Set a local clone first'}
           comments={comments}
           roundOf={roundOf}
+          sendBlocker={runBlocker}
           onAddFinding={addFindingComment}
+          onSend={send}
         />
       ) : tab === 'reviews' ? (
-        <Reviews prId={id} threads={githubThreads} comments={comments} roundOf={roundOf} onAdd={addThreadComment} />
+        <Reviews
+          prId={id}
+          threads={githubThreads}
+          comments={comments}
+          roundOf={roundOf}
+          sendBlocker={runBlocker}
+          onAdd={addThreadComment}
+          onSend={send}
+        />
       ) : commitSha !== null ? (
         <CommitFilesChanged
           key={commitSha}

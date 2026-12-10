@@ -779,6 +779,26 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   border-radius: var(--borderRadius-medium);
 }
 .finding-add { margin-left: auto; }
+.finding-number { display: inline-flex; align-items: center; gap: var(--base-size-4); color: var(--fgColor-muted); font-variant-numeric: tabular-nums; }
+.finding-pick { cursor: pointer; }
+.finding-pick input, .comment-pick { margin: 0; accent-color: var(--bgColor-accent-emphasis); cursor: pointer; }
+
+.batch-bar {
+  position: sticky;
+  bottom: var(--base-size-16);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--base-size-8);
+  margin-top: var(--base-size-16);
+  padding: var(--base-size-8) var(--base-size-16);
+  background: var(--bgColor-default);
+  border: var(--borderWidth-thin) solid var(--borderColor-default);
+  border-radius: var(--borderRadius-medium);
+  box-shadow: var(--shadow-floating-small);
+}
+.batch-bar-add { margin-left: auto; }
 .finding > .markdown, .finding-composer { margin-top: var(--base-size-8); }
 .discussion-ask { margin: var(--base-size-8) 0 0 calc(var(--base-size-16) + var(--base-size-24) + var(--borderWidth-thick)); }
 .review-list { margin: 0; padding: 0; list-style: none; }
