@@ -1,5 +1,5 @@
 import { exec } from "./exec.ts";
-import type { GitHubThread, Side } from "./types.ts";
+import type { Dashboard, DashboardSection, GitHubThread, Side } from "./types.ts";
 
 const PR_URL =/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
 
@@ -145,6 +145,81 @@ const REPLY_MUTATION = `
 export async function postThreadReply(threadId: string, body: string): Promise<string> {
   const json = await gh(["api", "graphql", "-f", `query=${REPLY_MUTATION}`, "-f", `thread=${threadId}`, "-f", `body=${body}`]);
   return JSON.parse(json).data.addPullRequestReviewThreadReply.comment.url;
+}
+
+const DASHBOARD_SEARCHES = {
+  created: "is:pr is:open archived:false author:@me sort:updated-desc",
+  reviewRequested: "is:pr is:open archived:false review-requested:@me sort:updated-desc",
+};
+
+const SEARCH_FIELDS = `
+  issueCount
+  nodes {
+    ... on PullRequest {
+      number title url isDraft state updatedAt headRefName
+      author { login }
+      repository { name owner { login } }
+    }
+  }
+`;
+
+const DASHBOARD_QUERY = `
+  query($created: String!, $reviewRequested: String!) {
+    created: search(query: $created, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
+    reviewRequested: search(query: $reviewRequested, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
+  }
+`;
+
+type SearchResult = {
+  issueCount: number;
+  nodes: {
+    number: number;
+    title: string;
+    url: string;
+    isDraft: boolean;
+    state: string;
+    updatedAt: string;
+    headRefName: string;
+    author: { login: string } | null;
+    repository: { name: string; owner: { login: string } };
+  }[];
+};
+
+/** Maps one search; `kaizenIds` gives the Kaizen id of each PR URL opened here. */
+export function toSection(query: string, result: SearchResult, kaizenIds: Map<string, number>): DashboardSection {
+  return {
+    total: result.issueCount,
+    searchUrl: `https://github.com/search?type=pullrequests&q=${encodeURIComponent(query)}`,
+    prs: result.nodes.map((n) => ({
+      url: n.url,
+      owner: n.repository.owner.login,
+      repo: n.repository.name,
+      number: n.number,
+      title: n.title,
+      author: n.author?.login ?? "ghost",
+      state: n.state,
+      isDraft: n.isDraft,
+      headRef: n.headRefName,
+      updatedAt: n.updatedAt.replace("T", " ").replace("Z", ""),
+      kaizenId: kaizenIds.get(n.url) ?? null,
+    })),
+  };
+}
+
+/** Searches GitHub for the signed-in user's open PRs; `kaizenIdsOf` maps PR URLs to their Kaizen ids. */
+export async function fetchDashboard(kaizenIdsOf: (urls: string[]) => Map<string, number>): Promise<Dashboard> {
+  const json = await gh([
+    "api", "graphql",
+    "-f", `query=${DASHBOARD_QUERY}`,
+    "-f", `created=${DASHBOARD_SEARCHES.created}`,
+    "-f", `reviewRequested=${DASHBOARD_SEARCHES.reviewRequested}`,
+  ]);
+  const { created, reviewRequested } = JSON.parse(json).data as Record<keyof Dashboard, SearchResult>;
+  const ids = kaizenIdsOf([...created.nodes, ...reviewRequested.nodes].map((n) => n.url));
+  return {
+    created: toSection(DASHBOARD_SEARCHES.created, created, ids),
+    reviewRequested: toSection(DASHBOARD_SEARCHES.reviewRequested, reviewRequested, ids),
+  };
 }
 
 export function fetchPullRequestDiff(ref: PullRequestRef): Promise<string> {

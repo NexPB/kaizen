@@ -9,7 +9,7 @@ function listHref(archived: boolean, page = 1, search = ''): string {
   const query = [archived && 'archived', search.trim() && `q=${encodeURIComponent(search)}`, page > 1 && `page=${page}`]
     .filter(Boolean)
     .join('&')
-  return query ? `#/?${query}` : '#/'
+  return query ? `#/kaizen?${query}` : '#/kaizen'
 }
 
 /** `search` with `key:value` in place of its other `key:` terms. */

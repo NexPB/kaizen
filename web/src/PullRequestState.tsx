@@ -8,7 +8,9 @@ import {
 
 type State = 'open' | 'draft' | 'merged' | 'closed'
 
-function stateOf(pr: PullRequest): State {
+type HasState = Pick<PullRequest, 'state' | 'isDraft'>
+
+function stateOf(pr: HasState): State {
   if (pr.state === 'MERGED') return 'merged'
   if (pr.state === 'CLOSED') return 'closed'
   return pr.isDraft ? 'draft' : 'open'
@@ -21,12 +23,12 @@ const icons = {
   closed: { Icon: GitPullRequestClosedIcon, className: 'icon-danger', label: 'Closed' },
 }
 
-export function PullRequestStateIcon({ pr }: { pr: PullRequest }) {
+export function PullRequestStateIcon({ pr }: { pr: HasState }) {
   const { Icon, className, label } = icons[stateOf(pr)]
   return <Icon size={16} className={className} aria-label={label} />
 }
 
-export function PullRequestStateLabel({ pr }: { pr: PullRequest }) {
+export function PullRequestStateLabel({ pr }: { pr: HasState }) {
   const state = stateOf(pr)
   const { Icon, label } = icons[state]
   return (

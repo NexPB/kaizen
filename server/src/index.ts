@@ -14,6 +14,7 @@ import {
   listPullRequests,
   listRuns,
   listViewed,
+  pullRequestIdsByUrl,
   savePullRequestDiff,
   saveRepo,
   setPullRequestArchived,
@@ -25,6 +26,7 @@ import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import {
   canonicalUrl,
+  fetchDashboard,
   fetchPullRequestDiff,
   fetchPullRequestMeta,
   fetchReviewThreads,
@@ -122,6 +124,15 @@ const server = Bun.serve({
           const meta = await fetchPullRequestMeta(ref);
           const pr = upsertPullRequest(canonicalUrl(ref), ref, meta);
           return Response.json(pr.archivedAt ? setPullRequestArchived(pr.id, false) : pr, { status: 201 });
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+      },
+    },
+    "/api/dashboard": {
+      GET: async () => {
+        try {
+          return Response.json(await fetchDashboard(pullRequestIdsByUrl));
         } catch (e) {
           return error(502, (e as Error).message);
         }

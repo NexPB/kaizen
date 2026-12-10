@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { toThreads } from "./github.ts";
+import { toSection, toThreads } from "./github.ts";
 
 const comment = {
   databaseId: 7,
@@ -61,4 +61,38 @@ test("anchors an outdated thread to its lines on the commit it was left on", () 
 test("names a deleted author ghost", () => {
   const [thread] = toThreads([{ ...node, comments: { nodes: [{ ...comment, author: null }] } }]);
   expect(thread!.comments[0]!.author).toBe("ghost");
+});
+
+test("maps a search, with the Kaizen id of each PR opened here", () => {
+  const pr = {
+    number: 3,
+    title: "Fix",
+    url: "https://github.com/o/r/pull/3",
+    isDraft: true,
+    state: "OPEN",
+    updatedAt: "2026-12-10T03:01:57Z",
+    headRefName: "fix",
+    author: null,
+    repository: { name: "r", owner: { login: "o" } },
+  };
+  const section = toSection("is:pr author:@me", { issueCount: 120, nodes: [pr] }, new Map([[pr.url, 9]]));
+  expect(section).toEqual({
+    total: 120,
+    searchUrl: "https://github.com/search?type=pullrequests&q=is%3Apr%20author%3A%40me",
+    prs: [
+      {
+        url: pr.url,
+        owner: "o",
+        repo: "r",
+        number: 3,
+        title: "Fix",
+        author: "ghost",
+        state: "OPEN",
+        isDraft: true,
+        headRef: "fix",
+        updatedAt: "2026-12-10 03:01:57",
+        kaizenId: 9,
+      },
+    ],
+  });
 });

@@ -16,6 +16,27 @@ export type PullRequest = {
   archivedAt: string | null;
 };
 
+/** A pull request from GitHub's search; `kaizenId` is its id in Kaizen, null when it was never opened here. */
+export type GitHubPullRequest = {
+  url: string;
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  isDraft: boolean;
+  headRef: string;
+  updatedAt: string;
+  kaizenId: number | null;
+};
+
+/** The first 100 matches of one search, last updated first; `total` counts every match, `searchUrl` shows them on GitHub. */
+export type DashboardSection = { prs: GitHubPullRequest[]; total: number; searchUrl: string };
+
+/** The open pull requests of the user `gh` is signed in as. */
+export type Dashboard = { created: DashboardSection; reviewRequested: DashboardSection };
+
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
 export type PullRequestPage = {
   prs: PullRequest[];

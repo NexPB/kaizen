@@ -3,6 +3,7 @@ import type {
   AgentRunDetail,
   CommentReply,
   CommitDetail,
+  Dashboard,
   FileDiff,
   GitHubThread,
   NewReviewComment,
@@ -28,6 +29,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  /** Asks GitHub for the signed-in user's open PRs, on every call. */
+  getDashboard: () => request<Dashboard>('/dashboard'),
   /** `page` counts from 1; `search` takes qualifiers such as `repo:owner/name` and `is:open`. */
   listPullRequests: (archived: boolean, page: number, search = '') =>
     request<PullRequestPage>(`/prs?${archived ? 'archived&' : ''}page=${page}&q=${encodeURIComponent(search)}`),

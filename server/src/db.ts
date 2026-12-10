@@ -280,6 +280,17 @@ export function setPullRequestArchived(id: number, archived: boolean): PullReque
   return row ? toPullRequest(row) : null;
 }
 
+/** The Kaizen id of each of `urls` that was opened here. */
+export function pullRequestIdsByUrl(urls: string[]): Map<string, number> {
+  if (urls.length === 0) return new Map();
+  const rows = db
+    .query<{ id: number; url: string }, string[]>(
+      `SELECT id, url FROM pull_requests WHERE url IN (${urls.map(() => "?").join(", ")})`,
+    )
+    .all(...urls);
+  return new Map(rows.map((r) => [r.url, r.id]));
+}
+
 export function getPullRequest(id: number): PullRequest | null {
   const row = db.query<PullRequestRow, [number]>(`SELECT ${PR_COLUMNS} FROM pull_requests WHERE id = ?`).get(id);
   return row ? toPullRequest(row) : null;

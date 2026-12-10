@@ -5,6 +5,7 @@ import {
   listPullRequests,
   listViewed,
   PULL_REQUEST_PAGE_SIZE,
+  pullRequestIdsByUrl,
   savePullRequestDiff,
   setPullRequestArchived,
   setViewed,
@@ -87,4 +88,11 @@ test("lists active and archived PRs apart, a page at a time, and keeps when a PR
   expect(setPullRequestArchived(ids[0]!, false)!.archivedAt).toBeNull();
   expect(listPullRequests(true, 1).prs.map((pr) => pr.id)).not.toContain(ids[0]);
   expect(setPullRequestArchived(-1, true)).toBeNull();
+});
+
+test("finds the Kaizen id of each opened PR URL", () => {
+  const opened = upsertPullRequest("https://github.com/o/ids/pull/1", { ...ref, repo: "ids" }, meta);
+  const ids = pullRequestIdsByUrl([opened.url, "https://github.com/o/ids/pull/2"]);
+  expect([...ids]).toEqual([[opened.url, opened.id]]);
+  expect(pullRequestIdsByUrl([]).size).toBe(0);
 });

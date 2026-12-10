@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { PullRequestList } from './PullRequestList.tsx'
+import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
 
 function useHashRoute(): string {
@@ -37,6 +37,7 @@ export default function App() {
   const params = new URLSearchParams(query)
   const focusComment = Number(params.get('comment')) || null
   const focusThread = params.get('thread')
+  const homeTab: HomeTab = path === '#/review-requests' ? 'review-requests' : path === '#/kaizen' ? 'kaizen' : 'created'
 
   useEffect(() => {
     if (prId === null) {
@@ -64,7 +65,16 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {prId === null ? <PullRequestList archived={params.has('archived')} page={Math.max(1, Number(params.get('page')) || 1)} search={params.get('q') ?? ''} /> : <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />}
+        {prId !== null ? (
+          <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />
+        ) : path === '#/open' && params.get('url') ? (
+          <OpenPullRequest url={params.get('url')!} />
+        ) : (
+          <Home
+            tab={homeTab}
+            list={{ archived: params.has('archived'), page: Math.max(1, Number(params.get('page')) || 1), search: params.get('q') ?? '' }}
+          />
+        )}
       </main>
     </>
   )
