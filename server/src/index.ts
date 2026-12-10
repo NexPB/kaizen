@@ -23,7 +23,7 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { ask, DiscussionError, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
+import { ask, commentOnGitHub, DiscussionError, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import {
@@ -251,6 +251,24 @@ const server = Bun.serve({
         } catch (e) {
           if (e instanceof DiscussionError) return error(409, e.message);
           throw e;
+        }
+      },
+    },
+    "/api/discussions/:id/github-comments": {
+      POST: async (req) => {
+        const discussion = showDiscussion(Number(req.params.id));
+        if (!discussion) return error(404, "Discussion not found");
+        const { path, startLine = null, line, body } = (await req.json()) as Record<string, unknown>;
+        const valid =
+          typeof path === "string" && path && isLine(line) && (startLine === null || (isLine(startLine) && startLine < line));
+        if (!valid || typeof body !== "string" || !body.trim()) {
+          return error(400, "Expected a path, a line, an optional earlier startLine and a body");
+        }
+        try {
+          const pr = getPullRequest(discussion.prId)!;
+          return Response.json(await commentOnGitHub(discussion.id, pr, { path, startLine, line }, body.trim()), { status: 201 });
+        } catch (e) {
+          return error(e instanceof DiscussionError ? 409 : 502, (e as Error).message);
         }
       },
     },

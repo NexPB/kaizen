@@ -10,6 +10,7 @@ import type {
   CommentReply,
   Discussion,
   DiscussionEvent,
+  GitHubLineComment,
   NewReviewComment,
   PullRequest,
   PullRequestPage,
@@ -173,6 +174,18 @@ db.run(`
     text TEXT NOT NULL,
     at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (discussion_id, seq)
+  )
+`);
+
+// Comments the reviewer posted on the PR's diff on GitHub, on the new side at `commit_sha`.
+db.run(`
+  CREATE TABLE IF NOT EXISTS github_comments (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    commit_sha TEXT NOT NULL,
+    path TEXT NOT NULL,
+    line INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    PRIMARY KEY (pr_id, commit_sha, path, line)
   )
 `);
 
@@ -720,7 +733,18 @@ function toDiscussion(row: DiscussionRow): StoredDiscussion {
     startedAt: row.started_at,
     running: false,
     events,
+    githubComments: db
+      .query<GitHubLineComment, [number, string]>(
+        "SELECT path, line, url FROM github_comments WHERE pr_id = ? AND commit_sha = ? ORDER BY rowid",
+      )
+      .all(row.pr_id, row.head_sha),
   };
+}
+
+export function insertGitHubComment(prId: number, commitSha: string, path: string, line: number, url: string): void {
+  db.run("INSERT INTO github_comments (pr_id, commit_sha, path, line, url) VALUES (?, ?, ?, ?, ?)", [
+    prId, commitSha, path, line, url,
+  ]);
 }
 
 export function insertDiscussion(prId: number, sessionId: string, headSha: string): StoredDiscussion {

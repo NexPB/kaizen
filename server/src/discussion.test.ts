@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { appendDiscussionEvent, insertDiscussion, latestDiscussion, upsertPullRequest } from "./db.ts";
-import { ask, DiscussionError, showDiscussion } from "./discussion.ts";
+import { ask, commentOnGitHub, DiscussionError, reviewPathFor, showDiscussion } from "./discussion.ts";
+import { OutsideDiffError, type LineComment } from "./github.ts";
 
 const meta = { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "f", headSha: "aaa" };
 
@@ -28,4 +29,60 @@ test("refuses a question in a discussion a newer code review replaced", () => {
 
   expect(() => ask(old.id, pr, "Why?")).toThrow(DiscussionError);
   expect(showDiscussion(old.id)?.events).toEqual([]);
+});
+
+test("posts a finding on GitHub at the reviewed head once, and a later review of that head sees it", async () => {
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/3", { owner: "o", repo: "talk", number: 3 }, meta);
+  const review = insertDiscussion(pr.id, crypto.randomUUID(), "aaa");
+  const sent: LineComment[] = [];
+  const post = {
+    line: async (_: unknown, comment: LineComment) => {
+      sent.push(comment);
+      return `https://github.com/o/talk/pull/3#discussion_r${sent.length}`;
+    },
+    conversation: async () => "unused",
+  };
+
+  const lines = { path: "a.ts", startLine: 3, line: 5 };
+  const after = await commentOnGitHub(review.id, pr, lines, "Fix this", post);
+  expect(sent).toEqual([{ commitSha: "aaa", path: "a.ts", startLine: 3, line: 5, body: "Fix this" }]);
+  expect(after.githubComments).toEqual([{ path: "a.ts", line: 5, url: "https://github.com/o/talk/pull/3#discussion_r1" }]);
+
+  await expect(commentOnGitHub(review.id, pr, lines, "Again", post)).rejects.toThrow(DiscussionError);
+  const again = insertDiscussion(pr.id, crypto.randomUUID(), "aaa");
+  expect(showDiscussion(again.id)?.githubComments).toHaveLength(1);
+  expect(showDiscussion(insertDiscussion(pr.id, crypto.randomUUID(), "bbb").id)?.githubComments).toEqual([]);
+});
+
+test("posts a finding GitHub refuses on the diff to the PR's conversation, under a link to its lines", async () => {
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/4", { owner: "o", repo: "talk", number: 4 }, meta);
+  const review = insertDiscussion(pr.id, crypto.randomUUID(), "aaa");
+  const bodies: string[] = [];
+  const post = {
+    line: async () => {
+      throw new OutsideDiffError("gh: Validation Failed (HTTP 422)");
+    },
+    conversation: async (_: unknown, body: string) => {
+      bodies.push(body);
+      return "https://github.com/o/talk/pull/4#issuecomment-1";
+    },
+  };
+
+  const after = await commentOnGitHub(review.id, pr, { path: "docs/a.md", startLine: null, line: 37 }, "Stale", post);
+  expect(bodies).toEqual(["https://github.com/o/talk/blob/aaa/docs/a.md#L37\n\nStale"]);
+  expect(after.githubComments).toEqual([
+    { path: "docs/a.md", line: 37, url: "https://github.com/o/talk/pull/4#issuecomment-1" },
+  ]);
+
+  const failing = { ...post, line: async () => Promise.reject(new Error("HTTP 502")) };
+  const other = { path: "b.ts", startLine: null, line: 1 };
+  await expect(commentOnGitHub(review.id, pr, other, "x", failing)).rejects.toThrow("HTTP 502");
+  expect(bodies).toHaveLength(1);
+});
+
+test("shows paths into the review checkout relative to the repository", () => {
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/5", { owner: "o", repo: "talk", number: 5 }, meta);
+  const review = insertDiscussion(pr.id, crypto.randomUUID(), "aaa");
+  appendDiscussionEvent(review.id, "text", `Breaks ${reviewPathFor(pr)}/AGENTS.md and ${reviewPathFor(pr)}/docs/a.md`);
+  expect(showDiscussion(review.id)?.events[0]?.text).toBe("Breaks AGENTS.md and docs/a.md");
 });

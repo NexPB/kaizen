@@ -4,12 +4,15 @@ import {
   appendDiscussionEvent,
   dataDir,
   getDiscussion,
+  getPullRequest,
   insertDiscussion,
+  insertGitHubComment,
   latestDiscussion,
   type StoredDiscussion,
 } from "./db.ts";
 import { ForkTail } from "./forks.ts";
 import { checkoutDetached } from "./git.ts";
+import { OutsideDiffError, permalink, postLineComment, postPullRequestComment } from "./github.ts";
 import type { Discussion, PullRequest, Repo } from "./types.ts";
 
 // Review only reads: anything else, edits included, is refused and reported.
@@ -41,7 +44,10 @@ const replying = new Map<number, number>();
 
 function withState(d: StoredDiscussion): Discussion {
   const { sessionId: _, ...discussion } = d;
-  return { ...discussion, running: replying.get(d.prId) === d.id };
+  // The agent writes absolute paths into the checkout, which would leak into comments posted on GitHub.
+  const checkout = `${reviewPathFor(getPullRequest(d.prId)!)}/`;
+  const events = d.events.map((e) => ({ ...e, text: e.text.replaceAll(checkout, "") }));
+  return { ...discussion, events, running: replying.get(d.prId) === d.id };
 }
 
 export function showDiscussion(id: number): Discussion | null {
@@ -89,6 +95,38 @@ export function ask(id: number, pr: PullRequest, question: string): Discussion {
   void reply(discussion, reviewPathFor(pr), question, true)
     .catch((e: Error) => appendDiscussionEvent(id, "error", e.message))
     .finally(() => replying.delete(pr.id));
+  return withState(getDiscussion(id)!);
+}
+
+const posting = new Set<string>();
+
+/**
+ * Posts `body` on GitHub on lines `startLine` (null for one line) to `line` of `path` in PR `pr`'s diff at the head
+ * discussion `id` reviewed, or on the PR's conversation under a link to those lines when GitHub refuses them.
+ * Returns the discussion. Throws `DiscussionError` when a comment is already posted or being posted on that line.
+ */
+export async function commentOnGitHub(
+  id: number,
+  pr: PullRequest,
+  lines: { path: string; startLine: number | null; line: number },
+  body: string,
+  post = { line: postLineComment, conversation: postPullRequestComment },
+): Promise<Discussion> {
+  const { headSha, githubComments } = getDiscussion(id)!;
+  const key = `${pr.id}:${headSha}:${lines.path}:${lines.line}`;
+  const posted = githubComments.some((c) => c.path === lines.path && c.line === lines.line);
+  if (posted || posting.has(key)) throw new DiscussionError("A comment on that line is already on GitHub");
+  posting.add(key);
+  try {
+    const comment = { commitSha: headSha, ...lines, body };
+    const url = await post.line(pr, comment).catch((e: Error) => {
+      if (!(e instanceof OutsideDiffError)) throw e;
+      return post.conversation(pr, `${permalink(pr, comment)}\n\n${body}`);
+    });
+    insertGitHubComment(pr.id, headSha, lines.path, lines.line, url);
+  } finally {
+    posting.delete(key);
+  }
   return withState(getDiscussion(id)!);
 }
 

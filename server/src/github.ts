@@ -155,6 +155,43 @@ export async function postThreadReply(threadId: string, body: string): Promise<s
   return JSON.parse(json).data.addPullRequestReviewThreadReply.comment.url;
 }
 
+/** Lines `startLine` (null for one line) to `line` on the new side of `path` at commit `commitSha`. */
+export type LineComment = { commitSha: string; path: string; startLine: number | null; line: number; body: string };
+
+/** GitHub refused a review comment, as it does on lines outside the PR's diff. */
+export class OutsideDiffError extends Error {}
+
+/**
+ * Posts `comment` on PR `ref`'s diff as a single review comment, as the user `gh` is signed in as; returns its URL.
+ * Throws `OutsideDiffError` when GitHub refuses the lines.
+ */
+export async function postLineComment(ref: PullRequestRef, comment: LineComment): Promise<string> {
+  const { commitSha, path, startLine, line, body } = comment;
+  const range = startLine === null ? [] : ["-F", `start_line=${startLine}`, "-f", "start_side=RIGHT"];
+  const json = await gh([
+    "api", `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/comments`,
+    "-f", `body=${body}`, "-f", `commit_id=${commitSha}`, "-f", `path=${path}`,
+    "-F", `line=${line}`, "-f", "side=RIGHT", ...range,
+  ]).catch((e: Error) => {
+    // gh prints only "Validation Failed (HTTP 422)"; GitHub's reason is in the body it writes to stdout.
+    throw e.message.includes("HTTP 422") ? new OutsideDiffError(e.message) : e;
+  });
+  return JSON.parse(json).html_url;
+}
+
+/** Posts `body` on PR `ref`'s conversation, as the user `gh` is signed in as; returns the comment's URL. */
+export async function postPullRequestComment(ref: PullRequestRef, body: string): Promise<string> {
+  const json = await gh(["api", `repos/${ref.owner}/${ref.repo}/issues/${ref.number}/comments`, "-f", `body=${body}`]);
+  return JSON.parse(json).html_url;
+}
+
+/** A link to lines `startLine` (null for one line) to `line` of `path` at `commitSha`, which GitHub shows as a snippet. */
+export function permalink(ref: PullRequestRef, comment: Omit<LineComment, "body">): string {
+  const { commitSha, path, startLine, line } = comment;
+  const lines = startLine === null ? `L${line}` : `L${startLine}-L${line}`;
+  return `https://github.com/${ref.owner}/${ref.repo}/blob/${commitSha}/${path}#${lines}`;
+}
+
 let login: Promise<string> | null = null;
 
 /** The login of the user `gh` is signed in as, asked once per server. */

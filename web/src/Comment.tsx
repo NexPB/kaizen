@@ -400,7 +400,7 @@ export function Composer(props: ComposerProps) {
             })}
           </div>
         )}
-        <span className="composer-hint">⌘↵ to {submitLabel.toLowerCase()} · Esc to cancel</span>
+        <span className="composer-hint">⌘↵ to {submitLabel[0]!.toLowerCase() + submitLabel.slice(1)} · Esc to cancel</span>
         <button className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn btn-primary" disabled={saving || !body.trim()} onClick={submit}>
           {saving ? submittingLabel : submitLabel}

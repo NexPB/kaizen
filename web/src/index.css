@@ -777,7 +777,9 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   background: var(--bgColor-neutral-muted);
   border-radius: var(--borderRadius-medium);
 }
-.finding-add { margin-left: auto; }
+.finding-actions { display: flex; gap: var(--base-size-8); margin-left: auto; }
+.finding-github { display: inline-flex; align-items: center; gap: var(--base-size-4); margin-left: auto; font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.finding-github:hover { color: var(--fgColor-accent); }
 .finding-number { display: inline-flex; align-items: center; gap: var(--base-size-4); color: var(--fgColor-muted); font-variant-numeric: tabular-nums; }
 .finding-pick { cursor: pointer; }
 .finding-pick input, .comment-pick { margin: 0; accent-color: var(--bgColor-accent-emphasis); cursor: pointer; }

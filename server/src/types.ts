@@ -275,4 +275,9 @@ export type Discussion = {
   startedAt: string;
   running: boolean;
   events: DiscussionEvent[];
+  /** Comments the reviewer posted on GitHub on the new side at `headSha`, oldest first. */
+  githubComments: GitHubLineComment[];
 };
+
+/** A comment posted on GitHub on the PR diff's `line` of `path`; `url` is the comment's on GitHub. */
+export type GitHubLineComment = { path: string; line: number; url: string };

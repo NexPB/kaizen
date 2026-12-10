@@ -1,5 +1,11 @@
-import type { Discussion as DiscussionData, DiscussionEvent, ReviewComment, RunEvent } from '@kaizen/server/types'
-import { AlertIcon, CodeReviewIcon, HubotIcon, PersonIcon } from '@primer/octicons-react'
+import type {
+  Discussion as DiscussionData,
+  DiscussionEvent,
+  GitHubLineComment,
+  ReviewComment,
+  RunEvent,
+} from '@kaizen/server/types'
+import { AlertIcon, CodeReviewIcon, HubotIcon, LinkExternalIcon, MarkGithubIcon, PersonIcon } from '@primer/octicons-react'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { api } from './api.ts'
 import { BatchBar } from './BatchBar.tsx'
@@ -97,10 +103,15 @@ export function Discussion(props: Props) {
   async function addPicked(send: boolean) {
     const { headSha } = discussion!
     for (const finding of picked.values()) {
-      if (!addedComment(comments, headSha, finding)) await onAddFinding(finding, headSha, `${finding.text}\n`)
+      if (!isDone(finding)) await onAddFinding(finding, headSha, `${finding.text}\n`)
     }
     setPicked(new Map())
     if (send) await onSend()
+  }
+
+  async function commentOnGitHub(finding: Finding, body: string) {
+    const { path, startLine, line } = finding
+    setDiscussion(await api.commentOnGitHub(discussion!.id, { path, startLine, line }, body))
   }
 
   async function startReview() {
@@ -143,6 +154,8 @@ export function Discussion(props: Props) {
     )
   }
 
+  const isDone = (f: Finding) =>
+    !!addedComment(comments, discussion.headSha, f) || !!postedComment(discussion.githubComments, f)
   const turns = toTurns(discussion.events)
   return (
     <section className="discussion">
@@ -168,13 +181,23 @@ export function Discussion(props: Props) {
             key={turn.ask.seq}
             turn={turn}
             live={running && i === turns.length - 1}
-            findings={{ prId, headSha: discussion.headSha, comments, roundOf, onAdd: onAddFinding, picked, onPick: pick }}
+            findings={{
+              prId,
+              headSha: discussion.headSha,
+              comments,
+              githubComments: discussion.githubComments,
+              roundOf,
+              onAdd: onAddFinding,
+              onPost: commentOnGitHub,
+              picked,
+              onPick: pick,
+            }}
           />
         ))}
       </div>
       <Ask blocker={running ? 'The agent is still replying' : undefined} onAsk={askQuestion} />
       <BatchBar
-        count={[...picked.values()].filter((f) => !addedComment(comments, discussion.headSha, f)).length}
+        count={[...picked.values()].filter((f) => !isDone(f)).length}
         noun={['finding', 'findings']}
         sendBlocker={sendBlocker}
         onAdd={addPicked}
@@ -188,8 +211,10 @@ type FindingsContext = {
   prId: number
   headSha: string
   comments: ReviewComment[]
+  githubComments: GitHubLineComment[]
   roundOf: (runId: number) => number
   onAdd: Props['onAddFinding']
+  onPost: (finding: Finding, body: string) => Promise<void>
   picked: Map<string, Finding>
   onPick: (key: string, finding: Finding | null) => void
 }
@@ -275,24 +300,30 @@ function addedComment(comments: ReviewComment[], headSha: string, finding: Findi
   )
 }
 
+function postedComment(posted: GitHubLineComment[], finding: Finding): GitHubLineComment | undefined {
+  return posted.find((c) => c.path === finding.path && c.line === finding.line)
+}
+
 type FindingItemProps = { pickKey: string; finding: Finding; context: FindingsContext }
 
 function FindingItem({ pickKey, finding, context }: FindingItemProps) {
-  const { prId, headSha, comments, roundOf, onAdd, picked, onPick } = context
-  const [composing, setComposing] = useState(false)
+  const { prId, headSha, comments, githubComments, roundOf, onAdd, onPost, picked, onPick } = context
+  const [composing, setComposing] = useState<'round' | 'github' | null>(null)
   const added = addedComment(comments, headSha, finding)
+  const posted = postedComment(githubComments, finding)
   const lines = finding.startLine === null ? `${finding.line}` : `${finding.startLine}-${finding.line}`
   const place = <code>{finding.path}:{lines}</code>
 
-  async function add(body: string) {
-    await onAdd(finding, headSha, body)
-    setComposing(false)
+  async function submit(body: string) {
+    if (composing === 'github') await onPost(finding, body)
+    else await onAdd(finding, headSha, body)
+    setComposing(null)
   }
 
   return (
     <div className="finding">
       <div className="finding-head">
-        {added ? (
+        {added || posted ? (
           <span className="finding-number">{finding.number}.</span>
         ) : (
           <label className="finding-number finding-pick">
@@ -317,11 +348,29 @@ function FindingItem({ pickKey, finding, context }: FindingItemProps) {
           ) : (
             <span className="label">Round {roundOf(added.runId)}</span>
           ))}
-        {!added && !composing && (
-          <button className="btn btn-sm finding-add" onClick={() => setComposing(true)}>
-            <HubotIcon size={16} />
-            Add to next round
-          </button>
+        {posted && (
+          <a className="finding-github" href={posted.url} target="_blank" rel="noreferrer">
+            <MarkGithubIcon size={16} />
+            {/* GitHub refuses lines outside the diff; those go to the PR's conversation. */}
+            {posted.url.includes('#issuecomment-') ? 'Commented on the conversation' : 'Commented on the line'}
+            <LinkExternalIcon size={12} />
+          </a>
+        )}
+        {!added && !posted && !composing && (
+          <span className="finding-actions">
+            <button
+              className="btn btn-sm"
+              title="Post it on the pull request for its author"
+              onClick={() => setComposing('github')}
+            >
+              <MarkGithubIcon size={16} />
+              Comment on GitHub
+            </button>
+            <button className="btn btn-sm" onClick={() => setComposing('round')}>
+              <HubotIcon size={16} />
+              Add to next round
+            </button>
+          </span>
         )}
       </div>
       <div className="markdown"><Markdown>{finding.text}</Markdown></div>
@@ -331,8 +380,13 @@ function FindingItem({ pickKey, finding, context }: FindingItemProps) {
             range={null}
             initialBody={`${finding.text}\n`}
             onBody={() => {}}
-            onSubmit={add}
-            onCancel={() => setComposing(false)}
+            onSubmit={submit}
+            onCancel={() => setComposing(null)}
+            {...(composing === 'github' && {
+              placeholder: 'Leave a comment for the author',
+              submitLabel: 'Comment on GitHub',
+              submittingLabel: 'Posting…',
+            })}
           />
         </div>
       )}

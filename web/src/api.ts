@@ -90,6 +90,12 @@ export const api = {
   /** Sends `body` to the agent in discussion `id`; the reply runs on after this returns. */
   ask: (id: number, body: string) =>
     request<Discussion>(`/discussions/${id}/messages`, { method: 'POST', body: JSON.stringify({ body }) }),
+  /** Posts `body` on GitHub on lines `startLine` to `line` of `path` in the PR's diff at the head discussion `id` reviewed. */
+  commentOnGitHub: (id: number, lines: { path: string; startLine: number | null; line: number }, body: string) =>
+    request<Discussion>(`/discussions/${id}/github-comments`, {
+      method: 'POST',
+      body: JSON.stringify({ ...lines, body }),
+    }),
   getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
   addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {
