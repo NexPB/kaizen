@@ -183,14 +183,14 @@ export function FilesChanged(props: Props) {
     draft.current = body
   }, [])
 
+  // A new selection keeps the open draft; clearing the selection drops it.
   function select(path: string, lines: Lines | null) {
     setSelection(lines && { path, lines })
-    draft.current = ''
+    if (!lines) draft.current = ''
   }
 
   function selectFile(path: string) {
     setSelection({ path, lines: null })
-    draft.current = ''
   }
 
   function addThread(thread: GitHubThread) {
@@ -632,7 +632,8 @@ function FileView(props: FileViewProps) {
     return [...threads.values()]
   }, [wholeFileChange, hunkChecks, diff, githubThreads, comments, selection])
 
-  const selected = useMemo(() => selection?.lines && toSelectedLineRange(selection.lines), [selection])
+  // Pierre reads undefined as an uncontrolled selection: it then keeps a stale highlight and re-renders the whole file.
+  const selected = useMemo(() => (selection?.lines ? toSelectedLineRange(selection.lines) : null), [selection])
   const fileThreads = githubThreads.filter((t) => t.line === null)
   const fileComments = comments.filter((c) => c.line === null)
   const composingFile = selection !== null && selection.lines === null
@@ -665,6 +666,7 @@ function FileView(props: FileViewProps) {
   const wholeFile = { side: file.status === 'deleted' ? 'old' : 'new', line: null, startSide: null, startLine: null } as const
   const composer = selection && (
     <Composer
+      key={selection.lines ? `${selection.lines.startSide}${selection.lines.startLine}:${selection.lines.side}${selection.lines.line}` : 'file'}
       range={selection.lines && lineRange(selection.lines)}
       initialBody={draft.current}
       onBody={onDraft}
