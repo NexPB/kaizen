@@ -48,7 +48,8 @@ export function CommentBox(props: CommentBoxProps) {
         <div className="comment-meta">
           <strong>You</strong>
           <span>
-            commented {timeAgo(comment.createdAt)}
+            commented
+            {!locationHref && ` ${timeAgo(comment.createdAt)}`}
             {locationHref ? (
               <>
                 {' on '}
@@ -70,17 +71,20 @@ export function CommentBox(props: CommentBoxProps) {
             ) : (
               <span className="label">Round {roundOf(comment.runId)}</span>
             ))}
-          {kind && <KindBadge kind={kind} />}
         </div>
-        {onDelete && comment.runId === null && (
-          <button
-            className="btn btn-invisible btn-sm btn-danger-invisible"
-            onClick={() => onDelete(comment.id)}
-            aria-label="Delete comment"
-          >
-            <TrashIcon size={16} />
-          </button>
-        )}
+        <div className="comment-header-end">
+          {kind && <KindBadge kind={kind} />}
+          {locationHref && <span className="comment-time">{timeAgo(comment.createdAt)}</span>}
+          {onDelete && comment.runId === null && (
+            <button
+              className="btn btn-invisible btn-sm btn-danger-invisible"
+              onClick={() => onDelete(comment.id)}
+              aria-label="Delete comment"
+            >
+              <TrashIcon size={16} />
+            </button>
+          )}
+        </div>
       </header>
       <div className="comment-body markdown"><Markdown>{rest}</Markdown></div>
       {reply && (
@@ -100,10 +104,10 @@ const KIND_ICONS: Record<string, { Icon: Icon; name: string }> = {
 
 function KindBadge({ kind }: { kind: string }) {
   const known = KIND_ICONS[kind]
+  if (!known) return <span className="label">{kind}</span>
   return (
-    <span className="label">
-      {known && <known.Icon size={12} />}
-      {known?.name ?? kind}
+    <span className="comment-kind" role="img" aria-label={known.name} title={known.name}>
+      <known.Icon size={16} />
     </span>
   )
 }
