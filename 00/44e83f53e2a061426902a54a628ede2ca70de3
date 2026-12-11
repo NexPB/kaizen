@@ -1,0 +1,24 @@
+web/src/PullRequestView.tsx
+  s_562db28fb62930::t_bcda0aba0b340a 739
+  s_562db28fb62930::t_3467bbfeabcd30 727-728
+server/src/git.ts
+  s_562db28fb62930::t_1647a3a803d522 124-127,130
+server/src/review.test.ts
+  s_562db28fb62930::t_7787413a0eef04 240,244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0044e83f53e2a061426902a54a628ede2ca70de3",
+  "prompts": {},
+  "sessions": {
+    "s_562db28fb62930": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0283879-0a6c-43ca-8913-473dc240701c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
