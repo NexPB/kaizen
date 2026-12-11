@@ -121,10 +121,13 @@ export function diffRange(cwd: string, from: string, to: string): Promise<string
   return git(cwd, ["diff", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", from, to]);
 }
 
-/** Lists the paths in `worktreePath` whose changes no commit holds, untracked files included; empty when it does not exist. */
+/**
+ * Lists the paths in `worktreePath` whose changes no commit holds; empty when it does not exist.
+ * An untracked folder is one path, ending in `/`.
+ */
 export async function uncommittedPaths(worktreePath: string): Promise<string[]> {
   if (!existsSync(worktreePath)) return [];
-  const entries = (await git(worktreePath, ["status", "--porcelain", "-z", "--untracked-files=all"])).split("\0");
+  const entries = (await git(worktreePath, ["status", "--porcelain", "-z", "--untracked-files=normal"])).split("\0");
   const paths: string[] = [];
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;

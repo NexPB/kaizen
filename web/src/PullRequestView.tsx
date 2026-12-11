@@ -709,7 +709,6 @@ type UncommittedChangesProps = { prId: number; paths: string[]; onDiscarded: (un
 
 function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProps) {
   const [step, setStep] = useState<'idle' | 'confirm' | 'discarding'>('idle')
-  const files = `${paths.length} file${paths.length === 1 ? '' : 's'}`
 
   async function discard() {
     setStep('discarding')
@@ -725,8 +724,8 @@ function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProp
     <div className="flash flash-attention">
       <AlertIcon size={16} />
       <span className="flash-message">
-        The agent&apos;s worktree has uncommitted changes in {files}. Rounds keep only commits, so the next round
-        can&apos;t start until you discard them.
+        The agent&apos;s worktree has uncommitted changes. Rounds keep only commits, so the next round can&apos;t
+        start until you discard them.
       </span>
       {step === 'idle' ? (
         <button className="btn btn-danger" onClick={() => setStep('confirm')}>
@@ -737,7 +736,7 @@ function UncommittedChanges({ prId, paths, onDiscarded }: UncommittedChangesProp
         <span className="flash-actions">
           <button className="btn" disabled={step === 'discarding'} onClick={() => setStep('idle')}>Cancel</button>
           <button className="btn btn-danger" disabled={step === 'discarding'} onClick={discard} autoFocus>
-            {step === 'discarding' ? 'Discarding…' : `Discard changes in ${files}`}
+            {step === 'discarding' ? 'Discarding…' : 'Discard all changes'}
           </button>
         </span>
       )}

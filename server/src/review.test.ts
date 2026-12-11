@@ -237,10 +237,11 @@ test("discarding uncommitted changes clears edits and untracked files, and keeps
   await git(wt, ["mv", "b.txt", "d.txt"]);
   mkdirSync(join(wt, "new"));
   writeFileSync(join(wt, "new/c.txt"), "new\n");
+  writeFileSync(join(wt, "new/e.txt"), "new\n");
   mkdirSync(join(wt, "node_modules"));
   writeFileSync(join(wt, "node_modules/dep"), "dep\n");
 
-  expect((await uncommittedPaths(wt)).sort()).toEqual(["a.txt", "d.txt", "new/c.txt"]);
+  expect((await uncommittedPaths(wt)).sort()).toEqual(["a.txt", "d.txt", "new/"]);
 
   insertComment(pr, { path: "a.txt", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
   const { run } = startRun(pr.id, wt)!;
