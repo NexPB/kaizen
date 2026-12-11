@@ -1,0 +1,19 @@
+web/src/Comment.tsx
+  s_624bd6b064937e::t_e8750ad523ce9a 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c2ae60b2bab0b2e9905477998bbbffb7426b2678",
+  "prompts": {},
+  "sessions": {
+    "s_624bd6b064937e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2d82445-c292-49a0-8a25-57df91a7f70b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
