@@ -9,6 +9,7 @@ import {
   inferTestCommand,
   isTestPath,
   judge,
+  parseCompileErrors,
   parseFailures,
   reversePatch,
   splitHunks,
@@ -197,16 +198,90 @@ test("reads failing tests from ExUnit and bun output", () => {
   ]);
 });
 
+const MIX_COMPILE_ERROR = `Running ExUnit with seed: 517368, max_cases: 20
+     warning: Lunaris.OpenTelemetry.force_sample_attribute/0 is undefined
+     │
+ 121 │       force? = Map.get(attributes, Lunaris.OpenTelemetry.force_sample_attribute()) == true
+     │                                                          ~
+     │
+     └─ lib/lunaris/open_telemetry/sampler.ex:121:58: Lunaris.OpenTelemetry.Sampler.classify/3
+
+    error: module Lunaris.OpenTelemetry.TraceRequest is not loaded and could not be found
+    │
+ 11 │     use Lunaris.OpenTelemetry.TraceRequest
+    │     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    │
+    └─ test/lunaris/open_telemetry/trace_request_test.exs:11: Lunaris.OpenTelemetry.TraceRequestTest.MinimalPlug (module)
+
+
+== Compilation error in file test/lunaris/open_telemetry/trace_request_test.exs ==
+** (CompileError) test/lunaris/open_telemetry/trace_request_test.exs: cannot compile module Lunaris.OpenTelemetry.TraceRequestTest.MinimalPlug (errors have been logged)
+    (elixir 1.19.0) expanding macro: Kernel.use/1`;
+
+const BUN_LOAD_ERRORS = `a.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+SyntaxError: Export named 'b' not found in module '/repo/lib.ts'.
+-------------------------------
+
+
+b.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module './gone.ts' from '/repo/b.test.ts'
+-------------------------------
+
+
+c.test.ts:
+error: expect(received).toBe(expected)
+
+(fail) z [2.14ms]
+
+ 0 pass
+ 3 fail
+ 2 errors`;
+
+test("reads compile errors from Mix and bun output", () => {
+  expect(parseCompileErrors(MIX_COMPILE_ERROR)).toEqual([
+    [
+      "   error: module Lunaris.OpenTelemetry.TraceRequest is not loaded and could not be found",
+      "   │",
+      "11 │     use Lunaris.OpenTelemetry.TraceRequest",
+      "   │     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+      "   │",
+      "   └─ test/lunaris/open_telemetry/trace_request_test.exs:11: Lunaris.OpenTelemetry.TraceRequestTest.MinimalPlug (module)",
+    ].join("\n"),
+  ]);
+  expect(parseCompileErrors("== Compilation error in file lib/a.ex ==\n** (CompileError) lib/a.ex:3: undefined function f/0")).toEqual([
+    "** (CompileError) lib/a.ex:3: undefined function f/0",
+  ]);
+  expect(parseCompileErrors("    error: undefined function deps_otel/0\n    └─ mix.exs:36:20\n** (CompileError) mix.exs: cannot compile module")).toEqual([
+    "error: undefined function deps_otel/0\n└─ mix.exs:36:20",
+  ]);
+  expect(parseCompileErrors(BUN_LOAD_ERRORS)).toEqual([
+    "SyntaxError: Export named 'b' not found in module '/repo/lib.ts'.",
+    "error: Cannot find module './gone.ts' from '/repo/b.test.ts'",
+  ]);
+  expect(parseCompileErrors("error: expect(received).toBe(expected)\n(fail) z")).toEqual([]);
+});
+
 test("judges a run with a hunk undone", () => {
-  const known = new Set(["old › broken"]);
-  expect(judge({ code: 0, output: "" }, known).outcome).toBe("missed");
-  expect(judge({ code: 1, output: "(fail) old > broken" }, known).outcome).toBe("missed");
-  expect(judge({ code: 1, output: "** (CompileError) lib/a.ex:3" }, known)).toEqual({
-    outcome: "broke",
+  const baseline = { failing: new Set(["old › broken", "z"]), errors: new Set(["error: Cannot find module './gone.ts' from '/repo/b.test.ts'"]) };
+  expect(judge({ code: 0, output: "" }, baseline).outcome).toBe("missed");
+  expect(judge({ code: 1, output: "(fail) old > broken" }, baseline).outcome).toBe("missed");
+  expect(judge({ code: 1, output: "boom" }, baseline)).toEqual({ outcome: "broke", tests: [], output: "boom" });
+  expect(judge({ code: 1, output: "(fail) old > broken\n(fail) new" }, baseline).tests).toEqual([{ name: "new", location: null }]);
+  expect(judge({ code: 1, output: MIX_COMPILE_ERROR }, baseline)).toEqual({
+    outcome: "needed",
     tests: [],
-    output: "** (CompileError) lib/a.ex:3",
+    output: parseCompileErrors(MIX_COMPILE_ERROR)[0]!,
   });
-  expect(judge({ code: 1, output: "(fail) old > broken\n(fail) new" }, known).tests).toEqual([{ name: "new", location: null }]);
+  expect(judge({ code: 1, output: BUN_LOAD_ERRORS }, baseline)).toMatchObject({
+    outcome: "needed",
+    output: "SyntaxError: Export named 'b' not found in module '/repo/lib.ts'.",
+  });
 });
 
 test("infers the test command from the repo's files", () => {

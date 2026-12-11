@@ -74,7 +74,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     }
   })
   // A finished test check on every hunk, the most notes the diff can carry.
-  const outcomes = ['caught', 'missed', 'broke'] as const
+  const outcomes = ['caught', 'missed', 'needed', 'broke'] as const
   const hunks: HunkCheck[] = files.flatMap((file, i) =>
     Array.from({ length: size.hunks }, (_, h) => {
       const outcome = outcomes[(i + h) % outcomes.length]!

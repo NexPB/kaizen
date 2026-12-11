@@ -99,18 +99,18 @@ async function checkHunks(
   await seedIgnored(repo.clonePath, cwd, signal);
   const env = await agentEnv(cwd, signal);
 
-  const baseline = await runTests(cwd, command, env, signal);
-  const failing = parseFailures(baseline.output);
-  if (baseline.code !== 0 && failing.length === 0) {
-    throw new Error(`The tests do not run on the PR's head:\n${tail(baseline.output)}`);
+  const head = await runTests(cwd, command, env, signal);
+  const failing = parseFailures(head.output);
+  if (head.code !== 0 && failing.length === 0) {
+    throw new Error(`The tests do not run on the PR's head:\n${tail(head.output)}`);
   }
-  const alreadyFailing = new Set(failing.map((t) => t.name));
+  const baseline: Baseline = { failing: new Set(failing.map((t) => t.name)), errors: new Set(parseCompileErrors(head.output)) };
 
   for (const { file, index } of hunks) {
     await exec(["git", "apply", "-R", "--whitespace=nowarn", "-"], { cwd, signal, stdin: reversePatch(file, index) });
     try {
       const run = await runTests(cwd, command, env, signal);
-      recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, ...judge(run, alreadyFailing) });
+      recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, ...judge(run, baseline) });
     } finally {
       await resetWorktree(cwd, "HEAD");
     }
@@ -118,16 +118,18 @@ async function checkHunks(
   }
 }
 
-/** Classifies a test run with one hunk undone; tests in `alreadyFailing` fail without it and are left out. */
-export function judge(
-  run: { code: number; output: string },
-  alreadyFailing: Set<string>,
-): Omit<HunkCheck, "path" | "hunk"> {
+/** The failing test names and compile errors of the tests run on the PR's head, which a hunk's run leaves out. */
+export type Baseline = { failing: Set<string>; errors: Set<string> };
+
+/** Classifies a test run with one hunk undone. */
+export function judge(run: { code: number; output: string }, baseline: Baseline): Omit<HunkCheck, "path" | "hunk"> {
   if (run.code === 0) return { outcome: "missed", tests: [], output: null };
   const failed = parseFailures(run.output);
-  if (failed.length === 0) return { outcome: "broke", tests: [], output: tail(run.output) };
-  const tests = failed.filter((t) => !alreadyFailing.has(t.name));
-  return tests.length ? { outcome: "caught", tests, output: tail(run.output) } : { outcome: "missed", tests: [], output: null };
+  const tests = failed.filter((t) => !baseline.failing.has(t.name));
+  if (tests.length) return { outcome: "caught", tests, output: tail(run.output) };
+  const errors = parseCompileErrors(run.output).filter((e) => !baseline.errors.has(e));
+  if (errors.length) return { outcome: "needed", tests: [], output: errors.join("\n\n").split("\n").slice(0, OUTPUT_LINES).join("\n") };
+  return failed.length ? { outcome: "missed", tests: [], output: null } : { outcome: "broke", tests: [], output: tail(run.output) };
 }
 
 async function runTests(
@@ -211,6 +213,37 @@ export function parseFailures(output: string): FailedTest[] {
     if (bun) tests.set(bun[1]!, { name: bun[1]!.replaceAll(" > ", " › "), location: null });
   });
   return [...tests.values()];
+}
+
+const BUN_SEPARATOR = /^-+$/;
+const BUN_LOAD_ERROR = /^(?:error: Cannot find module |SyntaxError: )/;
+
+/**
+ * Returns the compile errors that Mix's or `bun test`'s output names, each as its message and the lines under it.
+ * Bun counts only a test file that does not load because a module or export is missing.
+ */
+export function parseCompileErrors(output: string): string[] {
+  const lines = output.split("\n");
+  // Mix prints no `== Compilation error` header when mix.exs itself does not compile.
+  if (lines.some((l) => l.startsWith("== Compilation error in file ") || l.startsWith("** (CompileError) "))) {
+    // Elixir 1.15+ logs each error as an `error:` diagnostic; older versions print only the `** (CompileError)` line.
+    const errors = blocks(lines, (l) => /^\s*error: /.test(l), (l) => l.trim() === "" || /^(\*\*|==) /.test(l));
+    return errors.length ? errors : lines.filter((l) => /^\*\* \(\w+Error\)/.test(l));
+  }
+  return blocks(lines, (l, i) => BUN_LOAD_ERROR.test(l) && BUN_SEPARATOR.test(lines[i - 1] ?? ""), (l) => BUN_SEPARATOR.test(l));
+}
+
+/** Returns each run of lines from one that `starts` to the line before one that `ends`, dedented. */
+function blocks(lines: string[], starts: (line: string, i: number) => boolean, ends: (line: string) => boolean): string[] {
+  const found: string[] = [];
+  lines.forEach((line, i) => {
+    if (!starts(line, i)) return;
+    const end = lines.findIndex((l, j) => j > i && ends(l));
+    const block = lines.slice(i, end === -1 ? undefined : end);
+    const indent = Math.min(...block.filter((l) => l.trim()).map((l) => l.match(/^ */)![0].length));
+    found.push(block.map((l) => l.slice(indent)).join("\n"));
+  });
+  return [...new Set(found)];
 }
 
 function tail(output: string): string {

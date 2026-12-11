@@ -1104,8 +1104,9 @@ main:has(.tree) {
 .hunk-check svg { flex-shrink: 0; margin-top: 2px; }
 .hunk-check-caught svg { color: var(--fgColor-success); }
 .hunk-check-missed svg { color: var(--fgColor-attention); }
-.hunk-check-broke { display: block; }
-.hunk-check-broke summary { display: flex; align-items: flex-start; gap: var(--base-size-8); cursor: pointer; }
+.hunk-check-broke, .hunk-check-needed { display: block; }
+.hunk-check-broke summary, .hunk-check-needed summary { display: flex; align-items: flex-start; gap: var(--base-size-8); cursor: pointer; }
+.hunk-check-needed summary code { font-size: var(--text-body-size-small); color: var(--fgColor-default); overflow-wrap: anywhere; }
 .hunk-check-broke summary svg { color: var(--fgColor-danger); }
 .hunk-check-tests { margin: var(--base-size-4) 0 0; padding: 0; list-style: none; }
 .hunk-check-tests li + li { margin-top: var(--base-size-4); }

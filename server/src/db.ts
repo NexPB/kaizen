@@ -195,6 +195,11 @@ db.run(`
 // The test command the reviewer set for the repo; null = inferred from its files.
 addColumn("repos", "test_command", "TEXT");
 
+// A CHECK constraint changes only by rebuilding the table.
+const hunkChecksSql = db.query<{ sql: string }, []>("SELECT sql FROM sqlite_master WHERE name = 'hunk_checks'").get()?.sql;
+const rebuildHunkChecks = hunkChecksSql !== undefined && !hunkChecksSql.includes("'needed'");
+if (rebuildHunkChecks) db.run("ALTER TABLE hunk_checks RENAME TO hunk_checks_old");
+
 // What undoing one hunk of the PR's diff at `head_sha` did to the repo's tests; `hunk` counts the file's hunks from 0.
 db.run(`
   CREATE TABLE IF NOT EXISTS hunk_checks (
@@ -202,12 +207,17 @@ db.run(`
     head_sha TEXT NOT NULL,
     path TEXT NOT NULL,
     hunk INTEGER NOT NULL,
-    outcome TEXT NOT NULL CHECK (outcome IN ('caught', 'missed', 'broke')),
+    outcome TEXT NOT NULL CHECK (outcome IN ('caught', 'missed', 'needed', 'broke')),
     tests TEXT NOT NULL,
     output TEXT,
     PRIMARY KEY (pr_id, head_sha, path, hunk)
   )
 `);
+
+if (rebuildHunkChecks) {
+  db.run("INSERT INTO hunk_checks SELECT * FROM hunk_checks_old ORDER BY rowid");
+  db.run("DROP TABLE hunk_checks_old");
+}
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`

@@ -289,16 +289,17 @@ export type GitHubLineComment = { path: string; line: number; url: string };
 
 /**
  * What undoing one hunk did to the repo's tests: `caught` = named tests failed, `missed` = every test passed,
- * `broke` = the run failed without naming a test, such as on a build error.
+ * `needed` = the code did not compile, `broke` = the run failed without naming a test or a compile error.
  */
-export type HunkOutcome = "caught" | "missed" | "broke";
+export type HunkOutcome = "caught" | "missed" | "needed" | "broke";
 
 /** A test that failed; `location` is its `path:line` when the runner prints it. */
 export type FailedTest = { name: string; location: string | null };
 
 /**
  * The tests that fail when hunk `hunk` of `path` is undone at the PR's head; `hunk` counts the file's hunks from 0.
- * `tests` leaves out tests that already fail on the head. `output` is the end of the run's output, null on `missed`.
+ * `tests` leaves out tests that already fail on the head.
+ * `output` is the compile errors on `needed`, the end of the run's output on `caught` and `broke`, null on `missed`.
  */
 export type HunkCheck = { path: string; hunk: number; outcome: HunkOutcome; tests: FailedTest[]; output: string | null };
 

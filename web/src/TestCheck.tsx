@@ -1,6 +1,6 @@
 import type { HunkCheck, Side, TestCheck } from '@kaizen/server/types'
 import type { Hunk } from '@pierre/diffs'
-import { AlertIcon, BeakerIcon, CheckCircleIcon, StopIcon, XCircleIcon } from '@primer/octicons-react'
+import { AlertIcon, BeakerIcon, CheckCircleIcon, PackageIcon, StopIcon, XCircleIcon } from '@primer/octicons-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import { toast } from './toast.ts'
@@ -84,7 +84,9 @@ export function TestCheckControl({ check, onStart, onStop, onCommand }: TestChec
           ) : (
             check.hunks.length > 0 && (
               <span>
-                {count('caught')} caught · {count('missed')} untested{count('broke') > 0 && ` · ${count('broke')} broke the run`}
+                {count('caught')} caught · {count('missed')} untested
+                {count('needed') > 0 && ` · ${count('needed')} needed to compile`}
+                {count('broke') > 0 && ` · ${count('broke')} broke the run`}
               </span>
             )
           )}
@@ -160,6 +162,19 @@ export function HunkCheckNote({ check, onOpen }: { check: HunkCheck; onOpen: (pa
       </div>
     )
   }
+  if (check.outcome === 'needed') {
+    return (
+      <details className="hunk-check hunk-check-needed">
+        <summary>
+          <PackageIcon size={16} />
+          <span>
+            The code needs this change to compile: <code>{compileError(check.output ?? '')}</code>
+          </span>
+        </summary>
+        <pre className="hunk-check-output">{check.output}</pre>
+      </details>
+    )
+  }
   if (check.outcome === 'broke') {
     return (
       <details className="hunk-check hunk-check-broke">
@@ -172,6 +187,10 @@ export function HunkCheckNote({ check, onOpen }: { check: HunkCheck; onOpen: (pa
     )
   }
   return <CaughtNote check={check} onOpen={onOpen} />
+}
+
+function compileError(output: string): string {
+  return output.split('\n')[0]!.replace(/^\s*(error: |\*\* )/, '')
 }
 
 const SHOWN_TESTS = 5
