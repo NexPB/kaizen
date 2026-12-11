@@ -1,0 +1,63 @@
+notes/kaizen.md
+  s_9932a14990aeb4::t_f718737f8c252b 45-47
+  s_9932a14990aeb4::t_51c58d4e236ef5 48
+server/src/db.ts
+  s_9932a14990aeb4::t_e3f24aece382df 222-223,416-423,429,432-436,466-477
+  s_9932a14990aeb4::t_c0cad7d3b09831 224
+  s_9932a14990aeb4::t_48ab2bf03ae849 15,225-234,439,442-461
+web/src/TestCheck.tsx
+  s_9932a14990aeb4::t_add1fe7ec09a0d 71-75,171,193,198-201,207-218,223-232,244-269
+  s_9932a14990aeb4::t_97624f27096d8c 172,270
+  s_9932a14990aeb4::t_e711b09b2317f0 148-149,151-153,155-157,160-162
+  s_9932a14990aeb4::t_6a840094d2c2ee 95-102
+  s_9932a14990aeb4::t_29a3db08b3fd51 1,147,150,154,158-159,163-170
+server/src/testcheck.ts
+  s_9932a14990aeb4::t_4d4ee079ec9ffe 38,115-117
+  s_9932a14990aeb4::t_24f389be96432a 161-162,226
+  s_9932a14990aeb4::t_8549d882876252 1,22-29,56-57,75-78,89,120-122,124-133,136-141,144-145,153-160,163-222,233-248
+  s_9932a14990aeb4::t_48ab2bf03ae849 8,11,17,62,123,223-225,227-232
+  s_9932a14990aeb4::t_46bbac70429fb2 119,249
+  s_9932a14990aeb4::t_0839a68ce4e389 114
+  s_9932a14990aeb4::t_ba498e94494321 254-257
+web/bench/run.ts
+  s_9932a14990aeb4::t_d3d07f4c0894e7 114
+server/src/coverage.exs
+  s_9932a14990aeb4::t_3e16bdaf74b53b 1-35
+web/bench/fixture.ts
+  s_9932a14990aeb4::t_9ca49b8d49b377 1,91-103,127
+  s_9932a14990aeb4::t_add1fe7ec09a0d 87
+server/src/types.ts
+  s_9932a14990aeb4::t_48ab2bf03ae849 319,321-324,334-335
+  s_9932a14990aeb4::t_eabf9c8d755ca6 291-292,303,305-312,316-317,328-329
+  s_9932a14990aeb4::t_24f389be96432a 320
+web/src/FilesChanged.tsx
+  s_9932a14990aeb4::t_e711b09b2317f0 455-458
+  s_9932a14990aeb4::t_90818255c1cbfa 27,130,237,395,418,459,461-463,478,484,487
+  s_9932a14990aeb4::t_29a3db08b3fd51 2,18,460
+server/src/testcheck.test.ts
+  s_9932a14990aeb4::t_0163142e317a81 105-121
+  s_9932a14990aeb4::t_24f389be96432a 11,332-335
+  s_9932a14990aeb4::t_7c20deb3f9a0a0 344
+  s_9932a14990aeb4::t_caf08d55e5a303 323-324
+  s_9932a14990aeb4::t_71d006b4f64881 9-10,16,305-322,325-331
+  s_9932a14990aeb4::t_e016125045255f 336-337
+web/src/index.css
+  s_9932a14990aeb4::t_6a840094d2c2ee 1111-1115
+  s_9932a14990aeb4::t_add1fe7ec09a0d 1116-1117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6bb561cee8c31f5df5f4153763768e0b1c548319",
+  "prompts": {},
+  "sessions": {
+    "s_9932a14990aeb4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b5fbcbf3-822a-4d6e-a04a-a1684814311c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
