@@ -1,0 +1,59 @@
+web/src/api.ts
+  s_dc95a92ff64a6c::t_dbf0ba756c3f9a 16,100-106
+web/src/FilesChanged.tsx
+  s_dc95a92ff64a6c::t_52ca273321e01e 4,25,56,95-96,114,119,126-127,201,233-234,382-383,390-391,413,483-484,493,619
+  s_dc95a92ff64a6c::t_b0390047fbef00 475-477,488-492,498,600,602
+server/src/exec.ts
+  s_dc95a92ff64a6c::t_fdeab51831570e 7,11-12
+  s_dc95a92ff64a6c::t_fa75e3830ad040 3
+web/src/PullRequestView.tsx
+  s_dc95a92ff64a6c::t_6d0f7830db8231 34,87-88,256-261,505-512
+server/src/types.ts
+  s_dc95a92ff64a6c::t_bbbb4602c5b9a3 166-169,174,289-316
+  s_dc95a92ff64a6c::t_fa75e3830ad040 256
+server/src/index.ts
+  s_dc95a92ff64a6c::t_fa75e3830ad040 22,40,194,199,203,279-303,492-499
+web/src/index.css
+  s_dc95a92ff64a6c::t_640d526ea62daf 1114-1115
+  s_dc95a92ff64a6c::t_776dbe650a28d5 912,1094,1098
+  s_dc95a92ff64a6c::t_d2e6448b160931 1111-1112
+  s_dc95a92ff64a6c::t_ec365df1cfe509 1092-1093,1095-1097,1099-1110,1113,1116-1126
+server/src/testcheck.ts
+  s_dc95a92ff64a6c::t_993322cba23057 29-30,64-65,73,162
+  s_dc95a92ff64a6c::t_8e3bc79bf60bc8 1-12,15-22,24-28,31-63,66-72,74-109,111-138,160-161,163-218
+  s_dc95a92ff64a6c::t_fdeab51831570e 13-14,110,139-159
+  s_dc95a92ff64a6c::t_4b699d1ad6f5ea 23
+server/src/agent.test.ts
+  s_dc95a92ff64a6c::t_2f530d7a64f8a9 195
+web/bench/fixture.ts
+  s_dc95a92ff64a6c::t_beec632115e3f2 1,76-89,109,113
+server/src/testcheck.test.ts
+  s_dc95a92ff64a6c::t_6c9262c2e2c482 1-217,219-230
+  s_dc95a92ff64a6c::t_993322cba23057 218
+notes/kaizen.md
+  s_dc95a92ff64a6c::t_adf0164974a11b 44-46
+web/src/TestCheck.tsx
+  s_dc95a92ff64a6c::t_52ca273321e01e 47,55
+  s_dc95a92ff64a6c::t_48b4fe24f5cab8 1-46,48-54,56-116,118-173,181,183-190,192-200,208-212
+  s_dc95a92ff64a6c::t_f9eebfddaa0484 117
+  s_dc95a92ff64a6c::t_640d526ea62daf 174-180,182,191,201-207
+server/src/db.ts
+  s_dc95a92ff64a6c::t_bbbb4602c5b9a3 13,15-16,195-211,369-371,373,376-377,383-412
+  s_dc95a92ff64a6c::t_e1bec845ea1e03 413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0aee5183c3f887315141b144da6b729760eace49",
+  "prompts": {},
+  "sessions": {
+    "s_dc95a92ff64a6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01c1f775-22c8-41e1-8877-78925df58b04",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
