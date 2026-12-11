@@ -1,0 +1,44 @@
+web/bench/fixture.ts
+  s_0c892cc4de05d6::t_2ceae96debc045 77
+web/src/index.css
+  s_0c892cc4de05d6::t_2ceae96debc045 1107-1109
+server/src/types.ts
+  s_0c892cc4de05d6::t_dc9101f3dd069a 292,301
+  s_0c892cc4de05d6::t_4139bef33d9d52 294,302
+server/src/testcheck.ts
+  s_0c892cc4de05d6::t_2fc2cdf99c8672 227-228
+  s_0c892cc4de05d6::t_adba575d7390a3 230
+  s_0c892cc4de05d6::t_32a5b8978c627c 102-105,107,113
+  s_0c892cc4de05d6::t_4400f881fc1ace 121-125,128-130,132
+  s_0c892cc4de05d6::t_4139bef33d9d52 131
+  s_0c892cc4de05d6::t_fafad41232d602 218-226,229,231-248
+server/src/testcheck.test.ts
+  s_0c892cc4de05d6::t_6c01f666056f03 271
+  s_0c892cc4de05d6::t_6d1125b6445acc 12,201-259,263-269,272-277,279-283
+  s_0c892cc4de05d6::t_2fc2cdf99c8672 260-262
+notes/kaizen.md
+  s_0c892cc4de05d6::t_6a8e552057b9e6 44
+server/src/db.ts
+  s_0c892cc4de05d6::t_dc8f15ad8b1b38 198-202,210,217,219-220
+  s_0c892cc4de05d6::t_785dab8098c019 218
+  s_0c892cc4de05d6::t_2d91de2d99c3f4 221
+web/src/TestCheck.tsx
+  s_0c892cc4de05d6::t_2ceae96debc045 3,87-89,165-177,192-193
+  s_0c892cc4de05d6::t_930a42224a983f 194-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7eb1fb6443d82b962f6860972c7c80a3a16d62af",
+  "prompts": {},
+  "sessions": {
+    "s_0c892cc4de05d6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64e7f00b-f365-4004-9c05-e38ea458f8ca",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
