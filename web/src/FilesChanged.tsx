@@ -1,4 +1,5 @@
 import type {
+  FileCoverage,
   FileDiff as FileChange,
   GitHubThread,
   HunkCheck,
@@ -14,6 +15,7 @@ import {
   VirtualizedFileDiff,
   Virtualizer,
   type DiffLineAnnotation,
+  type OnDiffLineEnterLeaveProps,
   type SelectedLineRange,
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
@@ -22,7 +24,7 @@ import { ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarColla
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
-import { HunkCheckNote, hunkAnchor, TestCheckControl, type TestCheckProps } from './TestCheck.tsx'
+import { coverageCSS, coverageTitle, HunkCheckNote, hunkAnchor, TestCheckControl, type TestCheckProps } from './TestCheck.tsx'
 import { quoteThread } from './thread.ts'
 import { toast } from './toast.ts'
 import {
@@ -125,6 +127,7 @@ export function FilesChanged(props: Props) {
   const threadsByPath = useMemo(() => Map.groupBy(githubThreads, (t) => t.path), [githubThreads])
   const hunkChecks = testCheck?.check.hunks
   const checksByPath = useMemo(() => Map.groupBy(hunkChecks ?? [], (h) => h.path), [hunkChecks])
+  const coverage = testCheck?.check.coverage
   const highlighterReady = useHighlighter(files)
   const viewedDigests = useMemo(() => new Set(viewed.map((v) => v.digest)), [viewed])
   const viewedCount = files.filter((f) => viewedDigests.has(f.digest)).length
@@ -231,6 +234,7 @@ export function FilesChanged(props: Props) {
               comments={byPath.get(file.path) ?? NO_COMMENTS}
               githubThreads={threadsByPath.get(file.path) ?? NO_THREADS}
               hunkChecks={checksByPath.get(file.path) ?? NO_CHECKS}
+              coverage={coverage?.[file.path]}
               onOpen={open}
               selection={selection?.path === file.path ? selection : null}
               draft={draft}
@@ -388,6 +392,7 @@ type FileViewProps = {
   comments: ReviewComment[]
   githubThreads: GitHubThread[]
   hunkChecks: HunkCheck[]
+  coverage: FileCoverage | undefined
   onOpen: (path: string) => void
   selection: Selection | null
   draft: RefObject<string>
@@ -410,7 +415,7 @@ type FileViewProps = {
 
 function FileView(props: FileViewProps) {
   const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
-  const { viewed, changed, skipReason, hunkChecks, onOpen } = props
+  const { viewed, changed, skipReason, hunkChecks, coverage, onOpen } = props
   const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed, githubReplyOf, onFollowUp } = props
   const [open, setOpen] = useState(
     () => !viewed || comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread),
@@ -447,6 +452,15 @@ function FileView(props: FileViewProps) {
       article.current?.scrollIntoView({ block: 'start' })
     }
   }, [focusLine])
+  const css = useMemo(
+    () => PRIMER_CSS + (coverage && diff ? coverageCSS(coverage, diff.hunks, diffStyle) : ''),
+    [coverage, diff, diffStyle],
+  )
+  const ranBy = useMemo(() => coverage && new Map(coverage.lines), [coverage])
+  const showCoverage = useStableCallback(({ annotationSide, lineNumber, numberElement }: OnDiffLineEnterLeaveProps) => {
+    const title = annotationSide === 'additions' && coverage && ranBy && coverageTitle(coverage, ranBy.get(lineNumber))
+    if (title) numberElement.title = title
+  })
   const rendered = useStableCallback((_: HTMLElement, rendered: unknown) => {
     if (!(rendered instanceof VirtualizedFileDiff)) return
     instance.current = rendered
@@ -461,15 +475,16 @@ function FileView(props: FileViewProps) {
       diffStyle,
       diffIndicators: 'classic',
       overflow: 'wrap',
-      unsafeCSS: PRIMER_CSS,
+      unsafeCSS: css,
       disableFileHeader: true,
       enableLineSelection: true,
       enableGutterUtility: true,
       onGutterUtilityClick: pick,
       onLineSelectionEnd: pick,
+      onLineEnter: showCoverage,
       onPostRender: rendered,
     }),
-    [diffStyle, pick, rendered],
+    [diffStyle, css, pick, showCoverage, rendered],
   )
 
   // An added or deleted file is one hunk, so its check is shown above the diff instead of under its last line.

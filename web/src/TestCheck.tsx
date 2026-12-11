@@ -1,4 +1,4 @@
-import type { HunkCheck, Side, TestCheck } from '@kaizen/server/types'
+import type { FileCoverage, HunkCheck, Side, TestCheck } from '@kaizen/server/types'
 import type { Hunk } from '@pierre/diffs'
 import { AlertIcon, BeakerIcon, CheckCircleIcon, PackageIcon, StopIcon, XCircleIcon } from '@primer/octicons-react'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -68,9 +68,11 @@ export function TestCheckControl({ check, onStart, onStop, onCommand }: TestChec
       {check.running ? (
         <>
           <span>
-            {check.total === 0 && check.done === 0
-              ? 'Preparing…'
-              : `Checking hunk ${Math.min(check.done + 1, check.total)} of ${check.total}…`}
+            {check.measured < check.files
+              ? `Running test file ${check.measured + 1} of ${check.files} with coverage…`
+              : check.total === 0 && check.done === 0
+                ? 'Preparing…'
+                : `Checking hunk ${Math.min(check.done + 1, check.total)} of ${check.total}…`}
           </span>
           <button className="btn btn-sm" onClick={onStop}>
             <StopIcon size={16} />
@@ -89,6 +91,14 @@ export function TestCheckControl({ check, onStart, onStop, onCommand }: TestChec
                 {count('broke') > 0 && ` · ${count('broke')} broke the run`}
               </span>
             )
+          )}
+          {Object.keys(check.coverage).length > 0 && (
+            <span className="coverage-legend" title="Hover a line number to see the test files that run it">
+              <span className="coverage-swatch coverage-ran" />
+              run by tests
+              <span className="coverage-swatch coverage-not-ran" />
+              not run
+            </span>
           )}
           <button
             className="btn btn-sm"
@@ -134,6 +144,32 @@ function CommandForm(props: { command: string | null; onSave: (command: string |
   )
 }
 
+/**
+ * CSS for a file diff's shadow root that marks the line number of each executable new-side line its `hunks` show: a
+ * green bar when a test runs it, an orange bar when none does.
+ */
+export function coverageCSS(coverage: FileCoverage, hunks: Hunk[], diffStyle: 'unified' | 'split'): string {
+  const shown = (line: number) => hunks.some((h) => line >= h.additionStart && line < h.additionStart + h.additionCount)
+  // Every selector lands in the same attribute bucket, so each one costs a check on every line number in view.
+  const at = (line: number) =>
+    diffStyle === 'split'
+      ? `[data-additions] [data-column-number="${line}"]`
+      : `[data-column-number="${line}"]:not([data-line-type=change-deletion])`
+  const rule = (lines: number[], color: string) =>
+    lines.length === 0 ? '' : `${lines.map(at).join(', ')} { background-image: linear-gradient(to right, ${color} 3px, transparent 3px); }\n`
+  const lines = coverage.lines.filter(([line]) => shown(line))
+  const ran = lines.filter(([, tests]) => tests.length > 0).map(([line]) => line)
+  const notRan = lines.filter(([, tests]) => tests.length === 0).map(([line]) => line)
+  return rule(ran, 'var(--bgColor-success-emphasis)') + rule(notRan, 'var(--bgColor-attention-emphasis)')
+}
+
+/** The hover text of a line number: the test files that run the line, or null when the line is not executable. */
+export function coverageTitle(coverage: FileCoverage, tests: number[] | undefined): string | null {
+  if (!tests) return null
+  if (tests.length === 0) return 'No test runs this line'
+  return [`Run by ${tests.length} test file${tests.length === 1 ? '' : 's'}:`, ...tests.map((t) => coverage.tests[t])].join('\n')
+}
+
 /** The line a hunk's check is shown under: the hunk's last changed line. */
 export function hunkAnchor(hunk: Hunk): { side: Side; line: number } {
   let oldLine = hunk.deletionStart
@@ -154,36 +190,46 @@ export function hunkAnchor(hunk: Hunk): { side: Side; line: number } {
 
 /** What undoing one hunk did to the tests. `onOpen` opens a test's file. */
 export function HunkCheckNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string) => void }) {
+  const covered = check.coveredBy && check.coveredBy.length > 0 && <CoveredBy files={check.coveredBy} onOpen={onOpen} />
   if (check.outcome === 'missed') {
     return (
       <div className="hunk-check hunk-check-missed">
         <AlertIcon size={16} />
-        <span>No test fails without this change.</span>
+        <div>
+          <span>{check.coveredBy?.length === 0 ? 'No test runs these lines.' : 'No test fails without this change.'}</span>
+          {covered}
+        </div>
       </div>
     )
   }
   if (check.outcome === 'needed') {
     return (
-      <details className="hunk-check hunk-check-needed">
-        <summary>
-          <PackageIcon size={16} />
-          <span>
-            The code needs this change to compile: <code>{compileError(check.output ?? '')}</code>
-          </span>
-        </summary>
-        <pre className="hunk-check-output">{check.output}</pre>
-      </details>
+      <div className="hunk-check hunk-check-needed">
+        <details>
+          <summary>
+            <PackageIcon size={16} />
+            <span>
+              The code needs this change to compile: <code>{compileError(check.output ?? '')}</code>
+            </span>
+          </summary>
+          <pre className="hunk-check-output">{check.output}</pre>
+        </details>
+        {covered}
+      </div>
     )
   }
   if (check.outcome === 'broke') {
     return (
-      <details className="hunk-check hunk-check-broke">
-        <summary>
-          <XCircleIcon size={16} />
-          <span>Without this change the tests do not run.</span>
-        </summary>
-        <pre className="hunk-check-output">{check.output}</pre>
-      </details>
+      <div className="hunk-check hunk-check-broke">
+        <details>
+          <summary>
+            <XCircleIcon size={16} />
+            <span>Without this change the tests do not run.</span>
+          </summary>
+          <pre className="hunk-check-output">{check.output}</pre>
+        </details>
+        {covered}
+      </div>
     )
   }
   return <CaughtNote check={check} onOpen={onOpen} />
@@ -194,6 +240,33 @@ function compileError(output: string): string {
 }
 
 const SHOWN_TESTS = 5
+
+/** The test files that run a hunk's lines, each a link that opens it. */
+function CoveredBy({ files, onOpen }: { files: string[]; onOpen: (path: string) => void }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? files : files.slice(0, SHOWN_TESTS)
+  return (
+    <div className="hunk-check-covered">
+      Run by {files.length} test file{files.length === 1 ? '' : 's'}:{' '}
+      {shown.map((f, i) => (
+        <span key={f}>
+          {i > 0 && ', '}
+          <button className="btn-link" onClick={() => onOpen(f)}>
+            {f}
+          </button>
+        </span>
+      ))}
+      {shown.length < files.length && (
+        <>
+          {', '}
+          <button className="btn-link" onClick={() => setAll(true)}>
+            {files.length - shown.length} more
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
 
 function CaughtNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string) => void }) {
   const [all, setAll] = useState(false)

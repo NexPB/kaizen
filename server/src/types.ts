@@ -288,8 +288,8 @@ export type Discussion = {
 export type GitHubLineComment = { path: string; line: number; url: string };
 
 /**
- * What undoing one hunk did to the repo's tests: `caught` = named tests failed, `missed` = every test passed,
- * `needed` = the code did not compile, `broke` = the run failed without naming a test or a compile error.
+ * What undoing one hunk did to the repo's tests: `caught` = named tests failed, `missed` = every test passed or no
+ * test runs the hunk's lines, `needed` = the code did not compile, `broke` = the run failed without naming a test or a compile error.
  */
 export type HunkOutcome = "caught" | "missed" | "needed" | "broke";
 
@@ -300,18 +300,37 @@ export type FailedTest = { name: string; location: string | null };
  * The tests that fail when hunk `hunk` of `path` is undone at the PR's head; `hunk` counts the file's hunks from 0.
  * `tests` leaves out tests that already fail on the head.
  * `output` is the compile errors on `needed`, the end of the run's output on `caught` and `broke`, null on `missed`.
+ * `coveredBy` is the test files that run the hunk's added lines, which alone ran; null when the whole suite ran.
  */
-export type HunkCheck = { path: string; hunk: number; outcome: HunkOutcome; tests: FailedTest[]; output: string | null };
+export type HunkCheck = {
+  path: string;
+  hunk: number;
+  outcome: HunkOutcome;
+  tests: FailedTest[];
+  output: string | null;
+  coveredBy: string[] | null;
+};
 
 /**
  * The PR head's hunk checks. `command` is the test command a check runs, null when none is set or inferred.
- * `done` of `total` hunks are checked while `running`; `error` is why the last check stopped, null otherwise.
+ * `done` of `total` hunks are checked while `running`, after `measured` of `files` test files ran with coverage;
+ * `error` is why the last check stopped, null otherwise.
  */
+/**
+ * A source file's line coverage at the PR's head: `tests` are the test files that run any of its lines, and `lines`
+ * pairs each executable line (new side) with the indexes in `tests` of the files that run it, empty when none does.
+ */
+export type FileCoverage = { tests: string[]; lines: [line: number, tests: number[]][] };
+
 export type TestCheck = {
   command: string | null;
   running: boolean;
+  measured: number;
+  files: number;
   done: number;
   total: number;
   error: string | null;
   hunks: HunkCheck[];
+  /** The changed source files' coverage, keyed by path; empty when the check measured none. */
+  coverage: Record<string, FileCoverage>;
 };

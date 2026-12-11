@@ -6,10 +6,14 @@ import { savePullRequestDiff, upsertPullRequest } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { diffRange, git, headSha } from "./git.ts";
 import {
+  addedLines,
+  coveringTests,
+  fileCoverage,
   inferTestCommand,
   isTestPath,
   judge,
   parseCompileErrors,
+  parseCoverage,
   parseFailures,
   reversePatch,
   splitHunks,
@@ -98,9 +102,23 @@ test("names the tests that fail when each hunk is undone, and the hunks no test 
   expect(check.error).toBeNull();
   expect(check.done).toBe(3);
   expect(check.hunks).toEqual([
-    { path: "lib.sh", hunk: 0, outcome: "caught", tests: [{ name: "math › triples", location: null }], output: expect.any(String) },
-    { path: "lib.sh", hunk: 1, outcome: "missed", tests: [], output: null },
-    { path: "new.sh", hunk: 0, outcome: "caught", tests: [{ name: "math › quads", location: null }], output: expect.any(String) },
+    {
+      path: "lib.sh",
+      hunk: 0,
+      outcome: "caught",
+      tests: [{ name: "math › triples", location: null }],
+      output: expect.any(String),
+      coveredBy: null,
+    },
+    { path: "lib.sh", hunk: 1, outcome: "missed", tests: [], output: null, coveredBy: null },
+    {
+      path: "new.sh",
+      hunk: 0,
+      outcome: "caught",
+      tests: [{ name: "math › quads", location: null }],
+      output: expect.any(String),
+      coveredBy: null,
+    },
   ]);
 }, 30_000);
 
@@ -284,13 +302,46 @@ test("judges a run with a hunk undone", () => {
   });
 });
 
+test("reads which test files run which lines, and maps a hunk's added lines to them", () => {
+  const exports = new Map([
+    ["/c/cover/kaizen-0.coverdata", "test/a_test.exs"],
+    ["/c/cover/kaizen-1.coverdata", "test/b_test.exs"],
+  ]);
+  const coverage = parseCoverage(
+    [
+      "Analysis includes data from imported files",
+      "/c/cover/kaizen-0.coverdata\tlib/x.ex\t3,4\t7,8",
+      "/c/cover/kaizen-1.coverdata\tlib/x.ex\t4,7\t3,8",
+      "/c/cover/kaizen-1.coverdata\tlib/y.ex\t\t2",
+      "/elsewhere.coverdata\tlib/z.ex\t1\t",
+    ].join("\n"),
+    exports,
+  );
+  expect([...coverage.keys()]).toEqual(["lib/x.ex", "lib/y.ex"]);
+  expect([...coverage.get("lib/x.ex")!.lines].sort()).toEqual([3, 4, 7, 8]);
+
+  const file = (path: string, patch: string) =>
+    parseUnifiedDiff(`diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${patch}`)[0]!;
+  const x = file("lib/x.ex", "@@ -1,3 +1,4 @@\n a\n+b\n c\n+d\n@@ -6,2 +7,2 @@\n-e\n+f\n g\n@@ -9,1 +10,1 @@\n-h\n+i\n");
+  expect(addedLines(splitHunks(x.patch)[0]!)).toEqual([2, 4]);
+  expect(coveringTests(coverage, x, 0)).toEqual(["test/a_test.exs", "test/b_test.exs"]);
+  expect(coveringTests(coverage, x, 1)).toEqual(["test/b_test.exs"]);
+  expect(coveringTests(coverage, x, 2)).toBeNull();
+  expect(coveringTests(coverage, file("lib/y.ex", "@@ -1,1 +1,2 @@\n a\n+b\n"), 0)).toEqual([]);
+  expect(coveringTests(coverage, file("config/test.exs", "@@ -1,1 +1,2 @@\n a\n+b\n"), 0)).toBeNull();
+  expect(fileCoverage(coverage.get("lib/x.ex")!)).toEqual({
+    tests: ["test/a_test.exs", "test/b_test.exs"],
+    lines: [[3, [0]], [4, [0, 1]], [7, [1]], [8, []]],
+  });
+});
+
 test("infers the test command from the repo's files", () => {
   const dir = (files: Record<string, string>) => {
     const d = mkdtempSync(join(tmpdir(), "kaizen-infer-"));
     write(d, files);
     return d;
   };
-  expect(inferTestCommand(dir({ "mix.exs": "" }))).toBe("mix deps.get && mix test");
+  expect(inferTestCommand(dir({ "mix.exs": "" }))).toBe("mix test");
   expect(inferTestCommand(dir({ "package.json": '{"scripts":{"test":"vitest"}}', "bun.lock": "" }))).toBe("bun run test");
   expect(inferTestCommand(dir({ "package.json": '{"scripts":{"test":"jest"}}' }))).toBe("npm test");
   expect(inferTestCommand(dir({ "package.json": "{}" }))).toBeNull();

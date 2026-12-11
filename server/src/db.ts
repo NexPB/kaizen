@@ -12,6 +12,7 @@ import type {
   DiscussionEvent,
   FailedTest,
   GitHubLineComment,
+  FileCoverage,
   HunkCheck,
   HunkOutcome,
   NewReviewComment,
@@ -218,6 +219,19 @@ if (rebuildHunkChecks) {
   db.run("INSERT INTO hunk_checks SELECT * FROM hunk_checks_old ORDER BY rowid");
   db.run("DROP TABLE hunk_checks_old");
 }
+// JSON array of the test files that run the hunk's added lines; null when no coverage was measured for them.
+addColumn("hunk_checks", "covered_by", "TEXT");
+
+// A changed file's line coverage measured by the test check at `head_sha`; `coverage` is a FileCoverage as JSON.
+db.run(`
+  CREATE TABLE IF NOT EXISTS line_coverage (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    head_sha TEXT NOT NULL,
+    path TEXT NOT NULL,
+    coverage TEXT NOT NULL,
+    PRIMARY KEY (pr_id, head_sha, path)
+  )
+`);
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -399,27 +413,68 @@ export function setTestCommand(owner: string, repo: string, testCommand: string 
   return getRepo(owner, repo);
 }
 
-type HunkCheckRow = { path: string; hunk: number; outcome: HunkOutcome; tests: string; output: string | null };
+type HunkCheckRow = {
+  path: string;
+  hunk: number;
+  outcome: HunkOutcome;
+  tests: string;
+  output: string | null;
+  covered_by: string | null;
+};
 
 /** The hunk checks of the PR's diff at `headSha`, in the order they were recorded. */
 export function listHunkChecks(prId: number, headSha: string): HunkCheck[] {
   return db
     .query<HunkCheckRow, [number, string]>(
-      "SELECT path, hunk, outcome, tests, output FROM hunk_checks WHERE pr_id = ? AND head_sha = ? ORDER BY rowid",
+      "SELECT path, hunk, outcome, tests, output, covered_by FROM hunk_checks WHERE pr_id = ? AND head_sha = ? ORDER BY rowid",
     )
     .all(prId, headSha)
-    .map((r) => ({ ...r, tests: JSON.parse(r.tests) as FailedTest[] }));
+    .map(({ covered_by, ...r }) => ({
+      ...r,
+      tests: JSON.parse(r.tests) as FailedTest[],
+      coveredBy: covered_by === null ? null : (JSON.parse(covered_by) as string[]),
+    }));
 }
 
+/** Deletes the hunk checks and line coverage of the PR's diff at `headSha`. */
 export function clearHunkChecks(prId: number, headSha: string): void {
   db.run("DELETE FROM hunk_checks WHERE pr_id = ? AND head_sha = ?", [prId, headSha]);
+  db.run("DELETE FROM line_coverage WHERE pr_id = ? AND head_sha = ?", [prId, headSha]);
+}
+
+export function recordCoverage(prId: number, headSha: string, path: string, coverage: FileCoverage): void {
+  db.run("INSERT OR REPLACE INTO line_coverage (pr_id, head_sha, path, coverage) VALUES (?, ?, ?, ?)", [
+    prId,
+    headSha,
+    path,
+    JSON.stringify(coverage),
+  ]);
+}
+
+/** The line coverage of the PR's changed files at `headSha`, keyed by path. */
+export function listCoverage(prId: number, headSha: string): Record<string, FileCoverage> {
+  const rows = db
+    .query<{ path: string; coverage: string }, [number, string]>(
+      "SELECT path, coverage FROM line_coverage WHERE pr_id = ? AND head_sha = ?",
+    )
+    .all(prId, headSha);
+  return Object.fromEntries(rows.map((r) => [r.path, JSON.parse(r.coverage) as FileCoverage]));
 }
 
 export function recordHunkCheck(prId: number, headSha: string, check: HunkCheck): void {
   db.run(
-    `INSERT OR REPLACE INTO hunk_checks (pr_id, head_sha, path, hunk, outcome, tests, output)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [prId, headSha, check.path, check.hunk, check.outcome, JSON.stringify(check.tests), check.output],
+    `INSERT OR REPLACE INTO hunk_checks (pr_id, head_sha, path, hunk, outcome, tests, output, covered_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      prId,
+      headSha,
+      check.path,
+      check.hunk,
+      check.outcome,
+      JSON.stringify(check.tests),
+      check.output,
+      check.coveredBy && JSON.stringify(check.coveredBy),
+    ],
   );
 }
 

@@ -1,4 +1,4 @@
-import type { FileDiff, HunkCheck, PullRequestDetail, ReviewComment } from '@kaizen/server/types'
+import type { FileCoverage, FileDiff, HunkCheck, PullRequestDetail, ReviewComment } from '@kaizen/server/types'
 
 export type FixtureSize = { files: number; hunks: number; deleted: number; added: number; comments: number }
 
@@ -84,8 +84,22 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
         outcome,
         tests: outcome === 'caught' ? [{ name: `Shop.Handler${i}Test › handles case ${h}`, location: `test/handler${i}_test.exs:${h + 10}` }] : [],
         output: outcome === 'missed' ? null : '** (CompileError) lib/shop/handler.ex:12: undefined function load_item/1',
+        coveredBy: Array.from({ length: (i + h) % 8 }, (_, t) => `test/shop/handler${t}_test.exs`),
       }
     }),
+  )
+  // Coverage of every new-side line a file can reach: most run by tests, every fifth by none, every seventh not code.
+  const lineCount = size.hunks * (GAP + size.added)
+  const coverage: Record<string, FileCoverage> = Object.fromEntries(
+    files.map((file, i) => [
+      file.path,
+      {
+        tests: [`test/handler${i}_test.exs`, 'test/shop_test.exs'],
+        lines: Array.from({ length: lineCount }, (_, l): [number, number[]] => [l + 1, (l + 1) % 5 === 0 ? [] : [0, 1]]).filter(
+          ([line]) => line % 7 !== 0,
+        ),
+      },
+    ]),
   )
   return {
     pr: {
@@ -110,7 +124,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     runs: [],
     viewed: [],
     triage: { running: false, error: null, skipped: [] },
-    testCheck: { command: 'mix deps.get && mix test', running: false, done: 0, total: 0, error: null, hunks },
+    testCheck: { command: 'mix deps.get && mix test', running: false, measured: 0, files: 0, done: 0, total: 0, error: null, hunks, coverage },
     cached: true,
   }
 }

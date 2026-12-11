@@ -1108,6 +1108,13 @@ main:has(.tree) {
 .hunk-check-broke summary, .hunk-check-needed summary { display: flex; align-items: flex-start; gap: var(--base-size-8); cursor: pointer; }
 .hunk-check-needed summary code { font-size: var(--text-body-size-small); color: var(--fgColor-default); overflow-wrap: anywhere; }
 .hunk-check-broke summary svg { color: var(--fgColor-danger); }
+.coverage-legend { display: inline-flex; align-items: center; gap: var(--base-size-4); font-size: var(--text-body-size-small); white-space: nowrap; }
+.coverage-swatch { width: 3px; height: 12px; }
+.coverage-legend .coverage-not-ran { margin-left: var(--base-size-8); }
+.coverage-ran { background: var(--bgColor-success-emphasis); }
+.coverage-not-ran { background: var(--bgColor-attention-emphasis); }
+.hunk-check-covered { margin-top: var(--base-size-4); font-size: var(--text-body-size-small); }
+.hunk-check-needed > .hunk-check-covered, .hunk-check-broke > .hunk-check-covered { padding-left: var(--base-size-24); }
 .hunk-check-tests { margin: var(--base-size-4) 0 0; padding: 0; list-style: none; }
 .hunk-check-tests li + li { margin-top: var(--base-size-4); }
 .hunk-check-tests code + .btn-link { margin-left: var(--base-size-8); }

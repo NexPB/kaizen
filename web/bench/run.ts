@@ -111,6 +111,7 @@ async function scenario(page: Page, url: string): Promise<Record<string, number>
   result['open: longest frame'] = opened.longestFrame
 
   await page.locator('.file').nth(1).scrollIntoViewIfNeeded()
+  await visibleFiles(page, 'single')
   const line = page.locator('.diff').nth(1).locator('[data-column-number][data-line-type="change-addition"]').nth(2)
   await line.scrollIntoViewIfNeeded()
   let from = await now(page)

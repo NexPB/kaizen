@@ -1,23 +1,32 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { agentEnv } from "./agent.ts";
 import {
   clearHunkChecks,
   dataDir,
   getPullRequestDiff,
+  listCoverage,
   listHunkChecks,
   listSkipped,
+  recordCoverage,
   recordHunkCheck,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { exec } from "./exec.ts";
 import { checkoutDetached, resetWorktree, seedIgnored } from "./git.ts";
-import type { FailedTest, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
+import type { FailedTest, FileCoverage, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
 
 const TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_LINES = 60;
 
-type Progress = { done: number; total: number; error: string | null; stop: AbortController | null };
+type Progress = {
+  measured: number;
+  files: number;
+  done: number;
+  total: number;
+  error: string | null;
+  stop: AbortController | null;
+};
 const progress = new Map<number, Progress>();
 
 function checkPathFor(pr: PullRequest): string {
@@ -26,8 +35,7 @@ function checkPathFor(pr: PullRequest): string {
 
 /** Returns the command that runs the tests of the repo checked out at `dir`, or null when its files name none. */
 export function inferTestCommand(dir: string): string | null {
-  // A PR that adds a dependency needs it fetched; the clone's seeded `deps` lack it.
-  if (existsSync(join(dir, "mix.exs"))) return "mix deps.get && mix test";
+  if (existsSync(join(dir, "mix.exs"))) return "mix test";
   const pkg = join(dir, "package.json");
   if (existsSync(pkg)) {
     const scripts = (JSON.parse(readFileSync(pkg, "utf8")) as { scripts?: Record<string, string> }).scripts;
@@ -45,10 +53,13 @@ export function testCheckState(pr: PullRequest, repo: Repo | null): TestCheck {
   return {
     command: repo && testCommandOf(repo),
     running: !!p?.stop,
+    measured: p?.measured ?? 0,
+    files: p?.files ?? 0,
     done: p?.done ?? 0,
     total: p?.total ?? 0,
     error: p?.error ?? null,
     hunks: listHunkChecks(pr.id, pr.headSha),
+    coverage: listCoverage(pr.id, pr.headSha),
   };
 }
 
@@ -61,8 +72,10 @@ export function stopTestCheck(prId: number): boolean {
 
 /**
  * Starts checking each hunk of the PR's stored diff at its head, without waiting: undoes the hunk in a checkout of
- * the head, runs the repo's tests, and records which fail. Skips test files, docs, binary files and files the triage
- * agent checked off. Returns false while a check runs on the PR or when the repo has no test command.
+ * the head, runs the repo's tests, and records which fail. When the command ends in `mix test`, each test file first
+ * runs alone with coverage, and a hunk's run takes only the test files that run its added lines; a hunk that no test
+ * file runs is recorded as `missed` without a run. Skips test files, docs, binary files and files the triage agent
+ * checked off. Returns false while a check runs on the PR or when the repo has no test command.
  */
 export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
   const command = testCommandOf(repo);
@@ -73,7 +86,7 @@ export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
     .filter((f) => !f.binary && !isTestPath(f.path) && !DOCS.test(f.path) && !skipped.has(f.digest))
     .flatMap((f) => splitHunks(f.patch).map((_, i) => ({ file: f, index: i })));
   const stop = new AbortController();
-  const state: Progress = { done: 0, total: hunks.length, error: null, stop };
+  const state: Progress = { measured: 0, files: 0, done: 0, total: hunks.length, error: null, stop };
   progress.set(pr.id, state);
   clearHunkChecks(pr.id, pr.headSha);
   void checkHunks(pr, repo, command, hunks, state, stop.signal)
@@ -98,19 +111,38 @@ async function checkHunks(
   await checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha, signal);
   await seedIgnored(repo.clonePath, cwd, signal);
   const env = await agentEnv(cwd, signal);
-
-  const head = await runTests(cwd, command, env, signal);
-  const failing = parseFailures(head.output);
-  if (head.code !== 0 && failing.length === 0) {
-    throw new Error(`The tests do not run on the PR's head:\n${tail(head.output)}`);
+  // A PR that adds a dependency needs it fetched, since the clone's seeded `deps` lack it.
+  if (existsSync(join(cwd, "mix.exs"))) {
+    const deps = await runTests(cwd, "mix deps.get", env, signal);
+    if (deps.code !== 0) throw new Error(`mix deps.get failed on the PR's head:\n${tail(deps.output)}`);
   }
-  const baseline: Baseline = { failing: new Set(failing.map((t) => t.name)), errors: new Set(parseCompileErrors(head.output)) };
+
+  const measured = MIX_TEST.test(command.trim())
+    ? await measureCoverage(cwd, command, env, [...new Set(hunks.map((h) => h.file.path))], state, signal)
+    : null;
+  for (const [path, file] of measured?.coverage ?? []) recordCoverage(pr.id, pr.headSha, path, fileCoverage(file));
+  const head = measured?.runs ?? [await runTests(cwd, command, env, signal)];
+  const failing = head.flatMap((run) => {
+    const tests = parseFailures(run.output);
+    if (run.code !== 0 && tests.length === 0) throw new Error(`The tests do not run on the PR's head:\n${tail(run.output)}`);
+    return tests;
+  });
+  const baseline: Baseline = {
+    failing: new Set(failing.map((t) => t.name)),
+    errors: new Set(head.flatMap((run) => parseCompileErrors(run.output))),
+  };
 
   for (const { file, index } of hunks) {
+    const coveredBy = measured && coveringTests(measured.coverage, file, index);
+    if (coveredBy?.length === 0) {
+      recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, outcome: "missed", tests: [], output: null, coveredBy });
+      state.done++;
+      continue;
+    }
     await exec(["git", "apply", "-R", "--whitespace=nowarn", "-"], { cwd, signal, stdin: reversePatch(file, index) });
     try {
-      const run = await runTests(cwd, command, env, signal);
-      recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, ...judge(run, baseline) });
+      const run = await runTests(cwd, coveredBy ? [command, ...coveredBy.map(quote)].join(" ") : command, env, signal);
+      recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, ...judge(run, baseline), coveredBy });
     } finally {
       await resetWorktree(cwd, "HEAD");
     }
@@ -118,11 +150,111 @@ async function checkHunks(
   }
 }
 
+// The command's last step must be `mix test`, so that test files and flags can follow it.
+const MIX_TEST = /(?:^|&&|;)\s*mix test(?:\s+[^&|;]*)?$/;
+const COVERAGE_SCRIPT = join(import.meta.dir, "coverage.exs");
+
+/**
+ * For each changed source file, its executable lines and, for each line a test runs, the test files that run it.
+ * A file missing from it was not compiled into the test build, or its module was replaced at test time.
+ */
+export type Coverage = Map<string, SourceCoverage>;
+type SourceCoverage = { lines: Set<number>; ranBy: Map<number, Set<string>> };
+
+/** Runs each test file of the checkout alone with coverage and returns the changed `sources`' coverage and the runs. */
+async function measureCoverage(
+  cwd: string,
+  command: string,
+  env: Record<string, string>,
+  sources: string[],
+  state: Progress,
+  signal: AbortSignal,
+): Promise<{ coverage: Coverage; runs: { code: number; output: string }[] }> {
+  const files = (await exec(["git", "ls-files", "-z", "--", "*_test.exs"], { cwd, signal })).split("\0").filter(Boolean);
+  state.files = files.length;
+  const exports = new Map<string, string>();
+  const runs = [];
+  for (const [i, file] of files.entries()) {
+    // Mix writes the export to the project's `test_coverage[:output]`; only the default `cover` is read back.
+    const path = join(cwd, "cover", `kaizen-${i}.coverdata`);
+    rmSync(path, { force: true });
+    runs.push(await runTests(cwd, `${command} --cover --export-coverage kaizen-${i} ${quote(file)}`, env, signal));
+    if (existsSync(path)) exports.set(path, file);
+    state.measured++;
+  }
+  if (exports.size === 0) return { coverage: new Map(), runs };
+  const out = await exec(["sh", "-c", 'exec elixir "$@"', "elixir", COVERAGE_SCRIPT, cwd, ...exports.keys()], {
+    cwd,
+    env,
+    signal,
+    stdin: sources.join("\n"),
+  });
+  return { coverage: parseCoverage(out, exports), runs };
+}
+
+/** Reads `coverage.exs`'s output; `exports` maps each export it read to its test file. Other lines are ignored. */
+export function parseCoverage(output: string, exports: Map<string, string>): Coverage {
+  const coverage: Coverage = new Map();
+  const numbers = (list: string) => (list ? list.split(",").map(Number) : []);
+  for (const line of output.split("\n")) {
+    const [path, source, ran, notRan, ...rest] = line.split("\t");
+    const test = exports.get(path!);
+    if (!test || notRan === undefined || rest.length) continue;
+    const entry = coverage.get(source!) ?? { lines: new Set(), ranBy: new Map() };
+    coverage.set(source!, entry);
+    for (const l of numbers(notRan)) entry.lines.add(l);
+    for (const l of numbers(ran!)) {
+      entry.lines.add(l);
+      entry.ranBy.set(l, (entry.ranBy.get(l) ?? new Set()).add(test));
+    }
+  }
+  return coverage;
+}
+
+/**
+ * Returns the test files that run hunk `index`'s added lines, sorted; null when coverage knows none of those lines
+ * as executable, as for a hunk that only deletes, or one in a config file or a module of callbacks.
+ */
+export function coveringTests(coverage: Coverage, file: FileDiff, index: number): string[] | null {
+  const source = coverage.get(file.path);
+  const lines = addedLines(splitHunks(file.patch)[index]!).filter((l) => source?.lines.has(l));
+  if (!source || lines.length === 0) return null;
+  return [...new Set(lines.flatMap((l) => [...(source.ranBy.get(l) ?? [])]))].sort();
+}
+
+/** Returns a file's coverage as stored and served, lines in order. */
+export function fileCoverage(file: SourceCoverage): FileCoverage {
+  const tests = [...new Set([...file.ranBy.values()].flatMap((t) => [...t]))].sort();
+  const index = new Map(tests.map((t, i) => [t, i]));
+  const lines = [...file.lines]
+    .sort((a, b) => a - b)
+    .map((l): [number, number[]] => [l, [...(file.ranBy.get(l) ?? [])].map((t) => index.get(t)!).sort((a, b) => a - b)]);
+  return { tests, lines };
+}
+
+/** Returns the new-side line numbers of a hunk's added lines. */
+export function addedLines(hunk: string): number[] {
+  let line = Number(hunk.match(/^@@ -\d+(?:,\d+)? \+(\d+)/)?.[1] ?? 0);
+  const added: number[] = [];
+  for (const text of hunk.split("\n").slice(1)) {
+    if (text.startsWith("+")) added.push(line++);
+    else if (text.startsWith(" ")) line++;
+  }
+  return added;
+}
+
+function quote(arg: string): string {
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
 /** The failing test names and compile errors of the tests run on the PR's head, which a hunk's run leaves out. */
 export type Baseline = { failing: Set<string>; errors: Set<string> };
 
 /** Classifies a test run with one hunk undone. */
-export function judge(run: { code: number; output: string }, baseline: Baseline): Omit<HunkCheck, "path" | "hunk"> {
+export function judge(
+  run: { code: number; output: string },
+  baseline: Baseline,
+): Omit<HunkCheck, "path" | "hunk" | "coveredBy"> {
   if (run.code === 0) return { outcome: "missed", tests: [], output: null };
   const failed = parseFailures(run.output);
   const tests = failed.filter((t) => !baseline.failing.has(t.name));
