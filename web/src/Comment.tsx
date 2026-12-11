@@ -49,7 +49,6 @@ export function CommentBox(props: CommentBoxProps) {
           <strong>You</strong>
           <span>
             commented
-            {!locationHref && ` ${timeAgo(comment.createdAt)}`}
             {locationHref ? (
               <>
                 {' on '}
@@ -74,7 +73,7 @@ export function CommentBox(props: CommentBoxProps) {
         </div>
         <div className="comment-header-end">
           {kind && <KindBadge kind={kind} />}
-          {locationHref && <span className="comment-time">{timeAgo(comment.createdAt)}</span>}
+          <span className="comment-time">{timeAgo(comment.createdAt)}</span>
           {onDelete && comment.runId === null && (
             <button
               className="btn btn-invisible btn-sm btn-danger-invisible"

@@ -695,7 +695,6 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .comment-header strong { color: var(--fgColor-default); }
 .comment-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-4) var(--base-size-8); min-width: 0; }
 .comment-header-end { display: flex; align-items: center; gap: var(--base-size-8); }
-.comment-header-end:empty { display: none; }
 .comment-kind { display: inline-flex; color: var(--fgColor-muted); }
 .comment-time { font-size: var(--text-body-size-small); color: var(--fgColor-muted); white-space: nowrap; }
 .comment-body { padding: var(--base-size-8) var(--base-size-16); overflow-wrap: anywhere; }
