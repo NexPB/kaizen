@@ -1,0 +1,56 @@
+server/src/types.ts
+  s_946e23cc2de441::t_c6a4c21557ae43 268
+  s_946e23cc2de441::t_436126887335db 109-120
+server/src/grouping.test.ts
+  s_946e23cc2de441::t_cf50e8e14bcbe9 1-87
+web/src/api.ts
+  s_946e23cc2de441::t_9124312fb7dbba 10,63-64
+server/src/db.ts
+  s_946e23cc2de441::t_2870f92e262398 634-655
+  s_946e23cc2de441::t_cb85d6e5d1e9c0 14,17
+  s_946e23cc2de441::t_57e7e7f38adcfb 164-174
+server/src/index.ts
+  s_946e23cc2de441::t_f38ffc0fd02275 30,204,313-326
+  s_946e23cc2de441::t_e04797eec70e32 327
+server/src/grouping.ts
+  s_946e23cc2de441::t_02c5204c775d01 1-178
+web/src/FilesChanged.tsx
+  s_946e23cc2de441::t_4c4dc162731a2e 32,98,118,124,215,375-407
+  s_946e23cc2de441::t_323cc5320a38e9 4,6,25,27-31,33,37-38,97,117,143-154,158,162,168,212-214,237,242-243,251-253,408-446,451,466-468
+  s_946e23cc2de441::t_b32a20bd04fc0b 26,244-249,447-450,452-457,459-464
+  s_946e23cc2de441::t_99e5c2c8b86cef 250,458,465
+  s_946e23cc2de441::t_98c60be1aec72e 160,171,234-236,238
+  s_946e23cc2de441::t_2b733dd99654df 216,469
+web/bench/fixture.ts
+  s_946e23cc2de441::t_6bf0859ca782ff 127
+notes/kaizen.md
+  s_946e23cc2de441::t_3f20402dbee557 49
+web/src/groups.ts
+  s_946e23cc2de441::t_ae588637d20e12 1-24
+web/src/PullRequestView.tsx
+  s_946e23cc2de441::t_d3386cad96a1a0 8,184
+  s_946e23cc2de441::t_9124312fb7dbba 69,117,175-183,185-196,210,525
+  s_946e23cc2de441::t_4c4dc162731a2e 526
+web/src/index.css
+  s_946e23cc2de441::t_20657c88091eae 942
+  s_946e23cc2de441::t_4c4dc162731a2e 946-951
+  s_946e23cc2de441::t_b32a20bd04fc0b 991-1006
+  s_946e23cc2de441::t_98c60be1aec72e 922,936-941,943-945
+  s_946e23cc2de441::t_99e5c2c8b86cef 952-990
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aececb5429a03ab05efea0463ef0acd897fc0cff",
+  "prompts": {},
+  "sessions": {
+    "s_946e23cc2de441": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c100f840-7c8e-431d-8f5f-66bc97cd270e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
