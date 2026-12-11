@@ -1,0 +1,25 @@
+web/src/index.css
+  s_e9461a20cc598a::t_f11917e51fd853 697-698,700
+  s_e9461a20cc598a::t_9f657016dc8140 699
+web/src/Comment.tsx
+  s_e9461a20cc598a::t_b4d3d6ec8e0540 51-52
+  s_e9461a20cc598a::t_d102fcd98d9007 75,77-86
+  s_e9461a20cc598a::t_89359e58df59dc 107,109-110
+  s_e9461a20cc598a::t_7b45dc0fadb47f 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ccb5f3651ab8c290814c27677c0d560f0b54edb",
+  "prompts": {},
+  "sessions": {
+    "s_e9461a20cc598a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e4fc6b2d-68fd-43ed-9116-5ff14c5de614",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
