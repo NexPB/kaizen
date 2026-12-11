@@ -425,8 +425,13 @@ function Ask({ blocker, onAsk }: { blocker: string | undefined; onAsk: (body: st
         aria-label="Question for the agent"
       />
       <div className="composer-actions">
-        <span className="composer-hint">⌘↵ to ask</span>
-        <button className="btn btn-primary" disabled={sending || !!blocker || !body.trim()} title={blocker} onClick={submit}>
+        <button
+          className="btn btn-primary"
+          disabled={sending || !!blocker || !body.trim()}
+          title={blocker ?? 'Ask (⌘↵)'}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          onClick={submit}
+        >
           {sending ? 'Asking…' : 'Ask'}
         </button>
       </div>

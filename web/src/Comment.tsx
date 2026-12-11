@@ -9,9 +9,11 @@ import {
   QuestionIcon,
   ReplyIcon,
   TrashIcon,
+  TriangleDownIcon,
   type Icon,
 } from '@primer/octicons-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Menu } from './ActionMenu.tsx'
 import { KINDS, splitKind, withKind } from './kinds.ts'
 import { lineRange } from './lines.ts'
 import { Markdown } from './Markdown.tsx'
@@ -100,6 +102,8 @@ const KIND_ICONS: Record<string, { Icon: Icon; name: string }> = {
   codestyle: { Icon: PaintbrushIcon, name: 'Code style' },
   change: { Icon: PencilIcon, name: 'Change' },
 }
+
+const PLAIN_KIND = { Icon: CommentIcon, name: 'Comment' }
 
 function KindBadge({ kind }: { kind: string }) {
   const known = KIND_ICONS[kind]
@@ -367,16 +371,37 @@ export function Composer(props: ComposerProps) {
     if (event.key === 'Escape') onCancel()
   }
 
-  function pickKind(next: string) {
-    const picked = kind === next ? null : next
+  function pickKind(picked: string | null) {
     setKind(picked)
     onBody(withKind(picked, body))
     textarea.current?.focus()
   }
 
+  const picked = kind ? KIND_ICONS[kind]! : PLAIN_KIND
+
   return (
     <div>
-      {range && <p className="composer-range">Commenting on lines {range}</p>}
+      {kinds ? (
+        <div className="composer-range">
+          <Menu
+            label={`Kind of comment: ${picked.name}`}
+            title="Kind of comment"
+            className="btn-sm"
+            align="left"
+            items={[null, ...KINDS].map((k) => {
+              const { Icon, name } = k ? KIND_ICONS[k]! : PLAIN_KIND
+              return { label: name, icon: <Icon size={16} />, checked: kind === k, onSelect: () => pickKind(k) }
+            })}
+          >
+            <picked.Icon size={16} />
+            {picked.name}
+            <TriangleDownIcon size={16} />
+          </Menu>
+          {range && <span>on lines {range}</span>}
+        </div>
+      ) : (
+        range && <p className="composer-range">Commenting on lines {range}</p>
+      )}
       <textarea
         className="form-control"
         value={body}
@@ -390,22 +415,14 @@ export function Composer(props: ComposerProps) {
         aria-label="Comment"
       />
       <div className="composer-actions">
-        {kinds && (
-          <div className="composer-kinds" role="group" aria-label="Kind of comment">
-            {KINDS.map((k) => {
-              const { Icon, name } = KIND_ICONS[k]!
-              return (
-                <button key={k} type="button" className="kind-chip" aria-pressed={kind === k} onClick={() => pickKind(k)}>
-                  <Icon size={12} />
-                  {name}
-                </button>
-              )
-            })}
-          </div>
-        )}
-        <span className="composer-hint">⌘↵ to {submitLabel[0]!.toLowerCase() + submitLabel.slice(1)} · Esc to cancel</span>
-        <button className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn btn-primary" disabled={saving || !body.trim()} onClick={submit}>
+        <button className="btn" title="Cancel (Esc)" aria-keyshortcuts="Escape" onClick={onCancel}>Cancel</button>
+        <button
+          className="btn btn-primary"
+          title={`${submitLabel} (⌘↵)`}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          disabled={saving || !body.trim()}
+          onClick={submit}
+        >
           {saving ? submittingLabel : submitLabel}
         </button>
       </div>
