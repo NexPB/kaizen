@@ -27,6 +27,7 @@ import { parseUnifiedDiff } from "./diff.ts";
 import { ask, commentOnGitHub, DiscussionError, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
+import { groupingState, startGrouping } from "./grouping.ts";
 import {
   canonicalUrl,
   fetchDashboard,
@@ -200,6 +201,7 @@ const server = Bun.serve({
           runs: listRuns(id),
           viewed: listViewed(id),
           triage: triageState(id),
+          grouping: groupingState(id),
           testCheck: testCheckState(pr, repo),
           cached,
         } satisfies PullRequestDetail);
@@ -306,6 +308,21 @@ const server = Bun.serve({
         const id = Number(req.params.id);
         if (!getPullRequest(id)) return error(404, "Pull request not found");
         return Response.json({ triage: triageState(id), viewed: listViewed(id) } satisfies TriageStatus);
+      },
+    },
+    "/api/prs/:id/grouping": {
+      GET: (req) => {
+        const id = Number(req.params.id);
+        if (!getPullRequest(id)) return error(404, "Pull request not found");
+        return Response.json(groupingState(id));
+      },
+      POST: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const diff = getPullRequestDiff(pr.id);
+        if (diff === null) return error(409, "The diff is not loaded yet");
+        if (!startGrouping(pr, parseUnifiedDiff(diff))) return error(409, "The agent is already grouping the files");
+        return Response.json(groupingState(pr.id), { status: 202 });
       },
     },
     "/api/prs/:id/viewed": {

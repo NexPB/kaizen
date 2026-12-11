@@ -919,13 +919,10 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
 /* The file tree is a sidebar in the window's left margin; main moves right only when that margin is too narrow for it. */
 main:has(.files-side) {
-  --files-panel: calc(var(--base-size-16) + var(--control-medium-size) + var(--base-size-16));
+  --files-panel: calc(var(--base-size-16) + 256px + var(--base-size-16));
   --files-gutter: max(calc(var(--files-panel) + var(--base-size-24)), calc((100vw - 1280px) / 2 + var(--base-size-32)));
   position: relative;
   margin-left: calc(var(--files-gutter) - var(--base-size-32));
-}
-main:has(.tree) {
-  --files-panel: calc(var(--base-size-16) + var(--control-medium-size) + var(--base-size-8) + 256px + var(--base-size-16));
 }
 .files-side {
   position: absolute;
@@ -936,8 +933,77 @@ main:has(.tree) {
   background: var(--bgColor-muted);
   border-right: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
-.files-side-sticky { position: sticky; top: 0; display: flex; align-items: flex-start; gap: var(--base-size-8); padding: var(--base-size-16); }
-.files-tree-toggle { width: var(--control-medium-size); padding: 0; }
+.files-side-sticky {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--base-size-8);
+  height: 100vh;
+  padding: var(--base-size-16);
+}
+.files-side-sticky .tree { flex: 1; min-height: 0; height: auto; }
+.file-groups-start { display: flex; flex-direction: column; gap: var(--base-size-4); flex-shrink: 0; width: 256px; }
+.file-groups-start .btn { justify-content: center; }
+.file-groups-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); flex-shrink: 0; width: 256px; padding-left: var(--base-size-8); }
+.file-groups-head h2 { margin: 0 auto 0 0; font-size: var(--text-body-size-small); font-weight: var(--base-text-weight-semibold); color: var(--fgColor-muted); }
+.file-groups-running { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.file-groups-error { flex-basis: 100%; margin: 0; font-size: var(--text-body-size-small); color: var(--fgColor-danger); }
+.file-groups {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 256px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding-bottom: var(--base-size-8);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.file-group {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  min-height: var(--control-medium-size);
+  padding: 0 var(--base-size-8);
+  font: inherit;
+  font-size: var(--text-body-size-medium);
+  text-align: left;
+  color: var(--fgColor-default);
+  background: transparent;
+  border: 0;
+  border-radius: var(--borderRadius-medium);
+  cursor: pointer;
+}
+.file-group:hover { background: var(--control-transparent-bgColor-hover); }
+.file-group[aria-current='true'] { font-weight: var(--base-text-weight-semibold); background: var(--control-transparent-bgColor-selected); }
+.file-group:focus-visible { outline: 2px solid var(--focus-outlineColor); outline-offset: -2px; }
+.file-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-group-count {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  font-size: var(--text-body-size-small);
+  font-weight: var(--base-text-weight-normal);
+  font-variant-numeric: tabular-nums;
+  color: var(--fgColor-muted);
+}
+.file-group-count svg { color: var(--fgColor-success); }
+.file-group-summary {
+  margin-bottom: var(--base-size-16);
+  padding-bottom: var(--base-size-16);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
+}
+.file-group-kicker { margin: 0 0 var(--base-size-4); font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
+.file-group-summary h2 { margin: 0 0 var(--base-size-8); font: var(--text-title-shorthand-small); }
+.file-group-lead { max-width: 72ch; }
+.file-group-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-4);
+  margin: var(--base-size-8) 0 0;
+  font-size: var(--text-body-size-small);
+  color: var(--fgColor-attention);
+}
 .tree {
   /* Pierre's host asks for `light dark`, which paints the tree dark under a dark OS. */
   color-scheme: light;

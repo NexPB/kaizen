@@ -7,6 +7,7 @@ import type {
   Discussion,
   FileDiff,
   GitHubThread,
+  GroupingState,
   NewReviewComment,
   PullRequest,
   PullRequestDetail,
@@ -59,6 +60,8 @@ export const api = {
   /** Asks GitHub for the PR's review threads, on every call. */
   getGitHubThreads: (prId: number) => request<GitHubThread[]>(`/prs/${prId}/github-threads`),
   getTriage: (prId: number) => request<TriageStatus>(`/prs/${prId}/triage`),
+  getGrouping: (prId: number) => request<GroupingState>(`/prs/${prId}/grouping`),
+  startGrouping: (prId: number) => request<GroupingState>(`/prs/${prId}/grouping`, { method: 'POST' }),
   setViewed: (prId: number, change: ViewedChange, viewed: boolean) =>
     request<void>(`/prs/${prId}/viewed`, { method: 'PUT', body: JSON.stringify({ ...change, viewed }) }),
   saveRepo: (owner: string, repo: string, clonePath: string) =>

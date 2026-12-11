@@ -124,6 +124,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     runs: [],
     viewed: [],
     triage: { running: false, error: null, skipped: [] },
+    grouping: { running: false, error: null, grouping: null },
     testCheck: { command: 'mix deps.get && mix test', running: false, measured: 0, files: 0, done: 0, total: 0, error: null, hunks, coverage },
     cached: true,
   }

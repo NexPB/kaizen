@@ -106,6 +106,18 @@ export type Triage = { running: boolean; error: string | null; skipped: SkippedF
 /** `viewed` includes the changes the triage agent marked viewed. */
 export type TriageStatus = { triage: Triage; viewed: ViewedChange[] };
 
+/** Changed files that serve one intent; `summary` is Markdown, empty on the group of files the agent left out. */
+export type FileGroup = { label: string; summary: string; paths: string[] };
+
+/**
+ * The grouping agent's split of the PR's diff into groups, in review order; each path is in one group.
+ * `summary` is Markdown about the whole PR; `digests` holds the digest of each path at the time it ran.
+ */
+export type Grouping = { summary: string; groups: FileGroup[]; digests: Record<string, string>; createdAt: string };
+
+/** The grouping agent's work on the PR's diff. `error` is why its last attempt failed, null otherwise. */
+export type GroupingState = { running: boolean; error: string | null; grouping: Grouping | null };
+
 /** `old` anchors to a deleted line's old number; `new` anchors to an added or context line's new number. */
 export type Side = "old" | "new";
 
@@ -253,6 +265,7 @@ export type PullRequestDetail = {
   runs: AgentRun[];
   viewed: ViewedChange[];
   triage: Triage;
+  grouping: GroupingState;
   testCheck: TestCheck;
   cached: boolean;
 };

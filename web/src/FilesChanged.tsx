@@ -1,7 +1,9 @@
 import type {
   FileCoverage,
   FileDiff as FileChange,
+  FileGroup,
   GitHubThread,
+  GroupingState,
   HunkCheck,
   NewReviewComment,
   ReviewComment,
@@ -20,10 +22,20 @@ import {
 } from '@pierre/diffs'
 import { FileDiff, useStableCallback, VirtualizerContext, type FileDiffOptions } from '@pierre/diffs/react'
 import { useFileTreeSearch } from '@pierre/trees/react'
-import { ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarCollapseIcon, SidebarExpandIcon } from '@primer/octicons-react'
+import {
+  AlertIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CommentIcon,
+  HubotIcon,
+  SyncIcon,
+} from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
+import { currentGroups, groupedBeforeChanges } from './groups.ts'
+import { Markdown } from './Markdown.tsx'
 import { coverageCSS, coverageTitle, HunkCheckNote, hunkAnchor, TestCheckControl, type TestCheckProps } from './TestCheck.tsx'
 import { quoteThread } from './thread.ts'
 import { toast } from './toast.ts'
@@ -51,7 +63,6 @@ const PRIMER_CSS = `
 `
 
 const DIFF_STYLE_KEY = 'kaizen:diff-style'
-const TREE_KEY = 'kaizen:file-tree'
 
 const NO_COMMENTS: ReviewComment[] = []
 const NO_THREADS: GitHubThread[] = []
@@ -70,18 +81,6 @@ function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
   return [style, save]
 }
 
-function useStoredFlag(key: string, initial: boolean): [boolean, (value: boolean) => void] {
-  const [value, setValue] = useState(() => {
-    const stored = localStorage.getItem(key)
-    return stored === null ? initial : stored === 'true'
-  })
-  const save = (next: boolean) => {
-    localStorage.setItem(key, String(next))
-    setValue(next)
-  }
-  return [value, save]
-}
-
 /**
  * Where the comment composer opens: the lines picked in one file, or the whole file when `lines` is null.
  * `githubThreadId` names the thread the comment answers.
@@ -95,7 +94,8 @@ type Selection = { path: string; lines: Lines | null; githubThreadId?: string }
  * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their lines,
  * which must be lines of `files`, or above the diff of their file. `githubReplyOf` and `onFollowUp` act on the agent's
  * reply to a comment, as in the Rounds tab. `testCheck` shows the test check's control and, under each hunk it checked,
- * which tests fail without it; its hunks must be of `files`.
+ * which tests fail without it; its hunks must be of `files`. `grouping` is the grouping agent's work, shown as a list of
+ * groups that narrows the files to one; `onGroup` starts the agent. Both are absent where it does not run.
  */
 type Props = {
   files: FileChange[]
@@ -114,11 +114,14 @@ type Props = {
   githubReplyOf?: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp?: (comment: ReviewComment, body: string) => Promise<void>
   testCheck?: TestCheckProps | null
+  grouping?: GroupingState | null
+  onGroup?: () => void
 }
 
 export function FilesChanged(props: Props) {
   const { files, runId, comments, githubThreads = NO_THREADS, roundOf, focusComment, focusThread = null, viewed } = props
   const { triage = null, onAdd, onDelete, onViewed, onOpen, githubReplyOf, onFollowUp, testCheck = null } = props
+  const { grouping = null, onGroup } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
@@ -137,25 +140,35 @@ export function FilesChanged(props: Props) {
   )
   const skipReasons = useMemo(() => new Map(triage?.skipped.map((s) => [s.digest, s.reason])), [triage])
   const skippedCount = files.filter((f) => skipReasons.has(f.digest)).length
-  const [treeShown, setTreeShown] = useStoredFlag(TREE_KEY, true)
-  const prepared = usePreparedPaths(files)
+  const grouped = grouping?.grouping ?? null
+  const groups = useMemo(() => grouped && currentGroups(grouped, files), [grouped, files])
+  const [picked, setPicked] = useState<{ createdAt: string; index: number } | null>(null)
+  const groupIndex =
+    groups && picked && picked.createdAt === grouped!.createdAt && picked.index < groups.length ? picked.index : null
+  const group = groupIndex === null ? null : groups![groupIndex]!
+  const groupFiles = useMemo(() => {
+    if (!group) return files
+    const paths = new Set(group.paths)
+    return files.filter((f) => paths.has(f.path))
+  }, [files, group])
+  const prepared = usePreparedPaths(groupFiles)
   const pick = useStableCallback((path: string) => {
     document.querySelector(`[data-file="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start' })
   })
-  const { model: tree, reveal } = useChangedFilesTree(files, prepared, pick)
+  const { model: tree, reveal } = useChangedFilesTree(groupFiles, prepared, pick)
   const search = useFileTreeSearch(tree)
-  const filter = treeShown && search.value ? search.matchingPaths : null
+  const filter = search.value ? search.matchingPaths : null
   const shown = useMemo(() => {
-    const byFile = new Map(files.map((f) => [f.path, f]))
+    const byFile = new Map(groupFiles.map((f) => [f.path, f]))
     const matching = filter && new Set(filter)
     return prepared.paths.flatMap((path) => {
       const file = byFile.get(path)
       return file && (!matching || matching.has(path)) ? [file] : []
     })
-  }, [files, prepared, filter])
+  }, [groupFiles, prepared, filter])
   const deleted = useMemo(() => new Set(files.filter((f) => f.status === 'deleted').map((f) => f.path)), [files])
   const list = useRef<HTMLDivElement>(null)
-  useFileAtTop(list, shown, treeShown && highlighterReady, reveal)
+  useFileAtTop(list, shown, highlighterReady, reveal)
   const toggleViewed = useStableCallback((path: string) => {
     const file = files.find((f) => f.path === path)
     if (file && onViewed) onViewed({ path, digest: file.digest, runId }, !viewedDigests.has(file.digest))
@@ -196,6 +209,11 @@ export function FilesChanged(props: Props) {
     onOpen(path, line).catch((e: Error) => toast(e.message))
   }
 
+  function pickGroup(index: number | null) {
+    setPicked(index === null || !grouped ? null : { createdAt: grouped.createdAt, index })
+    if (list.current && list.current.getBoundingClientRect().top < 0) list.current.scrollIntoView({ block: 'start' })
+  }
+
   return (
     <WindowVirtualizer>
       <div className="files-toolbar">
@@ -213,19 +231,26 @@ export function FilesChanged(props: Props) {
       <div className="files-layout">
         <div className="files-side">
           <div className="files-side-sticky">
-            <button
-              className="btn btn-invisible files-tree-toggle"
-              aria-pressed={treeShown}
-              aria-label={treeShown ? 'Hide file tree' : 'Show file tree'}
-              title={treeShown ? 'Hide file tree' : 'Show file tree'}
-              onClick={() => setTreeShown(!treeShown)}
-            >
-              {treeShown ? <SidebarCollapseIcon size={16} /> : <SidebarExpandIcon size={16} />}
-            </button>
-            {treeShown && <ChangedFilesTree model={tree} deleted={deleted} onPick={pick} onOpen={open} />}
+            {grouping && onGroup && <GroupHeader state={grouping} onGroup={onGroup} />}
+            {groups && (
+              <GroupList groups={groups} files={files} viewed={viewedDigests} selected={groupIndex} onSelect={pickGroup} />
+            )}
+            <ChangedFilesTree model={tree} deleted={deleted} onPick={pick} onOpen={open} />
           </div>
         </div>
         <div className="files-list" ref={list}>
+          {grouped && (
+            <GroupSummary
+              kicker={
+                group
+                  ? `Group ${groupIndex! + 1} of ${groups!.length} · ${groupFiles.filter((f) => viewedDigests.has(f.digest)).length} of ${groupFiles.length} files viewed`
+                  : 'What this pull request does'
+              }
+              label={group?.label ?? null}
+              summary={group ? group.summary || 'Files the agent did not group.' : grouped.summary}
+              stale={groupedBeforeChanges(grouped, files)}
+            />
+          )}
           {highlighterReady && shown.map((file) => (
             <FileView
               key={file.path}
@@ -344,6 +369,101 @@ function TriageNote({ triage, skipped }: { triage: Triage; skipped: number }) {
           ? 'Agent could not sort the files. Reload to try again.'
           : `Agent checked off ${skipped} file${skipped === 1 ? '' : 's'} that need no review`}
     </p>
+  )
+}
+
+/** Before the first grouping, a button that starts the agent; after it, a "Groups" heading with a regroup button. */
+function GroupHeader({ state, onGroup }: { state: GroupingState; onGroup: () => void }) {
+  const error = state.error && !state.running && (
+    <p className="file-groups-error" title={state.error}>
+      Agent could not group the files
+    </p>
+  )
+  if (!state.grouping) {
+    return (
+      <div className="file-groups-start">
+        <button className="btn btn-sm" disabled={state.running} onClick={onGroup}>
+          <HubotIcon size={16} />
+          {state.running ? 'Grouping…' : 'Group by intent'}
+        </button>
+        {error}
+      </div>
+    )
+  }
+  return (
+    <div className="file-groups-head">
+      <h2>Groups</h2>
+      {state.running && <span className="file-groups-running">Regrouping…</span>}
+      <button
+        className="btn btn-sm btn-invisible btn-icon"
+        disabled={state.running}
+        aria-label="Regroup"
+        title="Ask the agent to group the files again"
+        onClick={onGroup}
+      >
+        <SyncIcon size={16} />
+      </button>
+      {error}
+    </div>
+  )
+}
+
+type GroupListProps = {
+  groups: FileGroup[]
+  files: FileChange[]
+  viewed: ReadonlySet<string>
+  selected: number | null
+  onSelect: (index: number | null) => void
+}
+
+/** The groups in review order under an "All files" row, each with how many of its files are viewed. */
+function GroupList({ groups, files, viewed, selected, onSelect }: GroupListProps) {
+  const digestOf = new Map(files.map((f) => [f.path, f.digest]))
+  const viewedIn = (paths: string[]) => paths.filter((p) => viewed.has(digestOf.get(p)!)).length
+  return (
+    <nav className="file-groups" aria-label="Groups">
+      <GroupRow label="All files" viewed={viewedIn([...digestOf.keys()])} total={files.length} current={selected === null} onClick={() => onSelect(null)} />
+      {groups.map((g, i) => (
+        <GroupRow key={i} label={g.label} viewed={viewedIn(g.paths)} total={g.paths.length} current={selected === i} onClick={() => onSelect(i)} />
+      ))}
+    </nav>
+  )
+}
+
+type GroupRowProps = { label: string; viewed: number; total: number; current: boolean; onClick: () => void }
+
+function GroupRow({ label, viewed, total, current, onClick }: GroupRowProps) {
+  return (
+    <button className="file-group" aria-current={current || undefined} title={label} onClick={onClick}>
+      <span className="file-group-label">{label}</span>
+      <span className="file-group-count" aria-label={`${viewed} of ${total} files viewed`}>
+        {viewed === total && <CheckIcon size={16} />}
+        {viewed} / {total}
+      </span>
+    </button>
+  )
+}
+
+type GroupSummaryProps = { kicker: string; label: string | null; summary: string; stale: boolean }
+
+/** The summary above the diff list: a group's heading and summary, or the PR's summary when `label` is null. */
+function GroupSummary({ kicker, label, summary, stale }: GroupSummaryProps) {
+  return (
+    <section className="file-group-summary">
+      <p className="file-group-kicker">{kicker}</p>
+      {label && <h2>{label}</h2>}
+      {summary && (
+        <div className="markdown file-group-lead">
+          <Markdown>{summary}</Markdown>
+        </div>
+      )}
+      {stale && (
+        <p className="file-group-stale">
+          <AlertIcon size={16} />
+          Grouped before the latest changes
+        </p>
+      )}
+    </section>
   )
 }
 

@@ -5,6 +5,7 @@ import type {
   CommitDetail,
   FileDiff,
   GitHubThread,
+  GroupingState,
   NewReviewComment,
   PullRequestDetail,
   Repo,
@@ -65,6 +66,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const [runs, setRuns] = useState<AgentRun[]>([])
   const [viewed, setViewed] = useState<ViewedChange[]>([])
   const [triage, setTriage] = useState<Triage | null>(null)
+  const [grouping, setGrouping] = useState<GroupingState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [githubThreads, setGitHubThreads] = useState<GitHubThread[] | null>(null)
@@ -112,6 +114,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     const showPullRequest = (d: PullRequestDetail) => {
       setDetail(d)
       setTriage(d.triage)
+      setGrouping(d.grouping)
       onCrumbs([{ label: `${d.pr.owner}/${d.pr.repo}` }, { label: `#${d.pr.number}`, href: `#/prs/${id}` }])
       prName.current = `${d.pr.owner}/${d.pr.repo}#${d.pr.number} ${d.pr.title}`
     }
@@ -169,6 +172,28 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     }
   }, [id, triageRunning])
 
+  const groupingRunning = grouping?.running ?? false
+  useEffect(() => {
+    if (!groupingRunning) return
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    const poll = () =>
+      api.getGrouping(id).then((g) => {
+        if (!current) return
+        if (g.running) timer = setTimeout(poll, 2000)
+        else setGrouping(g)
+      })
+    timer = setTimeout(poll, 2000)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [id, groupingRunning])
+
+  const group = useCallback(() => {
+    api.startGrouping(id).then(setGrouping, (e: Error) => toast(e.message))
+  }, [id])
+
   const refresh = useCallback(() => {
     api.listRuns(id).then(applyRuns)
     api.listComments(id).then(setComments)
@@ -182,6 +207,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
       applyRuns(d.runs)
       setViewed(d.viewed)
       setTriage(d.triage)
+      setGrouping(d.grouping)
     })
     loadWorktree()
   }, [id, loadWorktree, applyRuns])
@@ -496,6 +522,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           runId={null}
           viewed={viewed}
           triage={triage}
+          grouping={grouping}
+          onGroup={group}
           onAdd={addComment}
           onDelete={deleteComment}
           onViewed={markViewed}

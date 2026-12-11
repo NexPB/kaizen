@@ -11,8 +11,10 @@ import type {
   Discussion,
   DiscussionEvent,
   FailedTest,
+  FileGroup,
   GitHubLineComment,
   FileCoverage,
+  Grouping,
   HunkCheck,
   HunkOutcome,
   NewReviewComment,
@@ -156,6 +158,17 @@ db.run(`
     path TEXT NOT NULL,
     reason TEXT,
     PRIMARY KEY (pr_id, digest)
+  )
+`);
+
+// The grouping agent's last grouping of the PR's diff; `groups` and `digests` are JSON.
+db.run(`
+  CREATE TABLE IF NOT EXISTS file_groupings (
+    pr_id INTEGER PRIMARY KEY REFERENCES pull_requests (id) ON DELETE CASCADE,
+    summary TEXT NOT NULL,
+    groups TEXT NOT NULL,
+    digests TEXT NOT NULL,
+    created_at TEXT NOT NULL
   )
 `);
 
@@ -617,6 +630,28 @@ export const recordTriage = db.transaction(
     }
   },
 );
+
+/** Replaces the PR's grouping with `grouping`. */
+export function saveGrouping(prId: number, grouping: Grouping): void {
+  db.run(
+    "INSERT OR REPLACE INTO file_groupings (pr_id, summary, groups, digests, created_at) VALUES (?, ?, ?, ?, ?)",
+    [prId, grouping.summary, JSON.stringify(grouping.groups), JSON.stringify(grouping.digests), grouping.createdAt],
+  );
+}
+
+export function getGrouping(prId: number): Grouping | null {
+  const row = db
+    .query<{ summary: string; groups: string; digests: string; created_at: string }, [number]>(
+      "SELECT summary, groups, digests, created_at FROM file_groupings WHERE pr_id = ?",
+    )
+    .get(prId);
+  return row && {
+    summary: row.summary,
+    groups: JSON.parse(row.groups) as FileGroup[],
+    digests: JSON.parse(row.digests) as Record<string, string>,
+    createdAt: row.created_at,
+  };
+}
 
 type RunRow = {
   id: number;
