@@ -163,11 +163,15 @@ export type GitHubThread = {
 export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "startSide" | "startLine" | "body"> &
   Partial<Pick<ReviewComment, "githubThreadId">>;
 
-/** A local clone of a GitHub repo that agent worktrees branch off. */
+/**
+ * A local clone of a GitHub repo that agent worktrees branch off.
+ * `testCommand` runs the repo's tests from its root, through `sh -c`; null when Kaizen infers it.
+ */
 export type Repo = {
   owner: string;
   repo: string;
   clonePath: string;
+  testCommand: string | null;
 };
 
 export type RunStatus = "running" | "succeeded" | "failed";
@@ -249,6 +253,7 @@ export type PullRequestDetail = {
   runs: AgentRun[];
   viewed: ViewedChange[];
   triage: Triage;
+  testCheck: TestCheck;
   cached: boolean;
 };
 
@@ -281,3 +286,31 @@ export type Discussion = {
 
 /** A comment posted on GitHub on the PR diff's `line` of `path`; `url` is the comment's on GitHub. */
 export type GitHubLineComment = { path: string; line: number; url: string };
+
+/**
+ * What undoing one hunk did to the repo's tests: `caught` = named tests failed, `missed` = every test passed,
+ * `broke` = the run failed without naming a test, such as on a build error.
+ */
+export type HunkOutcome = "caught" | "missed" | "broke";
+
+/** A test that failed; `location` is its `path:line` when the runner prints it. */
+export type FailedTest = { name: string; location: string | null };
+
+/**
+ * The tests that fail when hunk `hunk` of `path` is undone at the PR's head; `hunk` counts the file's hunks from 0.
+ * `tests` leaves out tests that already fail on the head. `output` is the end of the run's output, null on `missed`.
+ */
+export type HunkCheck = { path: string; hunk: number; outcome: HunkOutcome; tests: FailedTest[]; output: string | null };
+
+/**
+ * The PR head's hunk checks. `command` is the test command a check runs, null when none is set or inferred.
+ * `done` of `total` hunks are checked while `running`; `error` is why the last check stopped, null otherwise.
+ */
+export type TestCheck = {
+  command: string | null;
+  running: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+  hunks: HunkCheck[];
+};

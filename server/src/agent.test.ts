@@ -192,7 +192,7 @@ async function send(headRef: string, files: Record<string, string>) {
     { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef, headSha: "" },
   );
   insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
-  const repo = { owner: "o", repo: "setup", clonePath: clone };
+  const repo = { owner: "o", repo: "setup", clonePath: clone, testCommand: null };
   return { pr, repo, run: sendToAgent(pr, repo)! };
 }
 

@@ -31,6 +31,7 @@ import type { Crumb } from './App.tsx'
 import type { GitHubReply } from './Comment.tsx'
 import { Discussion } from './Discussion.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
+import { useTestCheck } from './TestCheck.tsx'
 import type { Finding } from './findings.ts'
 import { PullRequestStateLabel } from './PullRequestState.tsx'
 import { Reviews } from './Reviews.tsx'
@@ -83,6 +84,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     [id],
   )
   const onReviewEnded = useCallback((ok: boolean) => onEnded('Code review', ok), [onEnded])
+  const onTestCheckEnded = useCallback((ok: boolean) => onEnded('Test check', ok), [onEnded])
+  const testCheck = useTestCheck(id, detail?.testCheck ?? null, onTestCheckEnded)
 
   const applyRuns = useCallback(
     (next: AgentRun[]) => {
@@ -249,6 +252,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   }
 
   const openInEditor = (path: string) => api.openInEditor(id, path)
+
+  async function saveTestCommand(command: string | null) {
+    if (!repo) return
+    setRepo(await api.setTestCommand(repo.owner, repo.repo, command))
+    await testCheck.reload()
+  }
 
   async function toggleArchived() {
     try {
@@ -493,6 +502,14 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onOpen={openInEditor}
           githubReplyOf={githubReplyOf}
           onFollowUp={followUp}
+          testCheck={
+            repo && testCheck.check && {
+              check: testCheck.check,
+              onStart: testCheck.start,
+              onStop: testCheck.stop,
+              onCommand: saveTestCommand,
+            }
+          }
         />
       )}
     </section>

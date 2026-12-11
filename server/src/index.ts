@@ -19,6 +19,7 @@ import {
   savePullRequestDiff,
   saveRepo,
   setPullRequestArchived,
+  setTestCommand,
   setViewed,
   upsertPullRequest,
 } from "./db.ts";
@@ -36,6 +37,7 @@ import {
   parsePullRequestUrl,
 } from "./github.ts";
 import { approveAndPush, discard, discardUncommitted, isReviewing, replyOnGitHub, ReviewError } from "./review.ts";
+import { startTestCheck, stopTestCheck, testCheckState } from "./testcheck.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
   AgentRun,
@@ -189,14 +191,16 @@ const server = Bun.serve({
         }
         const files = parseUnifiedDiff(diff!);
         startTriage(pr, files, { retry: refresh });
+        const repo = getRepo(pr.owner, pr.repo);
         return Response.json({
           pr,
           files,
           comments: listComments(id),
-          repo: getRepo(pr.owner, pr.repo),
+          repo,
           runs: listRuns(id),
           viewed: listViewed(id),
           triage: triageState(id),
+          testCheck: testCheckState(pr, repo),
           cached,
         } satisfies PullRequestDetail);
       },
@@ -270,6 +274,31 @@ const server = Bun.serve({
         } catch (e) {
           return error(e instanceof DiscussionError ? 409 : 502, (e as Error).message);
         }
+      },
+    },
+    "/api/prs/:id/test-check": {
+      GET: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        return Response.json(testCheckState(pr, getRepo(pr.owner, pr.repo)));
+      },
+      POST: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const repo = getRepo(pr.owner, pr.repo);
+        if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        if (!startTestCheck(pr, repo)) {
+          return error(409, "A check is already running, the repo has no test command, or the diff is not loaded yet");
+        }
+        return Response.json(testCheckState(pr, repo), { status: 202 });
+      },
+    },
+    "/api/prs/:id/test-check/stop": {
+      POST: (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        if (!stopTestCheck(pr.id)) return error(409, "No check is running");
+        return Response.json(testCheckState(pr, getRepo(pr.owner, pr.repo)), { status: 202 });
       },
     },
     "/api/prs/:id/triage": {
@@ -458,6 +487,14 @@ const server = Bun.serve({
           return error(400, `${path} is not a clone whose origin is github.com/${owner}/${repo}`);
         }
         return Response.json(saveRepo({ owner, repo, clonePath: path }));
+      },
+    },
+    "/api/repos/:owner/:repo/test-command": {
+      PUT: async (req) => {
+        const { testCommand } = (await req.json()) as { testCommand?: unknown };
+        if (testCommand !== null && typeof testCommand !== "string") return error(400, "Expected testCommand, a string or null");
+        const repo = setTestCommand(req.params.owner, req.params.repo, testCommand?.trim() || null);
+        return repo ? Response.json(repo) : error(404, "No local clone set");
       },
     },
   },

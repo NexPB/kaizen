@@ -13,6 +13,7 @@ import type {
   PullRequestPage,
   Repo,
   ReviewComment,
+  TestCheck,
   TriageStatus,
   ViewedChange,
   WaitingRound,
@@ -96,6 +97,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...lines, body }),
     }),
+  getTestCheck: (prId: number) => request<TestCheck>(`/prs/${prId}/test-check`),
+  /** Starts undoing each hunk of the PR's diff and running the repo's tests; the check runs on after this returns. */
+  startTestCheck: (prId: number) => request<TestCheck>(`/prs/${prId}/test-check`, { method: 'POST' }),
+  stopTestCheck: (prId: number) => request<TestCheck>(`/prs/${prId}/test-check/stop`, { method: 'POST' }),
+  /** `testCommand` null infers the command from the repo's files. */
+  setTestCommand: (owner: string, repo: string, testCommand: string | null) =>
+    request<Repo>(`/repos/${owner}/${repo}/test-command`, { method: 'PUT', body: JSON.stringify({ testCommand }) }),
   getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
   addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {

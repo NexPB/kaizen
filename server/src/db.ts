@@ -10,7 +10,10 @@ import type {
   CommentReply,
   Discussion,
   DiscussionEvent,
+  FailedTest,
   GitHubLineComment,
+  HunkCheck,
+  HunkOutcome,
   NewReviewComment,
   PullRequest,
   PullRequestPage,
@@ -189,6 +192,23 @@ db.run(`
   )
 `);
 
+// The test command the reviewer set for the repo; null = inferred from its files.
+addColumn("repos", "test_command", "TEXT");
+
+// What undoing one hunk of the PR's diff at `head_sha` did to the repo's tests; `hunk` counts the file's hunks from 0.
+db.run(`
+  CREATE TABLE IF NOT EXISTS hunk_checks (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    head_sha TEXT NOT NULL,
+    path TEXT NOT NULL,
+    hunk INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('caught', 'missed', 'broke')),
+    tests TEXT NOT NULL,
+    output TEXT,
+    PRIMARY KEY (pr_id, head_sha, path, hunk)
+  )
+`);
+
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
   UPDATE agent_runs
@@ -346,18 +366,51 @@ export function getPullRequest(id: number): PullRequest | null {
 
 export function getRepo(owner: string, repo: string): Repo | null {
   const row = db
-    .query<{ clone_path: string }, [string, string]>("SELECT clone_path FROM repos WHERE owner = ? AND repo = ?")
+    .query<{ clone_path: string; test_command: string | null }, [string, string]>(
+      "SELECT clone_path, test_command FROM repos WHERE owner = ? AND repo = ?",
+    )
     .get(owner, repo);
-  return row ? { owner, repo, clonePath: row.clone_path } : null;
+  return row ? { owner, repo, clonePath: row.clone_path, testCommand: row.test_command } : null;
 }
 
-export function saveRepo({ owner, repo, clonePath }: Repo): Repo {
+/** Sets the repo's clone path and keeps its test command. */
+export function saveRepo({ owner, repo, clonePath }: Omit<Repo, "testCommand">): Repo {
   db.run(
     `INSERT INTO repos (owner, repo, clone_path) VALUES (?, ?, ?)
      ON CONFLICT (owner, repo) DO UPDATE SET clone_path = excluded.clone_path`,
     [owner, repo, clonePath],
   );
-  return { owner, repo, clonePath };
+  return getRepo(owner, repo)!;
+}
+
+/** Sets the command that runs the repo's tests; null infers it from the repo's files. Returns null when no clone is set. */
+export function setTestCommand(owner: string, repo: string, testCommand: string | null): Repo | null {
+  db.run("UPDATE repos SET test_command = ? WHERE owner = ? AND repo = ?", [testCommand, owner, repo]);
+  return getRepo(owner, repo);
+}
+
+type HunkCheckRow = { path: string; hunk: number; outcome: HunkOutcome; tests: string; output: string | null };
+
+/** The hunk checks of the PR's diff at `headSha`, in the order they were recorded. */
+export function listHunkChecks(prId: number, headSha: string): HunkCheck[] {
+  return db
+    .query<HunkCheckRow, [number, string]>(
+      "SELECT path, hunk, outcome, tests, output FROM hunk_checks WHERE pr_id = ? AND head_sha = ? ORDER BY rowid",
+    )
+    .all(prId, headSha)
+    .map((r) => ({ ...r, tests: JSON.parse(r.tests) as FailedTest[] }));
+}
+
+export function clearHunkChecks(prId: number, headSha: string): void {
+  db.run("DELETE FROM hunk_checks WHERE pr_id = ? AND head_sha = ?", [prId, headSha]);
+}
+
+export function recordHunkCheck(prId: number, headSha: string, check: HunkCheck): void {
+  db.run(
+    `INSERT OR REPLACE INTO hunk_checks (pr_id, head_sha, path, hunk, outcome, tests, output)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [prId, headSha, check.path, check.hunk, check.outcome, JSON.stringify(check.tests), check.output],
+  );
 }
 
 // review_comments.line is NOT NULL, and SQLite changes that only by rebuilding the table.

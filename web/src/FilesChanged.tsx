@@ -1,6 +1,7 @@
 import type {
   FileDiff as FileChange,
   GitHubThread,
+  HunkCheck,
   NewReviewComment,
   ReviewComment,
   Triage,
@@ -21,6 +22,7 @@ import { ChevronDownIcon, ChevronRightIcon, CommentIcon, HubotIcon, SidebarColla
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comment.tsx'
 import { ChangedFilesTree } from './FileTree.tsx'
+import { HunkCheckNote, hunkAnchor, TestCheckControl, type TestCheckProps } from './TestCheck.tsx'
 import { quoteThread } from './thread.ts'
 import { toast } from './toast.ts'
 import {
@@ -51,6 +53,7 @@ const TREE_KEY = 'kaizen:file-tree'
 
 const NO_COMMENTS: ReviewComment[] = []
 const NO_THREADS: GitHubThread[] = []
+const NO_CHECKS: HunkCheck[] = []
 
 const onLine = <T extends { line: number | null }>(x: T): x is T & { line: number } => x.line !== null
 
@@ -89,7 +92,8 @@ type Selection = { path: string; lines: Lines | null; githubThreadId?: string }
  * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
  * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their lines,
  * which must be lines of `files`, or above the diff of their file. `githubReplyOf` and `onFollowUp` act on the agent's
- * reply to a comment, as in the Rounds tab.
+ * reply to a comment, as in the Rounds tab. `testCheck` shows the test check's control and, under each hunk it checked,
+ * which tests fail without it; its hunks must be of `files`.
  */
 type Props = {
   files: FileChange[]
@@ -107,17 +111,20 @@ type Props = {
   onOpen: (path: string) => Promise<void>
   githubReplyOf?: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp?: (comment: ReviewComment, body: string) => Promise<void>
+  testCheck?: TestCheckProps | null
 }
 
 export function FilesChanged(props: Props) {
   const { files, runId, comments, githubThreads = NO_THREADS, roundOf, focusComment, focusThread = null, viewed } = props
-  const { triage = null, onAdd, onDelete, onViewed, onOpen, githubReplyOf, onFollowUp } = props
+  const { triage = null, onAdd, onDelete, onViewed, onOpen, githubReplyOf, onFollowUp, testCheck = null } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
   const draft = useRef('')
   const [diffStyle, setDiffStyle] = useDiffStyle()
   const byPath = useMemo(() => Map.groupBy(comments, (c) => c.path), [comments])
   const threadsByPath = useMemo(() => Map.groupBy(githubThreads, (t) => t.path), [githubThreads])
+  const hunkChecks = testCheck?.check.hunks
+  const checksByPath = useMemo(() => Map.groupBy(hunkChecks ?? [], (h) => h.path), [hunkChecks])
   const highlighterReady = useHighlighter(files)
   const viewedDigests = useMemo(() => new Set(viewed.map((v) => v.digest)), [viewed])
   const viewedCount = files.filter((f) => viewedDigests.has(f.digest)).length
@@ -191,6 +198,7 @@ export function FilesChanged(props: Props) {
       <div className="files-toolbar">
         {onViewed && <ViewedProgress viewed={viewedCount} total={files.length} />}
         {triage && <TriageNote triage={triage} skipped={skippedCount} />}
+        {testCheck && <TestCheckControl {...testCheck} />}
         <div className="segmented" role="group" aria-label="Diff view">
           {(['unified', 'split'] as const).map((style) => (
             <button key={style} className="segmented-item" aria-pressed={diffStyle === style} onClick={() => setDiffStyle(style)}>
@@ -222,6 +230,8 @@ export function FilesChanged(props: Props) {
               diffStyle={diffStyle}
               comments={byPath.get(file.path) ?? NO_COMMENTS}
               githubThreads={threadsByPath.get(file.path) ?? NO_THREADS}
+              hunkChecks={checksByPath.get(file.path) ?? NO_CHECKS}
+              onOpen={open}
               selection={selection?.path === file.path ? selection : null}
               draft={draft}
               onDraft={saveDraft}
@@ -369,14 +379,16 @@ function WindowVirtualizer({ children }: { children: ReactNode }) {
   )
 }
 
-/** The comments and GitHub threads that end on one line, and whether the composer opens under it. */
-type Thread = { github: GitHubThread[]; comments: ReviewComment[]; composing: boolean }
+/** The hunk checks, comments and GitHub threads that end on one line, and whether the composer opens under it. */
+type Thread = { checks: HunkCheck[]; github: GitHubThread[]; comments: ReviewComment[]; composing: boolean }
 
 type FileViewProps = {
   file: FileChange
   diffStyle: DiffStyle
   comments: ReviewComment[]
   githubThreads: GitHubThread[]
+  hunkChecks: HunkCheck[]
+  onOpen: (path: string) => void
   selection: Selection | null
   draft: RefObject<string>
   onDraft: (body: string) => void
@@ -398,7 +410,7 @@ type FileViewProps = {
 
 function FileView(props: FileViewProps) {
   const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
-  const { viewed, changed, skipReason } = props
+  const { viewed, changed, skipReason, hunkChecks, onOpen } = props
   const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed, githubReplyOf, onFollowUp } = props
   const [open, setOpen] = useState(
     () => !viewed || comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread),
@@ -460,20 +472,30 @@ function FileView(props: FileViewProps) {
     [diffStyle, pick, rendered],
   )
 
+  // An added or deleted file is one hunk, so its check is shown above the diff instead of under its last line.
+  const wholeFileChange = file.status === 'added' || file.status === 'deleted'
+  const fileChecks = wholeFileChange ? hunkChecks : NO_CHECKS
   const annotations = useMemo(() => {
     const threads = new Map<string, DiffLineAnnotation<Thread>>()
     const at = ({ side, line }: Pick<Lines, 'side' | 'line'>) => {
       const key = `${side}:${line}`
       if (!threads.has(key)) {
-        threads.set(key, { side: toAnnotationSide(side), lineNumber: line, metadata: { github: [], comments: [], composing: false } })
+        const metadata = { checks: [], github: [], comments: [], composing: false }
+        threads.set(key, { side: toAnnotationSide(side), lineNumber: line, metadata })
       }
       return threads.get(key)!.metadata
+    }
+    if (!wholeFileChange) {
+      for (const check of hunkChecks) {
+        const hunk = diff?.hunks[check.hunk]
+        if (hunk) at(hunkAnchor(hunk)).checks.push(check)
+      }
     }
     for (const thread of githubThreads.filter(onLine)) at(thread).github.push(thread)
     for (const comment of comments.filter(onLine)) at(comment).comments.push(comment)
     if (selection?.lines) at(selection.lines).composing = true
     return [...threads.values()]
-  }, [githubThreads, comments, selection])
+  }, [wholeFileChange, hunkChecks, diff, githubThreads, comments, selection])
 
   const selected = useMemo(() => selection?.lines && toSelectedLineRange(selection.lines), [selection])
   const fileThreads = githubThreads.filter((t) => t.line === null)
@@ -575,8 +597,9 @@ function FileView(props: FileViewProps) {
           )}
         </div>
       </header>
-      {open && (fileThreads.length > 0 || fileComments.length > 0 || composingFile) && (
+      {open && (fileChecks.length > 0 || fileThreads.length > 0 || fileComments.length > 0 || composingFile) && (
         <div className="thread thread-file">
+          {fileChecks.map((c) => <HunkCheckNote key={c.hunk} check={c} onOpen={onOpen} />)}
           {fileThreads.map(threadBox)}
           {fileComments.map(commentBox)}
           {composingFile && composer}
@@ -593,6 +616,7 @@ function FileView(props: FileViewProps) {
           lineAnnotations={annotations}
           renderAnnotation={({ metadata }) => (
             <div className="thread">
+              {metadata.checks.map((c) => <HunkCheckNote key={c.hunk} check={c} onOpen={onOpen} />)}
               {metadata.github.map(threadBox)}
               {metadata.comments.map(commentBox)}
               {metadata.composing && composer}

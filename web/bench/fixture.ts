@@ -1,4 +1,4 @@
-import type { FileDiff, PullRequestDetail, ReviewComment } from '@kaizen/server/types'
+import type { FileDiff, HunkCheck, PullRequestDetail, ReviewComment } from '@kaizen/server/types'
 
 export type FixtureSize = { files: number; hunks: number; deleted: number; added: number; comments: number }
 
@@ -73,6 +73,20 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       reply: null,
     }
   })
+  // A finished test check on every hunk, the most notes the diff can carry.
+  const outcomes = ['caught', 'missed', 'broke'] as const
+  const hunks: HunkCheck[] = files.flatMap((file, i) =>
+    Array.from({ length: size.hunks }, (_, h) => {
+      const outcome = outcomes[(i + h) % outcomes.length]!
+      return {
+        path: file.path,
+        hunk: h,
+        outcome,
+        tests: outcome === 'caught' ? [{ name: `Shop.Handler${i}Test › handles case ${h}`, location: `test/handler${i}_test.exs:${h + 10}` }] : [],
+        output: outcome === 'missed' ? null : '** (CompileError) lib/shop/handler.ex:12: undefined function load_item/1',
+      }
+    }),
+  )
   return {
     pr: {
       id: 1,
@@ -92,10 +106,11 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     },
     files,
     comments,
-    repo: null,
+    repo: { owner: 'acme', repo: 'shop', clonePath: '/tmp/shop', testCommand: null },
     runs: [],
     viewed: [],
     triage: { running: false, error: null, skipped: [] },
+    testCheck: { command: 'mix deps.get && mix test', running: false, done: 0, total: 0, error: null, hunks },
     cached: true,
   }
 }

@@ -909,7 +909,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .file-viewed input { margin: 0; accent-color: var(--bgColor-accent-emphasis); cursor: pointer; }
 
-.files-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--base-size-16); margin-bottom: var(--base-size-16); }
+.files-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--base-size-8) var(--base-size-16); margin-bottom: var(--base-size-16); }
 .files-toolbar .segmented { margin-left: auto; }
 .files-progress { display: flex; align-items: center; gap: var(--base-size-8); color: var(--fgColor-muted); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
@@ -1089,3 +1089,38 @@ main:has(.tree) {
 .skeleton-file { height: 240px; margin-top: var(--base-size-24); }
 @keyframes pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* Test check: which tests fail when a hunk is undone */
+.files-toolbar .test-check { order: 1; flex-basis: 100%; }
+.test-check { display: flex; align-items: center; gap: var(--base-size-8); min-width: 0; color: var(--fgColor-muted); }
+.test-check > svg { flex-shrink: 0; }
+.test-check .form-control { width: 240px; height: var(--control-small-size); font-size: var(--text-body-size-small); }
+.test-check-command { max-width: 320px; padding: 0; overflow: hidden; color: var(--fgColor-default); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: none; border: 0; }
+.test-check-command:hover:not(:disabled) code { text-decoration: underline; }
+.test-check-command:disabled { cursor: default; }
+.test-check-command code { font-size: var(--text-body-size-small); }
+.test-check-error { max-width: 320px; overflow: hidden; color: var(--fgColor-danger); text-overflow: ellipsis; white-space: nowrap; }
+.hunk-check { display: flex; align-items: flex-start; gap: var(--base-size-8); color: var(--fgColor-muted); }
+.hunk-check svg { flex-shrink: 0; margin-top: 2px; }
+.hunk-check-caught svg { color: var(--fgColor-success); }
+.hunk-check-missed svg { color: var(--fgColor-attention); }
+.hunk-check-broke { display: block; }
+.hunk-check-broke summary { display: flex; align-items: flex-start; gap: var(--base-size-8); cursor: pointer; }
+.hunk-check-broke summary svg { color: var(--fgColor-danger); }
+.hunk-check-tests { margin: var(--base-size-4) 0 0; padding: 0; list-style: none; }
+.hunk-check-tests li + li { margin-top: var(--base-size-4); }
+.hunk-check-tests code + .btn-link { margin-left: var(--base-size-8); }
+.hunk-check-tests code { font-size: var(--text-body-size-small); color: var(--fgColor-default); }
+.hunk-check .btn-link { padding: 0; font: inherit; font-size: var(--text-body-size-small); color: var(--fgColor-accent); cursor: pointer; background: none; border: 0; }
+.hunk-check .btn-link:hover { text-decoration: underline; }
+.hunk-check-output {
+  max-height: 240px;
+  margin: var(--base-size-8) 0 0;
+  padding: var(--base-size-8);
+  overflow: auto;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  white-space: pre-wrap;
+  background: var(--bgColor-muted);
+  border-radius: var(--borderRadius-medium);
+}
