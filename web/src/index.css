@@ -1115,10 +1115,13 @@ main:has(.tree) {
 .coverage-not-ran { background: var(--bgColor-attention-emphasis); }
 .hunk-check-covered { margin-top: var(--base-size-4); font-size: var(--text-body-size-small); }
 .hunk-check-needed > .hunk-check-covered, .hunk-check-broke > .hunk-check-covered { padding-left: var(--base-size-24); }
-.hunk-check-tests { margin: var(--base-size-4) 0 0; padding: 0; list-style: none; }
-.hunk-check-tests li + li { margin-top: var(--base-size-4); }
-.hunk-check-tests code + .btn-link { margin-left: var(--base-size-8); }
-.hunk-check-tests code { font-size: var(--text-body-size-small); color: var(--fgColor-default); }
+.hunk-check-tests { margin: 0; padding: 0; list-style: none; font-size: var(--text-body-size-small); color: var(--fgColor-default); }
+.hunk-check-tests li { margin-top: var(--base-size-4); }
+.hunk-check-tests .hunk-check-suite { margin-top: var(--base-size-8); }
+.hunk-check-suite code { font-size: inherit; overflow-wrap: anywhere; }
+.hunk-check-test { padding-left: var(--base-size-16); }
+.hunk-check-tests .btn-link { margin-left: var(--base-size-8); font-family: var(--fontStack-monospace); }
+.hunk-check-more { margin-top: var(--base-size-8); }
 .hunk-check .btn-link { padding: 0; font: inherit; font-size: var(--text-body-size-small); color: var(--fgColor-accent); cursor: pointer; background: none; border: 0; }
 .hunk-check .btn-link:hover { text-decoration: underline; }
 .hunk-check-output {

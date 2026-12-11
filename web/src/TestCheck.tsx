@@ -1,7 +1,7 @@
-import type { FileCoverage, HunkCheck, Side, TestCheck } from '@kaizen/server/types'
+import type { FailedTest, FileCoverage, HunkCheck, Side, TestCheck } from '@kaizen/server/types'
 import type { Hunk } from '@pierre/diffs'
 import { AlertIcon, BeakerIcon, CheckCircleIcon, PackageIcon, StopIcon, XCircleIcon } from '@primer/octicons-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
 import { toast } from './toast.ts'
 
@@ -189,7 +189,7 @@ export function hunkAnchor(hunk: Hunk): { side: Side; line: number } {
 }
 
 /** What undoing one hunk did to the tests. `onOpen` opens a test's file. */
-export function HunkCheckNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string) => void }) {
+export function HunkCheckNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string, line?: number) => void }) {
   const covered = check.coveredBy && check.coveredBy.length > 0 && <CoveredBy files={check.coveredBy} onOpen={onOpen} />
   if (check.outcome === 'missed') {
     return (
@@ -268,10 +268,50 @@ function CoveredBy({ files, onOpen }: { files: string[]; onOpen: (path: string) 
   )
 }
 
-function CaughtNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string) => void }) {
+type TestGroup = { key: string; suite: string[]; path: string | null; tests: { title: string; line: number | null }[] }
+
+// ExUnit names a test `<describe> <test>`; a describe that names a function, `get/1`, is split off to group on.
+const FUNCTION_DESCRIBE = /^(\S+\/\d+) (.+)$/
+
+/** Groups tests by their suite and file, in first-seen order, each group's tests by line. */
+function groupTests(tests: FailedTest[]): TestGroup[] {
+  const groups = new Map<string, TestGroup>()
+  for (const test of tests) {
+    const suite = test.name.split(' › ')
+    let title = suite.pop()!
+    const fn = suite.length > 0 ? title.match(FUNCTION_DESCRIBE) : null
+    if (fn) {
+      suite.push(fn[1]!)
+      title = fn[2]!
+    }
+    const at = test.location?.match(/^(.+):(\d+)$/)
+    const path = at ? at[1]! : test.location
+    const key = `${suite.join(' › ')}\0${path ?? ''}`
+    let group = groups.get(key)
+    if (!group) groups.set(key, (group = { key, suite, path, tests: [] }))
+    group.tests.push({ title, line: at ? Number(at[2]) : null })
+  }
+  for (const group of groups.values()) group.tests.sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity))
+  return [...groups.values()]
+}
+
+/** The first `limit` tests of `groups`, in order, without the groups left empty. */
+function firstTests(groups: TestGroup[], limit: number): TestGroup[] {
+  const shown: TestGroup[] = []
+  for (const group of groups) {
+    if (limit <= 0) break
+    shown.push({ ...group, tests: group.tests.slice(0, limit) })
+    limit -= group.tests.length
+  }
+  return shown
+}
+
+function CaughtNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string, line?: number) => void }) {
   const [all, setAll] = useState(false)
   const n = check.tests.length
-  const shown = all ? check.tests : check.tests.slice(0, SHOWN_TESTS)
+  const groups = useMemo(() => groupTests(check.tests), [check.tests])
+  const shown = all ? groups : firstTests(groups, SHOWN_TESTS)
+  const hidden = all ? 0 : n - Math.min(n, SHOWN_TESTS)
   return (
     <div className="hunk-check hunk-check-caught">
       <CheckCircleIcon size={16} />
@@ -280,24 +320,31 @@ function CaughtNote({ check, onOpen }: { check: HunkCheck; onOpen: (path: string
           Without this change, {n} test{n === 1 ? '' : 's'} fail{n === 1 ? 's' : ''}:
         </span>
         <ul className="hunk-check-tests">
-          {shown.map((t) => (
-            <li key={t.name}>
-              <code>{t.name}</code>
-              {t.location && (
-                <button className="btn-link" onClick={() => onOpen(t.location!.replace(/:\d+$/, ''))}>
-                  {t.location}
-                </button>
-              )}
-            </li>
-          ))}
-          {shown.length < n && (
-            <li>
-              <button className="btn-link" onClick={() => setAll(true)}>
-                {n - shown.length} more
-              </button>
-            </li>
-          )}
+          {shown.flatMap((group) => [
+            group.suite.length > 0 && (
+              <li key={group.key} className="hunk-check-suite" title={group.path ?? undefined}>
+                <code>{group.suite.join(' › ')}</code>
+              </li>
+            ),
+            ...group.tests.map((test, i) => (
+              <li key={`${group.key}\0${i}`} className={group.suite.length > 0 ? 'hunk-check-test' : undefined}>
+                {test.title}
+                {group.path && test.line !== null && (
+                  <button className="btn-link" title={`${group.path}:${test.line}`} onClick={() => onOpen(group.path!, test.line!)}>
+                    L{test.line}
+                  </button>
+                )}
+              </li>
+            )),
+          ])}
         </ul>
+        {hidden > 0 && (
+          <div className="hunk-check-more">
+            <button className="btn-link" onClick={() => setAll(true)}>
+              {hidden} more
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

@@ -110,7 +110,7 @@ type Props = {
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
   onViewed?: (change: ViewedChange, viewed: boolean) => void
-  onOpen: (path: string) => Promise<void>
+  onOpen: (path: string, line?: number) => Promise<void>
   githubReplyOf?: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp?: (comment: ReviewComment, body: string) => Promise<void>
   testCheck?: TestCheckProps | null
@@ -192,8 +192,8 @@ export function FilesChanged(props: Props) {
     draft.current = ''
   }
 
-  function open(path: string) {
-    onOpen(path).catch((e: Error) => toast(e.message))
+  function open(path: string, line?: number) {
+    onOpen(path, line).catch((e: Error) => toast(e.message))
   }
 
   return (
@@ -393,7 +393,7 @@ type FileViewProps = {
   githubThreads: GitHubThread[]
   hunkChecks: HunkCheck[]
   coverage: FileCoverage | undefined
-  onOpen: (path: string) => void
+  onOpen: (path: string, line?: number) => void
   selection: Selection | null
   draft: RefObject<string>
   onDraft: (body: string) => void

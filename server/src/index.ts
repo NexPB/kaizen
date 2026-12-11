@@ -382,14 +382,15 @@ const server = Bun.serve({
       POST: async (req) => {
         const pr = getPullRequest(Number(req.params.id));
         if (!pr) return error(404, "Pull request not found");
-        const { path } = (await req.json()) as { path?: string };
+        const { path, line } = (await req.json()) as { path?: string; line?: number };
         if (!path) return error(400, "Expected path");
+        if (line !== undefined && !(Number.isInteger(line) && line > 0)) return error(400, "Expected line to be a positive integer");
         const worktree = worktreePathFor(pr);
         // The worktree holds the PR's branch with the agent's commits; before the first round only the clone exists.
         const root = existsSync(worktree) ? worktree : getRepo(pr.owner, pr.repo)?.clonePath;
         if (!root) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
         try {
-          await openInEditor(root, path);
+          await openInEditor(root, path, line ?? null);
         } catch (e) {
           return error(e instanceof EditorError ? e.status : 502, (e as Error).message);
         }

@@ -251,7 +251,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     }
   }
 
-  const openInEditor = (path: string) => api.openInEditor(id, path)
+  const openInEditor = (path: string, line?: number) => api.openInEditor(id, path, line)
 
   async function saveTestCommand(command: string | null) {
     if (!repo) return
@@ -597,7 +597,7 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
           onAdd={(comment) => onAdd(run.id, comment)}
           onDelete={onDelete}
           onViewed={onViewed}
-          onOpen={(path) => api.openInEditor(prId, path)}
+          onOpen={(path, line) => api.openInEditor(prId, path, line)}
           githubReplyOf={githubReplyOf}
           onFollowUp={onFollowUp}
         />
@@ -659,7 +659,7 @@ function CommitFilesChanged(props: CommitFilesChangedProps) {
         viewed={NO_VIEWED}
         onAdd={(comment) => onAdd(commit.sha, comment)}
         onDelete={onDelete}
-        onOpen={(path) => api.openInEditor(prId, path)}
+        onOpen={(path, line) => api.openInEditor(prId, path, line)}
         githubReplyOf={githubReplyOf}
         onFollowUp={onFollowUp}
       />

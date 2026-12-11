@@ -80,9 +80,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(comment),
     }),
-  /** Opens `path` in the reviewer's editor, from the PR's worktree, or its clone before the first round. */
-  openInEditor: (prId: number, path: string) =>
-    request<void>(`/prs/${prId}/open`, { method: 'POST', body: JSON.stringify({ path }) }),
+  /** Opens `path`, at `line` when given, in the reviewer's editor, from the PR's worktree, or its clone before the first round. */
+  openInEditor: (prId: number, path: string, line?: number) =>
+    request<void>(`/prs/${prId}/open`, { method: 'POST', body: JSON.stringify({ path, line }) }),
   /** Starts `/code-review` on the PR's head in a new discussion; the review runs on after this returns. */
   startCodeReview: (prId: number) => request<Discussion>(`/prs/${prId}/discussions`, { method: 'POST' }),
   /** The PR's last discussion, null before its first. */
