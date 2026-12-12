@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { toSection, toThreads } from "./github.ts";
+import { toPullRequestMeta, toSection, toThreads } from "./github.ts";
 
 const comment = {
   databaseId: 7,
@@ -133,4 +133,26 @@ test("reads a PR without checks as having none", () => {
   };
   const [mapped] = toSection("q", { issueCount: 1, nodes: [pr] }, new Map(), "o").prs;
   expect(mapped).toMatchObject({ checks: null, reviewDecision: null, threadsAwaitingYou: 0 });
+});
+
+test("reads a fork PR's head repo and whether its maintainers can push to it", () => {
+  const view = {
+    title: "Fix",
+    author: { login: "shahinsamiur" },
+    state: "OPEN",
+    isDraft: false,
+    baseRefName: "main",
+    headRefName: "main",
+    headRefOid: "6e72aa76c9b4e34869300bf1c94cac761cd98ad2",
+    isCrossRepository: true,
+    headRepository: { id: "R_kgDOVRrTiA", name: "TypeScript", nameWithOwner: "shahinsamiur/TypeScript" },
+    maintainerCanModify: true,
+  };
+  expect(toPullRequestMeta(view)).toMatchObject({
+    headRef: "main",
+    isCrossRepository: true,
+    headRepo: "shahinsamiur/TypeScript",
+    maintainerCanModify: true,
+  });
+  expect(toPullRequestMeta({ ...view, headRepository: null }).headRepo).toBeNull();
 });

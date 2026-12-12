@@ -3,7 +3,17 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "./exec.ts";
-import { basePermissions, copyCommand, git, headSha, listCommits, seedIgnored, withoutGitHooks } from "./git.ts";
+import {
+  basePermissions,
+  checkoutDetached,
+  copyCommand,
+  git,
+  headSha,
+  listCommits,
+  prepareWorktree,
+  seedIgnored,
+  withoutGitHooks,
+} from "./git.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -145,4 +155,40 @@ test("base permissions are the permissions of the base branch's settings, or non
   expect(await basePermissions(clone, "invalid")).toBeNull();
   expect(await basePermissions(clone, "no-permissions")).toBeNull();
   expect(await basePermissions(clone, "missing")).toBeNull();
+});
+
+test("a fork PR is checked out from GitHub's pull ref, never from origin's branch of the same name", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-fork-"));
+  const base = join(dir, "base.git");
+  const fork = join(dir, "fork.git");
+  const clone = join(dir, "clone");
+  const author = join(dir, "author");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", base]);
+  await git(dir, ["clone", "-q", base, clone]);
+  writeFileSync(join(clone, "a.txt"), "base\n");
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base: init"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  await git(dir, ["clone", "-q", "--bare", base, fork]);
+  await git(dir, ["clone", "-q", fork, author]);
+  writeFileSync(join(author, "a.txt"), "fork\n");
+  await git(author, ["commit", "-q", "-am", "fork: change"]);
+  await git(author, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  const head = await headSha(author);
+  const number = 3;
+  await git(fork, ["push", "-q", base, `refs/heads/main:refs/pull/${number}/head`]);
+
+  const wt = join(dir, "wt");
+  await prepareWorktree(clone, wt, `kaizen/pr-${number}`, { number, headSha: head });
+  expect(await headSha(wt)).toBe(head);
+  expect(readFileSync(join(wt, "a.txt"), "utf8")).toBe("fork\n");
+
+  const check = join(dir, "check");
+  await checkoutDetached(clone, check, { number, headSha: head });
+  expect(await headSha(check)).toBe(head);
+
+  const stale = { number, headSha: (await git(clone, ["rev-parse", "origin/main"])).trim() };
+  await expect(checkoutDetached(clone, check, stale)).rejects.toThrow(
+    `GitHub's head of pull request #3 is ${head.slice(0, 7)}, not ${stale.headSha.slice(0, 7)} as Kaizen last fetched it.`,
+  );
 });

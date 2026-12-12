@@ -116,7 +116,7 @@ async function checkHunks(
   signal: AbortSignal,
 ): Promise<void> {
   const cwd = checkPathFor(pr);
-  await checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha, signal);
+  await checkoutDetached(repo.clonePath, cwd, pr, signal);
   requireApproval(pr.id, await miseConfigChange(cwd, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
   const { config } = await loadAgentConfig(pr.owner, pr.repo);
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);

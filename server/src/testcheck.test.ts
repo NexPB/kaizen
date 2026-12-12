@@ -57,15 +57,22 @@ async function pullRequest(main: Record<string, string>, feat: Record<string, st
   write(clone, feat);
   await git(clone, ["add", "."]);
   await git(clone, ["commit", "-q", "-m", "feat"]);
-  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  const number = Math.floor(Math.random() * 1e9);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat", `HEAD:refs/pull/${number}/head`]);
   const sha = await headSha(clone);
 
-  const number = Math.floor(Math.random() * 1e9);
-  const pr = upsertPullRequest(
-    `https://github.com/o/check/pull/${number}`,
-    { owner: "o", repo: "check", number },
-    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: sha },
-  );
+  const pr = upsertPullRequest(`https://github.com/o/check/pull/${number}`, { owner: "o", repo: "check", number }, {
+    title: "t",
+    author: "a",
+    state: "OPEN",
+    isDraft: false,
+    baseRef: "main",
+    headRef: "feat",
+    headSha: sha,
+    isCrossRepository: false,
+    headRepo: "o/check",
+    maintainerCanModify: false,
+  });
   savePullRequestDiff(pr.id, await diffRange(clone, base, sha));
   return { pr, repo: { owner: "o", repo: "check", clonePath: clone, testCommand } };
 }

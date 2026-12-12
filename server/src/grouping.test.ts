@@ -35,6 +35,9 @@ const pr = upsertPullRequest("https://github.com/o/grouping/pull/1", { owner: "o
   baseRef: "main",
   headRef: "feature",
   headSha: "aaa",
+  isCrossRepository: false,
+  headRepo: "o/r",
+  maintainerCanModify: false,
 });
 
 test("keeps each known path in the first group that names it and collects the rest", () => {

@@ -72,7 +72,7 @@ export function startCodeReview(pr: PullRequest, repo: Repo): Discussion | null 
   appendDiscussionEvent(discussion.id, "user", command);
   replying.set(pr.id, discussion.id);
   const cwd = reviewPathFor(pr);
-  void checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha)
+  void checkoutDetached(repo.clonePath, cwd, pr)
     .then(() => reply(discussion, cwd, pr, command, false))
     .catch((e: Error) => appendDiscussionEvent(discussion.id, "error", e.message))
     .finally(() => replying.delete(pr.id));

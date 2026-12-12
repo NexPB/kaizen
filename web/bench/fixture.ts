@@ -115,6 +115,9 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       baseRef: 'main',
       headRef: 'feature',
       headSha: 'abc123',
+      isCrossRepository: false,
+      headRepo: 'acme/shop',
+      maintainerCanModify: false,
       updatedAt: '2026-12-09T10:00:00Z',
       archivedAt: null,
     },
@@ -126,6 +129,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
     triage: { running: false, error: null, skipped: [] },
     grouping: { running: false, error: null, grouping: null },
     testCheck: { command: 'mix deps.get && mix test', running: false, measured: 0, files: 0, done: 0, total: 0, error: null, hunks, coverage, approval: null },
+    pushRefusal: null,
     cached: true,
   }
 }

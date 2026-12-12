@@ -22,6 +22,7 @@ import {
   headSha,
   listCommits,
   prepareWorktree,
+  pullHeadRef,
   resetWorktree,
   seedIgnored,
   withoutGitHooks,
@@ -175,7 +176,7 @@ async function execute(
   };
   try {
     setup(`Check out ${pr.headRef}`);
-    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr.headRef, signal).catch(
+    await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr, signal).catch(
       async (e) => {
         if (!(e instanceof DivergedError)) throw e;
         // Rounds commit only in this worktree, so with every round pushed or discarded, the commits GitHub lacks
@@ -190,7 +191,7 @@ async function execute(
           );
         }
         setup(`Reset to ${pr.headRef}, which was rewritten on GitHub`);
-        await resetWorktree(run.worktreePath, `origin/${pr.headRef}`, signal);
+        await resetWorktree(run.worktreePath, pullHeadRef(pr.number), signal);
       },
     );
     setup(`Compare the mise config with ${pr.baseRef}`);

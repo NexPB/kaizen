@@ -444,6 +444,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           prId={id}
           showPending={showPending}
           headRef={pr.headRef}
+          pushRefusal={detail.pushRefusal}
           runs={runs}
           comments={comments}
           unresolvedThreads={unresolvedThreads}
@@ -498,7 +499,12 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           unresolvedThreads={unresolvedThreads}
           review={
             roundRunId === tipRunId(runs)
-              ? { headRef: pr.headRef, blocker: running ? 'Wait for the agent to finish' : undefined, onReviewed: reload }
+              ? {
+                  headRef: pr.headRef,
+                  blocker: running ? 'Wait for the agent to finish' : undefined,
+                  pushBlocker: detail.pushRefusal ?? undefined,
+                  onReviewed: reload,
+                }
               : null
           }
           comments={comments}

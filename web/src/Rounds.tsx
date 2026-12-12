@@ -30,6 +30,7 @@ import { duration, timeAgo } from './time.ts'
 /**
  * `showPending` shows the next round, empty or not, after the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
+ * `pushRefusal` says why Kaizen cannot push to the PR's head branch; null when it can.
  * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
  * `githubReplyOf` lets the reviewer post the agent's reply to a comment on its GitHub thread.
  * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
@@ -39,6 +40,7 @@ type Props = {
   prId: number
   showPending: boolean
   headRef: string
+  pushRefusal: string | null
   runs: AgentRun[]
   comments: ReviewComment[]
   unresolvedThreads: Set<string>
@@ -54,7 +56,7 @@ type Props = {
 
 export function Rounds(props: Props) {
   const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
+  const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
@@ -82,7 +84,12 @@ export function Rounds(props: Props) {
           hrefOf={hrefOf}
           review={
             run.id === tipId
-              ? { headRef, blocker: running ? 'Wait for the agent to finish' : undefined, onReviewed }
+              ? {
+                  headRef,
+                  blocker: running ? 'Wait for the agent to finish' : undefined,
+                  pushBlocker: pushRefusal ?? undefined,
+                  onReviewed,
+                }
               : null
           }
           onFinished={onRunFinished}
@@ -118,8 +125,13 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
-/** Set on the one round whose commits can be pushed or discarded now. */
-export type Review = { headRef: string; blocker: string | undefined; onReviewed: () => void }
+/** Set on the one round whose commits can be pushed or discarded now; `pushBlocker` disables Push alone. */
+export type Review = {
+  headRef: string
+  blocker: string | undefined
+  pushBlocker: string | undefined
+  onReviewed: () => void
+}
 
 type RoundProps = {
   prId: number
@@ -389,6 +401,7 @@ export function OutcomeLabel({ outcome }: { outcome: AgentRun['outcome'] }) {
 function RoundActions({ run, count, review }: { run: AgentRun; count: number; review: Review }) {
   const [step, setStep] = useState<'idle' | 'confirm' | 'pushing' | 'discarding'>('idle')
   const busy = step === 'pushing' || step === 'discarding'
+  const pushBlocker = review.blocker ?? review.pushBlocker
 
   async function act(kind: 'push' | 'discard') {
     setStep(kind === 'push' ? 'pushing' : 'discarding')
@@ -413,8 +426,8 @@ function RoundActions({ run, count, review }: { run: AgentRun; count: number; re
     <div className="round-actions">
       <button
         className="btn btn-sm"
-        disabled={busy || !!review.blocker}
-        title={review.blocker}
+        disabled={busy || !!pushBlocker}
+        title={pushBlocker}
         onClick={() => act('push')}
       >
         <RepoPushIcon size={16} />

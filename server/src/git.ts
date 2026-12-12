@@ -68,54 +68,83 @@ export async function isCloneOf(path: string, owner: string, repo: string): Prom
   }
 }
 
+/** The pull request whose head `fetchHead` fetches: GitHub's `headRefOid` for it is `headSha`. */
+export type PullHead = { number: number; headSha: string };
+
+/** Returns the ref that holds pull request `number`'s head once `fetchHead` fetched it. */
+export function pullHeadRef(number: number): string {
+  return `refs/kaizen/pr/${number}`;
+}
+
+// GitHub keeps `refs/pull/<n>/head` on the base repo for same-repo and fork PRs alike; a fork's branch is not on origin.
+function fetchPullHead(cwd: string, number: number, signal?: AbortSignal): Promise<string> {
+  return git(cwd, ["fetch", "origin", `+refs/pull/${number}/head:${pullHeadRef(number)}`], signal);
+}
+
 /**
- * Checks out `origin/<headRef>` in a worktree of `clonePath` at `worktreePath` on `branch`.
+ * Fetches the PR's head from origin's `refs/pull/<number>/head` into `pullHeadRef(number)` and returns that ref.
+ * Throws when the fetched commit is not `headSha`.
+ */
+export async function fetchHead(cwd: string, pr: PullHead, signal?: AbortSignal): Promise<string> {
+  await fetchPullHead(cwd, pr.number, signal);
+  const ref = pullHeadRef(pr.number);
+  const sha = (await git(cwd, ["rev-parse", ref], signal)).trim();
+  if (sha !== pr.headSha) {
+    throw new Error(
+      `GitHub's head of pull request #${pr.number} is ${sha.slice(0, 7)}, not ${pr.headSha.slice(0, 7)} as Kaizen ` +
+        "last fetched it. Reload the page, then try again.",
+    );
+  }
+  return ref;
+}
+
+/**
+ * Checks out the PR's head in a worktree of `clonePath` at `worktreePath` on `branch`.
  * An existing worktree is fast-forwarded and keeps commits that were never pushed.
- * Throws when the worktree has uncommitted changes, and `DivergedError` when it has commits that `origin/<headRef>` lacks.
+ * Throws when the worktree has uncommitted changes, and `DivergedError` when it has commits that the head lacks.
  */
 export async function prepareWorktree(
   clonePath: string,
   worktreePath: string,
   branch: string,
-  headRef: string,
+  pr: PullHead,
   signal?: AbortSignal,
 ): Promise<void> {
-  await git(clonePath, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`], signal);
+  const head = await fetchHead(clonePath, pr, signal);
 
   if (!existsSync(worktreePath)) {
     await git(clonePath, ["worktree", "prune"], signal);
-    await git(clonePath, ["worktree", "add", "-B", branch, worktreePath, `origin/${headRef}`], signal);
+    await git(clonePath, ["worktree", "add", "-B", branch, worktreePath, head], signal);
     return;
   }
 
   if ((await git(worktreePath, ["status", "--porcelain"], signal)).trim()) {
     throw new Error(`Worktree ${worktreePath} has uncommitted changes`);
   }
-  await git(worktreePath, ["merge", "--ff-only", `origin/${headRef}`], signal).catch(() => {
-    throw new DivergedError(`Worktree branch ${branch} has diverged from origin/${headRef}`);
+  await git(worktreePath, ["merge", "--ff-only", head], signal).catch(() => {
+    throw new DivergedError(`Worktree branch ${branch} has diverged from the head of pull request #${pr.number}`);
   });
 }
 
 export class DivergedError extends Error {}
 
 /**
- * Fetches `headRef` and checks out commit `sha` of it, detached, in a worktree of `clonePath` at `worktreePath`,
+ * Fetches the PR's head and checks it out, detached, in a worktree of `clonePath` at `worktreePath`,
  * discarding whatever the worktree held.
  */
 export async function checkoutDetached(
   clonePath: string,
   worktreePath: string,
-  headRef: string,
-  sha: string,
+  pr: PullHead,
   signal?: AbortSignal,
 ): Promise<void> {
-  await git(clonePath, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`], signal);
+  await fetchHead(clonePath, pr, signal);
   if (!existsSync(worktreePath)) {
     await git(clonePath, ["worktree", "prune"], signal);
-    await git(clonePath, ["worktree", "add", "--detach", worktreePath, sha], signal);
+    await git(clonePath, ["worktree", "add", "--detach", worktreePath, pr.headSha], signal);
     return;
   }
-  await git(worktreePath, ["checkout", "--detach", "--force", sha], signal);
+  await git(worktreePath, ["checkout", "--detach", "--force", pr.headSha], signal);
   await git(worktreePath, ["clean", "-fd"], signal);
 }
 
@@ -207,23 +236,34 @@ export async function resetWorktree(cwd: string, sha: string, signal?: AbortSign
 
 export class RemoteMovedError extends Error {}
 
+/** Where `pushFastForward` pushes: branch `headRef` of `remote`, `origin` or the URL of the fork that holds it. */
+export type PushTarget = { number: number; headRef: string; remote: string };
+
+// What `gh auth setup-git` writes, so a push to a fork's URL signs in as the `gh` user, whatever origin uses.
+const GH_CREDENTIALS = [
+  "-c", "credential.https://github.com.helper=",
+  "-c", "credential.https://github.com.helper=!gh auth git-credential",
+];
+
 /**
- * Pushes `sha` to the branch `headRef` on origin. Never forces.
- * Throws `RemoteMovedError` when origin's branch has commits that `sha` does not build on.
+ * Pushes `sha` to the PR's head branch. Never forces.
+ * Throws `RemoteMovedError` when the PR's head on GitHub has commits that `sha` does not build on.
  */
-export async function pushFastForward(cwd: string, sha: string, headRef: string): Promise<void> {
+export async function pushFastForward(cwd: string, sha: string, { number, headRef, remote }: PushTarget): Promise<void> {
   const moved = new RemoteMovedError(
     `${headRef} has new commits on GitHub that this round does not build on. Nothing was pushed. ` +
       "Discard the round and send its comments again to work on top of them.",
   );
-  await git(cwd, ["fetch", "origin", `+refs/heads/${headRef}:refs/remotes/origin/${headRef}`]);
-  const ancestor = await git(cwd, ["merge-base", "--is-ancestor", `origin/${headRef}`, sha]).then(
+  await fetchPullHead(cwd, number);
+  const ancestor = await git(cwd, ["merge-base", "--is-ancestor", pullHeadRef(number), sha]).then(
     () => true,
     () => false,
   );
   if (!ancestor) throw moved;
-  // The remote can still move between the fetch and the push; git then rejects the push as non-fast-forward.
-  await git(cwd, ["push", "origin", `${sha}:refs/heads/${headRef}`]).catch((e: Error) => {
+  // The branch can still move between the fetch and the push, and `refs/pull/<n>/head` can lag behind it;
+  // git then rejects the push as non-fast-forward.
+  const credentials = remote === "origin" ? [] : GH_CREDENTIALS;
+  await git(cwd, [...credentials, "push", remote, `${sha}:refs/heads/${headRef}`]).catch((e: Error) => {
     throw /rejected|non-fast-forward|fetch first/.test(e.message) ? moved : e;
   });
 }

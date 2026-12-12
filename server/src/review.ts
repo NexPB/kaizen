@@ -31,15 +31,32 @@ export function isReviewing(prId: number): boolean {
   return busy.has(prId);
 }
 
+/** Why Kaizen refuses to push a round to the PR's head branch; null when it can push. */
+export function pushRefusal(pr: PullRequest): string | null {
+  if (pr.isCrossRepository === null) {
+    return "Kaizen does not know yet whether this pull request comes from a fork. Reload the page.";
+  }
+  if (!pr.isCrossRepository) return null;
+  if (!pr.headRepo) return "The fork this pull request comes from was deleted, so Kaizen cannot push to it";
+  if (!pr.maintainerCanModify) {
+    return "The author did not allow edits from maintainers, so Kaizen cannot push to their fork";
+  }
+  return null;
+}
+
 /**
  * Pushes a round's commits to the PR's head branch on GitHub, fast-forward only,
  * and marks the round and the unpushed rounds under it as pushed.
+ * A fork PR's branch is pushed to the fork, never to origin.
  */
 export function approveAndPush(runId: number): Promise<AgentRun> {
   return onTipRound(runId, async (run) => {
     const pr = getPullRequest(run.prId)!;
+    const refusal = pushRefusal(pr);
+    if (refusal) throw new ReviewError(refusal, 409);
+    const remote = pr.isCrossRepository ? `https://github.com/${pr.headRepo}.git` : "origin";
     try {
-      await pushFastForward(run.worktreePath, run.endSha!, pr.headRef);
+      await pushFastForward(run.worktreePath, run.endSha!, { number: pr.number, headRef: pr.headRef, remote });
     } catch (e) {
       throw e instanceof RemoteMovedError ? new ReviewError(e.message, 409) : e;
     }

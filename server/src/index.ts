@@ -40,7 +40,15 @@ import {
   fetchReviewThreads,
 } from "./github.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
-import { approveAndPush, discard, discardUncommitted, isReviewing, replyOnGitHub, ReviewError } from "./review.ts";
+import {
+  approveAndPush,
+  discard,
+  discardUncommitted,
+  isReviewing,
+  pushRefusal,
+  replyOnGitHub,
+  ReviewError,
+} from "./review.ts";
 import { startTestCheck, stopTestCheck, testCheckState } from "./testcheck.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
@@ -153,6 +161,7 @@ async function showPullRequest(id: number, refresh: boolean): Promise<Response> 
     triage: triageState(id),
     grouping: groupingState(id),
     testCheck: testCheckState(pr, repo),
+    pushRefusal: pushRefusal(pr),
     cached,
   } satisfies PullRequestDetail);
 }

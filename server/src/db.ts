@@ -125,6 +125,10 @@ addColumn("review_comments", "start_line", "INTEGER");
 addColumn("agent_run_events", "at", "TEXT");
 addColumn("agent_runs", "outcome", "TEXT CHECK (outcome IN ('pushed', 'discarded'))");
 addColumn("pull_requests", "archived_at", "TEXT");
+// Null on rows last fetched before these columns existed.
+addColumn("pull_requests", "is_cross_repository", "INTEGER");
+addColumn("pull_requests", "head_repo", "TEXT");
+addColumn("pull_requests", "maintainer_can_modify", "INTEGER");
 db.run("CREATE INDEX IF NOT EXISTS pull_requests_by_archive ON pull_requests (archived_at IS NULL, updated_at)");
 
 // Every run a comment was sent to; review_comments.run_id holds only the current one and is cleared on release.
@@ -290,12 +294,18 @@ type PullRequestRow = {
   base_ref: string;
   head_ref: string;
   head_sha: string;
+  is_cross_repository: number | null;
+  head_repo: string | null;
+  maintainer_can_modify: number | null;
   updated_at: string;
   archived_at: string | null;
 };
 
 const PR_COLUMNS =
-  "id, url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha, updated_at, archived_at";
+  "id, url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha, " +
+  "is_cross_repository, head_repo, maintainer_can_modify, updated_at, archived_at";
+
+const toBoolean = (value: number | null): boolean | null => (value === null ? null : value === 1);
 
 function toPullRequest(row: PullRequestRow): PullRequest {
   return {
@@ -311,6 +321,9 @@ function toPullRequest(row: PullRequestRow): PullRequest {
     baseRef: row.base_ref,
     headRef: row.head_ref,
     headSha: row.head_sha,
+    isCrossRepository: toBoolean(row.is_cross_repository),
+    headRepo: row.head_repo,
+    maintainerCanModify: toBoolean(row.maintainer_can_modify),
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
   };
@@ -319,8 +332,14 @@ function toPullRequest(row: PullRequestRow): PullRequest {
 export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRequestMeta): PullRequest {
   const row = db
     .query<PullRequestRow, Params>(`
-      INSERT INTO pull_requests (url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha)
-      VALUES ($url, $owner, $repo, $number, $title, $author, $state, $isDraft, $baseRef, $headRef, $headSha)
+      INSERT INTO pull_requests (
+        url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha,
+        is_cross_repository, head_repo, maintainer_can_modify
+      )
+      VALUES (
+        $url, $owner, $repo, $number, $title, $author, $state, $isDraft, $baseRef, $headRef, $headSha,
+        $isCrossRepository, $headRepo, $maintainerCanModify
+      )
       ON CONFLICT (url) DO UPDATE SET
         title = excluded.title,
         author = excluded.author,
@@ -329,6 +348,9 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
         base_ref = excluded.base_ref,
         head_ref = excluded.head_ref,
         head_sha = excluded.head_sha,
+        is_cross_repository = excluded.is_cross_repository,
+        head_repo = excluded.head_repo,
+        maintainer_can_modify = excluded.maintainer_can_modify,
         diff = CASE WHEN head_sha = excluded.head_sha AND base_ref = excluded.base_ref THEN diff END,
         updated_at = datetime('now')
       RETURNING ${PR_COLUMNS}
@@ -345,6 +367,9 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
       baseRef: meta.baseRef,
       headRef: meta.headRef,
       headSha: meta.headSha,
+      isCrossRepository: meta.isCrossRepository ? 1 : 0,
+      headRepo: meta.headRepo,
+      maintainerCanModify: meta.maintainerCanModify ? 1 : 0,
     });
   return toPullRequest(row!);
 }

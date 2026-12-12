@@ -224,8 +224,32 @@ test("mise sees only the allowed variables, and the agent's env adds what an unt
 
 let nextNumber = 1;
 
-/** Sends one comment on a PR of `headRef` from a clone whose origin's `feat` branch holds `files`. */
-async function send(headRef: string, files: Record<string, string>) {
+/** Points `refs/pull/<number>/head` of the clone's origin at its `feat` branch, as GitHub does, and returns that commit. */
+async function mirrorPullHead(clone: string, number: number): Promise<string> {
+  const origin = (await git(clone, ["remote", "get-url", "origin"])).trim();
+  await git(origin, ["update-ref", `refs/pull/${number}/head`, "refs/heads/feat"]);
+  return (await git(origin, ["rev-parse", "refs/heads/feat"])).trim();
+}
+
+/** Mirrors the clone's origin's `feat` to PR `number` of `o/<repo>` and stores the PR with that head. */
+async function openPullRequest(clone: string, repo: string, number: number): Promise<PullRequest> {
+  const headSha = await mirrorPullHead(clone, number);
+  return upsertPullRequest(`https://github.com/o/${repo}/pull/${number}`, { owner: "o", repo, number }, {
+    title: "t",
+    author: "a",
+    state: "OPEN",
+    isDraft: false,
+    baseRef: "main",
+    headRef: "feat",
+    headSha,
+    isCrossRepository: false,
+    headRepo: `o/${repo}`,
+    maintainerCanModify: false,
+  });
+}
+
+/** Sends one comment on a PR from a clone whose origin's `feat` branch holds `files`; `opened` false leaves out its pull ref. */
+async function send(files: Record<string, string>, opened = true) {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-setup-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
@@ -237,11 +261,20 @@ async function send(headRef: string, files: Record<string, string>) {
   await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/feat"]);
 
   const number = nextNumber++;
-  const pr = upsertPullRequest(
-    `https://github.com/o/setup/pull/${number}`,
-    { owner: "o", repo: "setup", number },
-    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef, headSha: "" },
-  );
+  const pr = opened
+    ? await openPullRequest(clone, "setup", number)
+    : upsertPullRequest(`https://github.com/o/setup/pull/${number}`, { owner: "o", repo: "setup", number }, {
+        title: "t",
+        author: "a",
+        state: "OPEN",
+        isDraft: false,
+        baseRef: "main",
+        headRef: "feat",
+        headSha: "",
+        isCrossRepository: false,
+        headRepo: "o/setup",
+        maintainerCanModify: false,
+      });
   insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
   const repo = { owner: "o", repo: "setup", clonePath: clone, testCommand: null };
   return { pr, repo, run: sendToAgent(pr, repo)! };
@@ -252,19 +285,19 @@ async function finished(id: number) {
   return getRunDetail(id)!;
 }
 
-async function runSetup(headRef: string, miseToml: string) {
-  return finished((await send(headRef, { "mise.toml": miseToml })).run.id);
+async function runSetup(miseToml: string, opened = true) {
+  return finished((await send({ "mise.toml": miseToml }, opened)).run.id);
 }
 
 test("each setup step is logged as it starts, and a run that fails in setup ends on the step that failed", async () => {
-  const checkout = await runSetup("gone", "");
+  const checkout = await runSetup("", false);
   expect(checkout.status).toBe("failed");
   expect(checkout.events).toEqual([
-    { seq: 1, kind: "setup", text: "Check out gone", at: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/) },
+    { seq: 1, kind: "setup", text: "Check out feat", at: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/) },
   ]);
-  expect(checkout.error).toContain("gone");
+  expect(checkout.error).toContain("refs/pull/");
 
-  const mise = await runSetup("feat", "not toml");
+  const mise = await runSetup("not toml");
   expect(mise.status).toBe("failed");
   expect(mise.events.map((e) => [e.kind, e.text])).toEqual([
     ["setup", "Check out feat"],
@@ -275,7 +308,7 @@ test("each setup step is logged as it starts, and a run that fails in setup ends
 });
 
 test("stopping a run kills the step it is on and returns its comments to pending", async () => {
-  const { pr, run } = await send("feat", { "mise.toml": '[env]\n_.source = "./slow.sh"\n', "slow.sh": "sleep 30\n" });
+  const { pr, run } = await send({ "mise.toml": '[env]\n_.source = "./slow.sh"\n', "slow.sh": "sleep 30\n" });
   while (getRunDetail(run.id)!.events.at(-1)?.text !== "Install tools with mise") await Bun.sleep(20);
 
   const asked = Date.now();
@@ -307,7 +340,7 @@ exit 1
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try {
-    const { pr, run } = await send("feat", { "a.txt": "a\n" });
+    const { pr, run } = await send({ "a.txt": "a\n" });
     const failed = await finished(run.id);
 
     expect(failed.status).toBe("failed");
@@ -339,7 +372,7 @@ exit 1
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try {
-    const { pr, repo, run } = await send("feat", { "a.txt": "a\n" });
+    let { pr, repo, run } = await send({ "a.txt": "a\n" });
     const committed = await finished(run.id);
     await git(repo.clonePath, ["commit", "-q", "--amend", "-m", "rewritten"]);
     await git(repo.clonePath, ["push", "-q", "-f", "origin", "HEAD:refs/heads/feat"]);
@@ -349,6 +382,14 @@ exit 1
       insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "again" });
       return finished(sendToAgent(pr, repo)!.id);
     };
+    await mirrorPullHead(repo.clonePath, pr.number);
+    const stale = await sendAgain();
+    expect(stale.error).toBe(
+      `GitHub's head of pull request #${pr.number} is ${rewritten.slice(0, 7)}, not ${pr.headSha.slice(0, 7)} as ` +
+        "Kaizen last fetched it. Reload the page, then try again.",
+    );
+
+    pr = await openPullRequest(repo.clonePath, "setup", pr.number);
     const refused = await sendAgain();
     expect(refused.error).toBe(
       "feat was rewritten on GitHub after the last round committed. Discard that round's commits, then send the comments again.",
@@ -412,11 +453,7 @@ git commit -q --allow-empty -m "agent change"
   process.env.PATH = `${bin}:${path}`;
   try {
     const number = nextNumber++;
-    const pr = upsertPullRequest(
-      `https://github.com/o/hooks/pull/${number}`,
-      { owner: "o", repo: "hooks", number },
-      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
-    );
+    const pr = await openPullRequest(clone, "hooks", number);
     insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
     const repo = { owner: "o", repo: "hooks", clonePath: clone, testCommand: null };
     const done = await finished(sendToAgent(pr, repo)!.id);
@@ -549,11 +586,7 @@ test("the agent gets the base branch's skills as a plugin, removed after the run
   process.env.PATH = `${recordingClaude(dir)}:${path}`;
   try {
     const number = nextNumber++;
-    const pr = upsertPullRequest(
-      `https://github.com/o/skills/pull/${number}`,
-      { owner: "o", repo: "skills", number },
-      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
-    );
+    const pr = await openPullRequest(clone, "skills", number);
     insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
     const done = await finished(sendToAgent(pr, { owner: "o", repo: "skills", clonePath: clone, testCommand: null })!.id);
 
@@ -580,7 +613,7 @@ test("an agent config that is not JSON fails the run, naming the file", async ()
   const config = writeAgentConfig("broken");
   writeFileSync(config, "{");
   try {
-    const done = await runSetup("feat", "");
+    const done = await runSetup("");
     expect(done.status).toBe("failed");
     expect(done.events.at(-1)?.text).toBe("Copy ignored dependencies from the clone");
     expect(done.error).toStartWith(`${config} is not a valid Kaizen agent config: `);
@@ -616,11 +649,7 @@ test("a round stops before mise on a mise config that differs from the base, unt
   process.env.PATH = `${bin}:${path}`;
   try {
     const number = nextNumber++;
-    const pr = upsertPullRequest(
-      `https://github.com/o/gate/pull/${number}`,
-      { owner: "o", repo: "gate", number },
-      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
-    );
+    let pr = await openPullRequest(clone, "gate", number);
     const repo = { owner: "o", repo: "gate", clonePath: clone, testCommand: null };
     const round = () => {
       if (listComments(pr.id).every((c) => c.runId !== null)) {
@@ -646,6 +675,7 @@ test("a round stops before mise on a mise config that differs from the base, unt
     rmSync(marker);
 
     await pushHead('[env]\n_.source = "./mark.sh"\nB = "2"\n');
+    pr = await openPullRequest(clone, "gate", pr.number);
     const changed = await round();
     expect(changed.approval?.id).not.toBe(stopped.approval!.id);
     expect(decide(changed.approval!.id, false)?.status).toBe("declined");
@@ -682,12 +712,7 @@ async function envRound(repo: string, config: Record<string, unknown> | null) {
   const saved = process.env.PATH;
   Object.assign(process.env, { PATH: `${bin}:${saved}`, KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
   try {
-    const number = nextNumber++;
-    const pr = upsertPullRequest(
-      `https://github.com/o/${repo}/pull/${number}`,
-      { owner: "o", repo, number },
-      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
-    );
+    const pr = await openPullRequest(clone, repo, nextNumber++);
     insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
     const done = await finished(sendToAgent(pr, { owner: "o", repo, clonePath: clone, testCommand: null })!.id);
     expect(done.status).toBe("succeeded");

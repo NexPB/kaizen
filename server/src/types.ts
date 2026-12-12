@@ -1,4 +1,8 @@
-/** `archivedAt` is when the reviewer archived the PR in Kaizen, null while it is active. */
+/**
+ * `archivedAt` is when the reviewer archived the PR in Kaizen, null while it is active.
+ * `headRepo` is the `owner/name` of the repo that holds `headRef`, null when GitHub has none (a deleted fork).
+ * `isCrossRepository`, `headRepo` and `maintainerCanModify` are null until Kaizen fetches the PR again.
+ */
 export type PullRequest = {
   id: number;
   url: string;
@@ -12,6 +16,9 @@ export type PullRequest = {
   baseRef: string;
   headRef: string;
   headSha: string;
+  isCrossRepository: boolean | null;
+  headRepo: string | null;
+  maintainerCanModify: boolean | null;
   updatedAt: string;
   archivedAt: string | null;
 };
@@ -305,6 +312,8 @@ export type PullRequestDetail = {
   triage: Triage;
   grouping: GroupingState;
   testCheck: TestCheck;
+  /** Why Kaizen refuses to push a round to the PR's head branch; null when it can push. */
+  pushRefusal: string | null;
   cached: boolean;
 };
 

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   finishRun,
+  getPullRequest,
   getPullRequestDiff,
   insertComment,
   listPullRequests,
@@ -29,6 +30,9 @@ const meta = {
   baseRef: "main",
   headRef: "feature",
   headSha: "aaa",
+  isCrossRepository: false,
+  headRepo: "o/r",
+  maintainerCanModify: false,
 };
 
 test("keeps the stored diff until the head or the base changes", () => {
@@ -46,6 +50,16 @@ test("keeps the stored diff until the head or the base changes", () => {
   savePullRequestDiff(id, "diff at bbb");
   upsertPullRequest(url, ref, { ...meta, headSha: "bbb", baseRef: "release" });
   expect(getPullRequestDiff(id)).toBeNull();
+});
+
+test("stores whether the PR comes from a fork, the fork, and whether its maintainers can push to it", () => {
+  const forkUrl = "https://github.com/o/cache/pull/2";
+  const { id } = upsertPullRequest(forkUrl, { ...ref, number: 2 }, meta);
+  expect(getPullRequest(id)).toMatchObject({ isCrossRepository: false, headRepo: "o/r", maintainerCanModify: false });
+
+  const fork = { ...meta, isCrossRepository: true, headRepo: "f/r", maintainerCanModify: true };
+  upsertPullRequest(forkUrl, { ...ref, number: 2 }, fork);
+  expect(getPullRequest(id)).toMatchObject({ isCrossRepository: true, headRepo: "f/r", maintainerCanModify: true });
 });
 
 test("keeps the view each change was marked viewed in", () => {

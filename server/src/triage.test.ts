@@ -27,6 +27,9 @@ const pr = upsertPullRequest("https://github.com/o/triage/pull/1", { owner: "o",
   baseRef: "main",
   headRef: "feature",
   headSha: "aaa",
+  isCrossRepository: false,
+  headRepo: "o/r",
+  maintainerCanModify: false,
 });
 
 test("keeps only skips of files it was shown, with a reason", () => {
@@ -82,6 +85,9 @@ test("the triage agent loads no project settings or MCP servers", async () => {
     baseRef: "main",
     headRef: "feature",
     headSha: "bbb",
+    isCrossRepository: false,
+    headRepo: "o/r",
+    maintainerCanModify: false,
   });
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;

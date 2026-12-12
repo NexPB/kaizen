@@ -2,7 +2,18 @@ import { expect, test } from "bun:test";
 import { decide, NeedsApprovalError, requireApproval, type ApprovalNeed } from "./approvals.ts";
 import { getApproval, upsertPullRequest } from "./db.ts";
 
-const meta = { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "f", headSha: "aaa" };
+const meta = {
+  title: "t",
+  author: "a",
+  state: "OPEN",
+  isDraft: false,
+  baseRef: "main",
+  headRef: "f",
+  headSha: "aaa",
+  isCrossRepository: false,
+  headRepo: "o/r",
+  maintainerCanModify: false,
+};
 
 const need = (digest: string): ApprovalNeed => ({
   kind: "mise-config",

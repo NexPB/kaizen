@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   finishRun,
+  getPullRequest,
   getRun,
   insertComment,
   listCommentRuns,
@@ -17,8 +18,8 @@ import {
 } from "./db.ts";
 import { worktreePathFor } from "./agent.ts";
 import { git, headSha, uncommittedPaths } from "./git.ts";
-import { approveAndPush, discard, discardUncommitted, replyOnGitHub, ReviewError } from "./review.ts";
-import type { CommentReply } from "./types.ts";
+import { approveAndPush, discard, discardUncommitted, pushRefusal, replyOnGitHub, ReviewError } from "./review.ts";
+import type { CommentReply, PullRequest } from "./types.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -38,25 +39,57 @@ async function commit(cwd: string, file: string, message: string): Promise<strin
   return headSha(cwd);
 }
 
-/** A bare origin with branch `feat`, a clone, and a worktree on `kaizen/pr-<n>` holding two finished rounds. */
-async function setup() {
+const meta = {
+  title: "t",
+  author: "a",
+  state: "OPEN",
+  isDraft: false,
+  baseRef: "main",
+  headRef: "feat",
+  headSha: "",
+  isCrossRepository: false,
+  headRepo: "o/r",
+  maintainerCanModify: false,
+};
+
+/** Points `refs/pull/<number>/head` of `base` at `sha`, as GitHub does when the PR's branch moves. */
+async function mirrorPullHead(base: string, number: number, sha: string): Promise<void> {
+  await git(base, ["update-ref", `refs/pull/${number}/head`, sha]);
+}
+
+/**
+ * A bare origin, a clone, and a worktree on `kaizen/pr-<n>` holding two finished rounds on the PR's `feat` branch.
+ * With `fork`, that branch is in `fork.git`, which the clone reaches at `https://github.com/forker/r.git`, and
+ * origin holds an unrelated `feat` branch of its own.
+ */
+async function setup(fork?: { maintainerCanModify: boolean }) {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
   const origin = join(dir, "origin.git");
+  const forkRepo = join(dir, "fork.git");
   const clone = join(dir, "clone");
   const wt = join(dir, "wt");
   await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
   await git(dir, ["clone", "-q", origin, clone]);
-  await commit(clone, "a.txt", "base");
-  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
-  await git(clone, ["fetch", "-q", "origin"]);
+  const base = await commit(clone, "a.txt", "base");
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  if (fork) {
+    await git(dir, ["init", "-q", "--bare", "-b", "main", forkRepo]);
+    await git(clone, ["push", "-q", forkRepo, "HEAD:refs/heads/feat"]);
+    await git(clone, ["config", `url.${forkRepo}.insteadOf`, "https://github.com/forker/r.git"]);
+    await commit(clone, "z.txt", "origin's own feat");
+    await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  } else {
+    await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  }
 
   const number = nextNumber++;
-  const pr = upsertPullRequest(
-    `https://github.com/o/r/pull/${number}`,
-    { owner: "o", repo: "r", number },
-    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
-  );
-  await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, "origin/feat"]);
+  await mirrorPullHead(origin, number, base);
+  const pr = upsertPullRequest(`https://github.com/o/r/pull/${number}`, { owner: "o", repo: "r", number }, {
+    ...meta,
+    headSha: base,
+    ...(fork && { isCrossRepository: true, headRepo: "forker/r", maintainerCanModify: fork.maintainerCanModify }),
+  });
+  await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, base]);
 
   async function round(file: string) {
     insertComment(pr, { path: file, side: "new", line: 1, startSide: null, startLine: null, body: `fix ${file}` });
@@ -68,11 +101,11 @@ async function setup() {
     return { id: run.id, start, end };
   }
 
-  return { pr, origin, clone, wt, round1: await round("b.txt"), round2: await round("c.txt") };
+  return { pr, origin, forkRepo, clone, wt, round1: await round("b.txt"), round2: await round("c.txt") };
 }
 
-async function remoteFeat(origin: string): Promise<string> {
-  return (await git(origin, ["rev-parse", "refs/heads/feat"])).trim();
+async function remoteFeat(repo: string): Promise<string> {
+  return (await git(repo, ["rev-parse", "refs/heads/feat"])).trim();
 }
 
 async function refusal(promise: Promise<unknown>): Promise<ReviewError> {
@@ -101,10 +134,11 @@ test("a round that a later round builds on cannot be pushed or discarded on its 
 });
 
 test("pushing refuses when the PR branch moved on the remote", async () => {
-  const { origin, clone, round2 } = await setup();
+  const { pr, origin, clone, round2 } = await setup();
   await git(clone, ["checkout", "-q", "-B", "other", "origin/feat"]);
   const theirs = await commit(clone, "d.txt", "someone else");
   await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  await mirrorPullHead(origin, pr.number, theirs);
 
   const e = await refusal(approveAndPush(round2.id));
 
@@ -114,7 +148,7 @@ test("pushing refuses when the PR branch moved on the remote", async () => {
   expect(getRun(round2.id)!.outcome).toBeNull();
 });
 
-test("pushing refuses when the PR branch was force-pushed on the remote", async () => {
+test("pushing refuses when the PR branch was force-pushed on the remote and GitHub's pull ref lags behind it", async () => {
   const { origin, clone, round2 } = await setup();
   await git(clone, ["checkout", "-q", "--orphan", "rewritten"]);
   const theirs = await commit(clone, "e.txt", "rewritten history");
@@ -124,6 +158,41 @@ test("pushing refuses when the PR branch was force-pushed on the remote", async 
 
   expect(e.status).toBe(409);
   expect(await remoteFeat(origin)).toBe(theirs);
+});
+
+test("a fork PR's round is pushed to the fork's branch and never to origin's branch of the same name", async () => {
+  const { origin, forkRepo, round1, round2 } = await setup({ maintainerCanModify: true });
+  const originFeat = await remoteFeat(origin);
+
+  const pushed = await approveAndPush(round2.id);
+
+  expect(await remoteFeat(forkRepo)).toBe(round2.end);
+  expect(await remoteFeat(origin)).toBe(originFeat);
+  expect(pushed.outcome).toBe("pushed");
+  expect(getRun(round1.id)!.outcome).toBe("pushed");
+});
+
+test("a fork PR whose author did not allow edits from maintainers is never pushed", async () => {
+  const { pr, origin, forkRepo, round2 } = await setup({ maintainerCanModify: false });
+  const before = [await remoteFeat(origin), await remoteFeat(forkRepo)];
+
+  const e = await refusal(approveAndPush(round2.id));
+
+  expect(e.status).toBe(409);
+  expect(e.message).toBe("The author did not allow edits from maintainers, so Kaizen cannot push to their fork");
+  expect(pushRefusal(getPullRequest(pr.id)!)).toBe(e.message);
+  expect([await remoteFeat(origin), await remoteFeat(forkRepo)]).toEqual(before);
+  expect(getRun(round2.id)!.outcome).toBeNull();
+});
+
+test("Kaizen refuses to push for a deleted fork, or before it knows whether the PR comes from a fork", () => {
+  const pr = { isCrossRepository: false, headRepo: "o/r", maintainerCanModify: false } as PullRequest;
+  expect(pushRefusal(pr)).toBeNull();
+  expect(pushRefusal({ ...pr, isCrossRepository: true, headRepo: "f/r", maintainerCanModify: true })).toBeNull();
+  expect(pushRefusal({ ...pr, isCrossRepository: true, headRepo: null, maintainerCanModify: true })).toContain("deleted");
+  expect(pushRefusal({ ...pr, isCrossRepository: null, headRepo: null, maintainerCanModify: null })).toContain(
+    "does not know yet",
+  );
 });
 
 test("discarding resets the worktree to the round's start and returns its comments to pending", async () => {
@@ -180,7 +249,7 @@ test("posts a reply to a GitHub thread once, and a changed one only after the pu
   const pr = upsertPullRequest(
     `https://github.com/o/r/pull/${number}`,
     { owner: "o", repo: "r", number },
-    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "h" },
+    { ...meta, headSha: "h" },
   );
   const line = { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" } as const;
   const fixed = insertComment(pr, { ...line, githubThreadId: "PRRT_fixed" });
@@ -229,7 +298,7 @@ test("discarding uncommitted changes clears edits and untracked files, and keeps
   const pr = upsertPullRequest(
     `https://github.com/o/r/pull/${number}`,
     { owner: "o", repo: "r", number },
-    { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+    meta,
   );
   const wt = worktreePathFor(pr);
   await git(clone, ["worktree", "add", "-q", "-B", `kaizen/pr-${number}`, wt, "origin/feat"]);
