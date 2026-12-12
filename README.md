@@ -1,0 +1,30 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/favicon.svg">
+    <img src=".github/logo.svg" alt="Kaizen" width="96">
+  </picture>
+</p>
+
+# Kaizen
+
+> [!WARNING]
+> Kaizen is vibe coded. Claude Code agents wrote most of it.
+
+Kaizen is a local web app for reviewing pull requests that Claude Code agents write. You comment on diff lines, send the comments to a headless agent in one action, review only what the agent changed, and repeat until the PR is ready to merge.
+
+Comments stay in a local SQLite database. Agent commits stay local until you approve them.
+
+## Requirements
+
+- [Bun](https://bun.sh) 1.4 (`mise install`)
+- [`gh`](https://cli.github.com), signed in
+- [`claude`](https://docs.claude.com/en/docs/claude-code), signed in
+
+## Run
+
+```sh
+bun install
+bun run dev
+```
+
+Open http://localhost:4101. The API listens on port 4100 and keeps its data in `data/` (set `KAIZEN_DATA` to change this).
