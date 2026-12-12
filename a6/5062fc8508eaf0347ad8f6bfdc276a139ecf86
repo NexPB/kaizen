@@ -1,0 +1,23 @@
+notes/kaizen.md
+  s_6975047785c805::t_c7e9043b88f2b4 57
+web/src/Markdown.tsx
+  s_6975047785c805::t_86e7b830128ecc 38
+  s_6975047785c805::t_f2075f4c3911bd 10-11
+  s_6975047785c805::t_bab68293ff793d 1,8-9,12-16,20,23-33,36-37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a65062fc8508eaf0347ad8f6bfdc276a139ecf86",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
