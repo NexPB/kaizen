@@ -1,0 +1,21 @@
+.github/logo.svg
+  s_8e8bf684ad8ad5::t_083935954e1e67 1
+README.md
+  s_8e8bf684ad8ad5::t_baa57ff4f15c3e 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a2163a119d56a3450c769ead5d77b00fe28279c4",
+  "prompts": {},
+  "sessions": {
+    "s_8e8bf684ad8ad5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73c55b39-644a-4ee5-b237-bf6385e1bfc3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
