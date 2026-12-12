@@ -403,6 +403,8 @@ git commit -q --allow-empty -m "agent change"
       "Bash(git add * -f*)",
       "Bash(git add --f*)",
       "Bash(git add * --f*)",
+      "Bash(git add *--pathspec-fr*)",
+      "Bash(git commit *--pathspec-fr*)",
       "Bash(git log *--ou*)",
       "Bash(git diff *--ou*)",
       "Bash(git show *--ou*)",

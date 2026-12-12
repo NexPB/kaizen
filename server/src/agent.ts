@@ -62,6 +62,9 @@ const DISALLOWED_TOOLS = [
   "Bash(git add * -f*)",
   "Bash(git add --f*)",
   "Bash(git add * --f*)",
+  // git prints the first line of a `--pathspec-from-file` that matches nothing; `--pathspec-f` is ambiguous.
+  "Bash(git add *--pathspec-fr*)",
+  "Bash(git commit *--pathspec-fr*)",
   // `--output` writes to any path, and `-F`, `-t`, `--file` and `--template` read the message from any file.
   "Bash(git log *--ou*)",
   "Bash(git diff *--ou*)",
