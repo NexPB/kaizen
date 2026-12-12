@@ -1,0 +1,23 @@
+server/src/agent.ts
+  s_6975047785c805::t_abc55d00fcbcd9 65-67
+server/src/agent.test.ts
+  s_6975047785c805::t_3919fc9daf2391 406-407
+notes/kaizen.md
+  s_6975047785c805::t_0fd3ab38ffd73e 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74948e235f9da7d6fa8e3cdd30e65df4fe97c0f7",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
