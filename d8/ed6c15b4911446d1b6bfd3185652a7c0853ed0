@@ -1,0 +1,41 @@
+server/src/git.test.ts
+  s_6975047785c805::t_0caf9bc9335792 122
+server/src/discussion.ts
+  s_6975047785c805::t_414de34b2cf7e5 20
+  s_6975047785c805::t_1458d1c6790ffe 178-179
+server/src/discussion.test.ts
+  s_6975047785c805::t_30e07f8c2a13b6 104
+  s_6975047785c805::t_62a68de0f06e86 142-151
+server/src/agent.test.ts
+  s_6975047785c805::t_252627e78a921d 30,32-36,331,395-405,430
+  s_6975047785c805::t_ac6bd0792859a4 60,406-429
+  s_6975047785c805::t_ab47ef26df91b4 388-394
+  s_6975047785c805::t_fb9c3b0066547d 31
+server/src/git.ts
+  s_6975047785c805::t_2a8e2b1b17f747 27,30-34,39
+server/src/agent.ts
+  s_6975047785c805::t_68b5276ad325cf 272
+  s_6975047785c805::t_477006a9271566 394
+  s_6975047785c805::t_af7de3934fa0ee 42,44-45,58-59,61-64,81-82,119-122,125-126
+  s_6975047785c805::t_6161e2bca10428 117-118,124
+  s_6975047785c805::t_dff30a4889bdb8 56-57,60,65-80
+  s_6975047785c805::t_aaa208cdcf9593 123
+notes/kaizen.md
+  s_6975047785c805::t_66c423a4099554 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8ed6c15b4911446d1b6bfd3185652a7c0853ed0",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
