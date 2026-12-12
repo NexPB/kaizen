@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { agentEnv } from "./agent.ts";
+import { loadAgentConfig } from "./agentconfig.ts";
 import { NeedsApprovalError, requireApproval } from "./approvals.ts";
 import {
   clearHunkChecks,
@@ -117,8 +118,9 @@ async function checkHunks(
   const cwd = checkPathFor(pr);
   await checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha, signal);
   requireApproval(pr.id, await miseConfigChange(cwd, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
-  await seedIgnored(repo.clonePath, cwd, signal);
-  const env = await agentEnv(cwd, signal);
+  const { config } = await loadAgentConfig(pr.owner, pr.repo);
+  await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
+  const env = await agentEnv(cwd, config.env, signal);
   // A PR that adds a dependency needs it fetched, since the clone's seeded `deps` lack it.
   if (existsSync(join(cwd, "mix.exs"))) {
     const deps = await runTests(cwd, "mix deps.get", env, signal);

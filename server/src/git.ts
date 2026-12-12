@@ -119,13 +119,19 @@ export async function checkoutDetached(
   await git(worktreePath, ["clean", "-fd"], signal);
 }
 
-const SEEDED = new Set(["deps", "_build", "node_modules", ".env"]);
+const SEEDED = new Set(["deps", "_build", "node_modules"]);
 
 /**
- * Copies the gitignored `deps`, `_build`, `node_modules` and `.env` paths of `clonePath`, at any depth,
- * into `worktreePath` where it lacks them. Paths the worktree already has are left alone.
+ * Copies the gitignored `deps`, `_build` and `node_modules` paths of `clonePath`, at any depth, and with `envFile` its
+ * `.env` files, into `worktreePath` where it lacks them. Paths the worktree already has are left alone.
  */
-export async function seedIgnored(clonePath: string, worktreePath: string, signal?: AbortSignal): Promise<void> {
+export async function seedIgnored(
+  clonePath: string,
+  worktreePath: string,
+  { envFile }: { envFile: boolean },
+  signal?: AbortSignal,
+): Promise<void> {
+  const seeded = envFile ? new Set([...SEEDED, ".env"]) : SEEDED;
   const listed = await git(
     clonePath,
     ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
@@ -133,7 +139,7 @@ export async function seedIgnored(clonePath: string, worktreePath: string, signa
   );
   for (const entry of listed.split("\0")) {
     const path = entry.replace(/\/$/, "");
-    if (!SEEDED.has(basename(path))) continue;
+    if (!seeded.has(basename(path))) continue;
     const target = join(worktreePath, path);
     if (existsSync(target)) continue;
     await mkdir(dirname(target), { recursive: true });

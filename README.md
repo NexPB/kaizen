@@ -35,12 +35,23 @@ Kaizen runs agents and the PR's own code on your machine, as you, with your `gh`
 
 ## Agent config
 
-The comment agent and the code review get the MCP servers and extra allowed tools in `~/.config/kaizen/agents.json` (`$XDG_CONFIG_HOME/kaizen/agents.json` when set). `mcpServers` has the shape of Claude Code's `mcpServers`, and `allowedTools` adds to the permissions of the base branch's `.claude/settings.json`. An entry under `repos` adds to both for one repository, and replaces a server of the same name. Kaizen refuses a stdio server whose `command`, `cwd` or an argument is a relative path, such as `./server.js`, `lib/server.py` or `--config=./mcp.json`: it would name a file of the pull request's checkout. Scoped packages (`@scope/name`), URLs and `docker` or `podman` images pass. Without the file, the agents get no MCP server and no extra tool.
+The comment agent and the code review get the MCP servers and extra allowed tools in `~/.config/kaizen/agents.json` (`$XDG_CONFIG_HOME/kaizen/agents.json` when set). `mcpServers` has the shape of Claude Code's `mcpServers`, and `allowedTools` adds to the permissions of the base branch's `.claude/settings.json`. Kaizen refuses a stdio server whose `command`, `cwd` or an argument is a relative path, such as `./server.js`, `lib/server.py` or `--config=./mcp.json`: it would name a file of the pull request's checkout. Scoped packages (`@scope/name`), URLs and `docker` or `podman` images pass.
+
+The agents, mise and the test check get only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TMPDIR`, `TZ`, the XDG and mise directory variables, and what mise sets for the checkout. `env` lists more variable names to pass on, with their values from Kaizen's environment, for example a `DATABASE_URL` the tests need or an `ANTHROPIC_API_KEY` that `claude` signs in with. Checkouts get the clone's ignored `deps`, `_build` and `node_modules`, and its `.env` files only with `"seedEnvFile": true`.
+
+An entry under `repos` applies to one repository: its servers replace those of the same name, its `allowedTools` and `env` add, and its `seedEnvFile` wins. Without the file, the agents get no MCP server, no extra tool and no extra variable, and checkouts get no `.env`.
 
 ```json
 {
   "mcpServers": { "docs": { "type": "http", "url": "https://docs.example.com/mcp" } },
   "allowedTools": ["mcp__docs"],
-  "repos": { "acme/app": { "mcpServers": { "db": { "command": "/usr/local/bin/db-mcp" } }, "allowedTools": ["mcp__db"] } }
+  "repos": {
+    "acme/app": {
+      "mcpServers": { "db": { "command": "/usr/local/bin/db-mcp" } },
+      "allowedTools": ["mcp__db"],
+      "env": ["DATABASE_URL"],
+      "seedEnvFile": true
+    }
+  }
 }
 ```

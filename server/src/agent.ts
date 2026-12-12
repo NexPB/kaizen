@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
-import { loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
+import { type AgentConfig, loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
 import { NeedsApprovalError, requireApproval } from "./approvals.ts";
 import {
   appendRunEvent,
@@ -95,11 +95,14 @@ export type Session = { args: string[]; allowedTools: string[]; problems: string
 
 /**
  * Fetches `pr`'s base branch into the clone `cwd` belongs to and returns its permissions, skills, agents and commands
- * as a `Session`, with the MCP servers and tools the user's agent config gives `pr`'s repo.
- * Throws when that config is invalid.
+ * as a `Session`, with the MCP servers and tools of `loaded`, a `loadAgentConfig` result for `pr`'s repo.
  */
-export async function openSession(cwd: string, pr: PullRequest, signal?: AbortSignal): Promise<Session> {
-  const { config, problems } = await loadAgentConfig(pr.owner, pr.repo);
+export async function openSession(
+  cwd: string,
+  pr: PullRequest,
+  { config, problems }: { config: AgentConfig; problems: string[] },
+  signal?: AbortSignal,
+): Promise<Session> {
   const permissions = await basePermissions(cwd, pr.baseRef, signal);
   const plugin = await basePlugin(cwd, pr.baseRef, signal);
   return {
@@ -193,13 +196,14 @@ async function execute(
     setup(`Compare the mise config with ${pr.baseRef}`);
     requireApproval(pr.id, await miseConfigChange(run.worktreePath, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
     setup("Copy ignored dependencies from the clone");
-    await seedIgnored(repo.clonePath, run.worktreePath, signal);
+    const loaded = await loadAgentConfig(pr.owner, pr.repo);
+    await seedIgnored(repo.clonePath, run.worktreePath, { envFile: loaded.config.seedEnvFile }, signal);
     const startSha = await headSha(run.worktreePath);
     setRunStartSha(run.id, startSha);
     setup("Install tools with mise");
-    const env = withoutGitHooks(await agentEnv(run.worktreePath, signal));
+    const env = withoutGitHooks(await agentEnv(run.worktreePath, loaded.config.env, signal));
     setup("Start the agent");
-    const session = await openSession(repo.clonePath, pr, signal);
+    const session = await openSession(repo.clonePath, pr, loaded, signal);
     for (const problem of session.problems) appendRunEvent(run.id, "text", problem);
     const outcome = await runClaude(run.id, run.worktreePath, env, session, buildPrompt(pr, comments), signal).finally(
       session.dispose,
@@ -355,21 +359,52 @@ function checkEntry(
   return { commentId: id, action: action as ReplyAction, reason: reason.trim(), commits: full };
 }
 
+// `claude` reads its login under HOME; mise reads its config and installs from the XDG and MISE dirs.
+const PASSED_ENV = new Set([
+  "PATH",
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "LANG",
+  "TERM",
+  "TMPDIR",
+  "TZ",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
+  "MISE_CONFIG_DIR",
+  "MISE_DATA_DIR",
+  "MISE_CACHE_DIR",
+  "MISE_STATE_DIR",
+]);
+
 /**
- * Installs the tools mise pins for `cwd` and returns the environment `mise env` gives there, for the agent to run in.
+ * Returns the variables of `from` that agents, mise and test checks get: Kaizen's list of what locates the user's
+ * tools, login and locale, every `LC_*`, and the names in `extra`.
+ */
+export function allowedEnv(extra: string[], from: Record<string, string | undefined> = process.env): Record<string, string> {
+  const names = new Set([...PASSED_ENV, ...extra]);
+  const entries = Object.entries(from).filter(([name, value]) => value !== undefined && (names.has(name) || name.startsWith("LC_")));
+  return Object.fromEntries(entries) as Record<string, string>;
+}
+
+/**
+ * Installs the tools mise pins for `cwd` and returns the environment the agent and test checks run in there:
+ * `allowedEnv(extra)` plus what `mise env` adds.
  * Trusts the mise config in `cwd`: call it only after `miseConfigChange` found none or the reviewer approved it.
  * Throws with mise's error when an install or the config fails.
  */
-export async function agentEnv(cwd: string, signal?: AbortSignal): Promise<Record<string, string>> {
-  const base: Record<string, string | undefined> = {
-    // Inherited CLAUDE* variables would make the agent run as a child of whichever session started this server.
-    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))),
+export async function agentEnv(cwd: string, extra: string[], signal?: AbortSignal): Promise<Record<string, string>> {
+  const base = {
+    ...allowedEnv(extra),
     // Worktrees sit outside the user's trusted clone; this trusts their config for Kaizen's processes only.
     MISE_TRUSTED_CONFIG_PATHS: cwd,
   };
   await exec(["mise", "install", "--quiet"], { cwd, env: base, signal });
   const miseEnv: Record<string, string> = JSON.parse(await exec(["mise", "env", "--json"], { cwd, env: base, signal }));
-  return { ...base, ...miseEnv } as Record<string, string>;
+  return { ...base, ...miseEnv };
 }
 
 /** `report` is the structured output, absent when the CLI gave none. */

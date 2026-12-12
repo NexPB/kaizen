@@ -4,8 +4,14 @@ import { basename, isAbsolute, join } from "node:path";
 
 type Servers = Record<string, Record<string, unknown>>;
 
-/** The MCP servers, in Claude Code's `mcpServers` shape, and extra allowed tools the comment agent and code review get. */
-export type AgentConfig = { mcpServers: Servers; allowedTools: string[] };
+/**
+ * The MCP servers, in Claude Code's `mcpServers` shape, and extra allowed tools the comment agent and code review get;
+ * the names of the server's environment variables they, mise and test checks get beyond Kaizen's own list;
+ * and whether checkouts get the clone's ignored `.env` files.
+ */
+export type AgentConfig = { mcpServers: Servers; allowedTools: string[]; env: string[]; seedEnvFile: boolean };
+
+const NONE: AgentConfig = { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false };
 
 /** `$XDG_CONFIG_HOME/kaizen/agents.json`, with `~/.config` when that variable is unset or relative. */
 export function agentConfigPath(): string {
@@ -14,8 +20,8 @@ export function agentConfigPath(): string {
 }
 
 /**
- * Reads the config at `path` for `owner/repo`: its top-level servers and tools, then those under `repos["owner/repo"]`,
- * whose servers replace top-level ones of the same name. A missing file gives none.
+ * Reads the config at `path` for `owner/repo`: its top-level keys, then those under `repos["owner/repo"]`, whose servers
+ * replace top-level ones of the same name, whose tools and env names add, and whose `seedEnvFile` wins. A missing file gives none.
  * `problems` names each stdio server left out because its command, an argument or its `cwd` is a relative path.
  * Throws when the file is not JSON or not in this shape, naming the file.
  */
@@ -28,7 +34,7 @@ export async function loadAgentConfig(
   try {
     text = await readFile(path, "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { config: { mcpServers: {}, allowedTools: [] }, problems: [] };
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { config: NONE, problems: [] };
     throw e;
   }
   const invalid = (why: string) => new Error(`${path} is not a valid Kaizen agent config: ${why}`);
@@ -57,7 +63,15 @@ export async function loadAgentConfig(
     }
     mcpServers[name] = server;
   }
-  return { config: { mcpServers, allowedTools: [...new Set([...global.allowedTools, ...local.allowedTools])] }, problems };
+  return {
+    config: {
+      mcpServers,
+      allowedTools: [...new Set([...global.allowedTools, ...local.allowedTools])],
+      env: [...new Set([...global.env, ...local.env])],
+      seedEnvFile: local.seedEnvFile ?? global.seedEnvFile ?? NONE.seedEnvFile,
+    },
+    problems,
+  };
 }
 
 // Package names, URLs and container images hold a `/` but name no file.
@@ -97,15 +111,27 @@ function expand(value: string): string {
   return value.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (whole, name: string, fallback?: string) => process.env[name] ?? fallback ?? whole);
 }
 
-function section(value: Record<string, unknown>, at: string, invalid: (why: string) => Error): AgentConfig {
-  const { mcpServers = {}, allowedTools = [] } = value;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function section(
+  value: Record<string, unknown>,
+  at: string,
+  invalid: (why: string) => Error,
+): Omit<AgentConfig, "seedEnvFile"> & { seedEnvFile?: boolean } {
+  const { mcpServers = {}, allowedTools = [], env = [], seedEnvFile } = value;
   if (!isObject(mcpServers) || !Object.values(mcpServers).every(isObject)) {
     throw invalid(`"${at}mcpServers" must map names to server objects`);
   }
   if (!Array.isArray(allowedTools) || !allowedTools.every((t) => typeof t === "string")) {
     throw invalid(`"${at}allowedTools" must be an array of strings`);
   }
-  return { mcpServers: mcpServers as Servers, allowedTools };
+  if (!Array.isArray(env) || !env.every((name) => typeof name === "string" && ENV_NAME.test(name))) {
+    throw invalid(`"${at}env" must be an array of environment variable names`);
+  }
+  if (seedEnvFile !== undefined && typeof seedEnvFile !== "boolean") {
+    throw invalid(`"${at}seedEnvFile" must be true or false`);
+  }
+  return { mcpServers: mcpServers as Servers, allowedTools, env, seedEnvFile };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

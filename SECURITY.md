@@ -2,7 +2,7 @@
 
 ## What Kaizen runs
 
-Kaizen runs these on your machine, as you, with your `gh` and Claude logins and your environment:
+Kaizen runs these on your machine, as you, with your `gh` and Claude logins and the environment variables your agent config passes on:
 
 - agents (`claude -p`)
 - the PR's own tests

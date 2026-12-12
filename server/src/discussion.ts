@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
-import { lines, NO_PROJECT_CONFIG, openSession, toEvents, type Session, type StreamMessage } from "./agent.ts";
+import { allowedEnv, lines, NO_PROJECT_CONFIG, openSession, toEvents, type Session, type StreamMessage } from "./agent.ts";
+import { loadAgentConfig } from "./agentconfig.ts";
 import {
   appendDiscussionEvent,
   dataDir,
@@ -137,8 +138,9 @@ async function reply(
   prompt: string,
   resume: boolean,
 ): Promise<void> {
-  const env = withoutGitHooks(Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))));
-  const session = await openSession(cwd, pr);
+  const loaded = await loadAgentConfig(pr.owner, pr.repo);
+  const env = withoutGitHooks(allowedEnv(loaded.config.env));
+  const session = await openSession(cwd, pr, loaded);
   try {
     for (const problem of session.problems) appendDiscussionEvent(discussion.id, "text", problem);
     await converse(discussion, cwd, env, session, prompt, resume);

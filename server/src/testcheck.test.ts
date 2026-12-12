@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide } from "./approvals.ts";
@@ -30,6 +30,7 @@ Object.assign(process.env, {
   GIT_AUTHOR_EMAIL: "t@example.com",
   GIT_COMMITTER_NAME: "t",
   GIT_COMMITTER_EMAIL: "t@example.com",
+  XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "kaizen-xdg-")),
 });
 
 const FILLER = Array.from({ length: 12 }, (_, i) => `# line ${i}`).join("\n");
@@ -196,6 +197,45 @@ test("a check stops before mise on a mise config that differs from the base, and
   expect(ran.error).toBeNull();
   expect(ran.approval).toBeNull();
   expect(existsSync(marker)).toBe(true);
+}, 30_000);
+
+test("the test command gets neither the server's other variables nor the clone's .env unless the agent config names them", async () => {
+  const config = join(process.env.XDG_CONFIG_HOME!, "kaizen", "agents.json");
+  const check = async (settings: Record<string, unknown> | null) => {
+    const out = mkdtempSync(join(tmpdir(), "kaizen-env-"));
+    const { pr, repo } = await pullRequest(
+      { ".gitignore": ".env\n", "a.sh": "a\n" },
+      { "a.sh": "b\n" },
+      `env > ${out}/env; if [ -f .env ]; then cat .env > ${out}/dotenv; fi`,
+    );
+    writeFileSync(join(repo.clonePath, ".env"), "SECRET=1\n");
+    if (settings) {
+      mkdirSync(join(config, ".."), { recursive: true });
+      writeFileSync(config, JSON.stringify({ repos: { "o/check": settings } }));
+    }
+    Object.assign(process.env, { KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
+    try {
+      startTestCheck(pr, repo);
+      expect((await settled(pr)).error).toBeNull();
+    } finally {
+      delete process.env.KAIZEN_SECRET;
+      delete process.env.KAIZEN_WANTED;
+      rmSync(config, { force: true });
+    }
+    const env = readFileSync(join(out, "env"), "utf8").split("\n");
+    return { env, dotenv: existsSync(join(out, "dotenv")) ? readFileSync(join(out, "dotenv"), "utf8") : null };
+  };
+
+  const plain = await check(null);
+  expect(plain.env).not.toContain("KAIZEN_SECRET=secret");
+  expect(plain.env).not.toContain("KAIZEN_WANTED=wanted");
+  expect(plain.env).toContain(`HOME=${process.env.HOME}`);
+  expect(plain.dotenv).toBeNull();
+
+  const configured = await check({ env: ["KAIZEN_WANTED"], seedEnvFile: true });
+  expect(configured.env).not.toContain("KAIZEN_SECRET=secret");
+  expect(configured.env).toContain("KAIZEN_WANTED=wanted");
+  expect(configured.dotenv).toBe("SECRET=1\n");
 }, 30_000);
 
 test("undoes one hunk alone, keeping a renamed file's new name", async () => {

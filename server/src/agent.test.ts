@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
+import { agentEnv, allowedEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
 import { decide } from "./approvals.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
 import { exec } from "./exec.ts";
@@ -170,16 +170,56 @@ test("report entries that do not match the round are dropped, and silent comment
   expect(parseReport("nope", [1], made).problems).toEqual(["The agent's report has no comments list"]);
 });
 
-test("the agent's env comes from an untrusted mise.toml, without the server's CLAUDE variables", async () => {
+test("agents get Kaizen's list of variables, every LC_*, and the configured names, never the server's other ones", () => {
+  const server = {
+    PATH: "/bin",
+    HOME: "/home/u",
+    LANG: "C.UTF-8",
+    LC_TIME: "C",
+    TZ: "UTC",
+    XDG_DATA_HOME: "/home/u/.data",
+    DATABASE_URL: "postgres://localhost/app",
+    GH_TOKEN: "gho_x",
+    AWS_SECRET_ACCESS_KEY: "aws",
+    SSH_AUTH_SOCK: "/tmp/agent.sock",
+    ANTHROPIC_API_KEY: "sk-ant",
+    MISE_GITHUB_TOKEN: "ghp_x",
+    CLAUDECODE: "1",
+  };
+
+  expect(allowedEnv(["DATABASE_URL", "NOT_SET"], server)).toEqual({
+    PATH: "/bin",
+    HOME: "/home/u",
+    LANG: "C.UTF-8",
+    LC_TIME: "C",
+    TZ: "UTC",
+    XDG_DATA_HOME: "/home/u/.data",
+    DATABASE_URL: "postgres://localhost/app",
+  });
+});
+
+test("mise sees only the allowed variables, and the agent's env adds what an untrusted mise.toml sets", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-mise-"));
-  writeFileSync(join(dir, "mise.toml"), '[env]\nKAIZEN_PROBE = "from mise"\n');
-  process.env.CLAUDE_PROBE = "1";
+  writeFileSync(
+    join(dir, "mise.toml"),
+    `[env]\nKAIZEN_PROBE = "from mise"\nSEEN_BY_MISE = "{{ get_env(name='KAIZEN_SECRET', default='none') }}"\n` +
+      `WANTED_BY_MISE = "{{ get_env(name='KAIZEN_WANTED', default='none') }}"\n`,
+  );
+  Object.assign(process.env, { CLAUDE_PROBE: "1", KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
+  try {
+    const env = await agentEnv(dir, ["KAIZEN_WANTED"]);
 
-  const env = await agentEnv(dir);
-
-  expect(env.KAIZEN_PROBE).toBe("from mise");
-  expect(env.MISE_TRUSTED_CONFIG_PATHS).toBe(dir);
-  expect(env.CLAUDE_PROBE).toBeUndefined();
+    expect(env.KAIZEN_PROBE).toBe("from mise");
+    expect(env.MISE_TRUSTED_CONFIG_PATHS).toBe(dir);
+    expect(env.SEEN_BY_MISE).toBe("none");
+    expect(env.WANTED_BY_MISE).toBe("wanted");
+    expect(env.KAIZEN_WANTED).toBe("wanted");
+    expect(env.HOME).toBe(process.env.HOME!);
+    expect(env.KAIZEN_SECRET).toBeUndefined();
+    expect(env.CLAUDE_PROBE).toBeUndefined();
+  } finally {
+    for (const name of ["CLAUDE_PROBE", "KAIZEN_SECRET", "KAIZEN_WANTED"]) delete process.env[name];
+  }
 });
 
 let nextNumber = 1;
@@ -542,7 +582,7 @@ test("an agent config that is not JSON fails the run, naming the file", async ()
   try {
     const done = await runSetup("feat", "");
     expect(done.status).toBe("failed");
-    expect(done.events.at(-1)?.text).toBe("Start the agent");
+    expect(done.events.at(-1)?.text).toBe("Copy ignored dependencies from the clone");
     expect(done.error).toStartWith(`${config} is not a valid Kaizen agent config: `);
   } finally {
     rmSync(config);
@@ -616,4 +656,60 @@ test("a round stops before mise on a mise config that differs from the base, unt
   } finally {
     process.env.PATH = path;
   }
+});
+
+/** Runs a round on a PR of `o/<repo>` whose clone has an ignored `.env`, with a `claude` that saves its env and `.env`. */
+async function envRound(repo: string, config: Record<string, unknown> | null) {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-env-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, ".gitignore"), ".env\n");
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/feat"]);
+  writeFileSync(join(clone, ".env"), "SECRET=1\n");
+  const path = join(process.env.XDG_CONFIG_HOME!, "kaizen", "agents.json");
+  if (config) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ repos: { [`o/${repo}`]: config } }));
+  }
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat > /dev/null\nenv > ${dir}/env\nif [ -f .env ]; then cat .env > ${dir}/dotenv; fi\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const saved = process.env.PATH;
+  Object.assign(process.env, { PATH: `${bin}:${saved}`, KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
+  try {
+    const number = nextNumber++;
+    const pr = upsertPullRequest(
+      `https://github.com/o/${repo}/pull/${number}`,
+      { owner: "o", repo, number },
+      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+    );
+    insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+    const done = await finished(sendToAgent(pr, { owner: "o", repo, clonePath: clone, testCommand: null })!.id);
+    expect(done.status).toBe("succeeded");
+    const env = new Map(readFileSync(join(dir, "env"), "utf8").split("\n").map((l) => [l.split("=")[0], l.slice(l.indexOf("=") + 1)]));
+    return { env, dotenv: existsSync(join(dir, "dotenv")) ? readFileSync(join(dir, "dotenv"), "utf8") : null };
+  } finally {
+    process.env.PATH = saved;
+    delete process.env.KAIZEN_SECRET;
+    delete process.env.KAIZEN_WANTED;
+    rmSync(path, { force: true });
+  }
+}
+
+test("the agent gets neither the server's other variables nor the clone's .env unless the agent config names them", async () => {
+  const plain = await envRound("plain", null);
+  expect(plain.env.get("KAIZEN_SECRET")).toBeUndefined();
+  expect(plain.env.get("KAIZEN_WANTED")).toBeUndefined();
+  expect(plain.env.get("HOME")).toBe(process.env.HOME!);
+  expect(plain.dotenv).toBeNull();
+
+  const configured = await envRound("configured", { env: ["KAIZEN_WANTED"], seedEnvFile: true });
+  expect(configured.env.get("KAIZEN_SECRET")).toBeUndefined();
+  expect(configured.env.get("KAIZEN_WANTED")).toBe("wanted");
+  expect(configured.dotenv).toBe("SECRET=1\n");
 });

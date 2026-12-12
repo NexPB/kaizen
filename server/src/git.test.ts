@@ -14,7 +14,8 @@ Object.assign(process.env, {
   GIT_COMMITTER_EMAIL: "t@example.com",
 });
 
-test("a worktree gets the clone's ignored deps, builds and .env, and keeps what it already has", async () => {
+/** A clone with ignored deps, builds, a cache and a `.env`, and a worktree of it that has its own `node_modules`. */
+async function cloneWithIgnored() {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-git-"));
   const clone = join(dir, "clone");
   const wt = join(dir, "wt");
@@ -34,16 +35,31 @@ test("a worktree gets the clone's ignored deps, builds and .env, and keeps what 
   await git(clone, ["worktree", "add", "-q", wt]);
   mkdirSync(join(wt, "node_modules"));
   writeFileSync(join(wt, "node_modules/own"), "own");
+  return { clone, wt };
+}
 
-  await seedIgnored(clone, wt);
+test("a worktree gets the clone's ignored deps and builds, and keeps what it already has", async () => {
+  const { clone, wt } = await cloneWithIgnored();
+
+  await seedIgnored(clone, wt, { envFile: false });
 
   expect(readFileSync(join(wt, "phx/deps/jason/mix.exs"), "utf8")).toBe("jason");
   expect(readFileSync(join(wt, "phx/_build/dev/app"), "utf8")).toBe("built");
-  expect(readFileSync(join(wt, "phx/.env"), "utf8")).toBe("SECRET=1");
+  expect(existsSync(join(wt, "phx/.env"))).toBe(false);
   expect(existsSync(join(wt, "phx/tmp"))).toBe(false);
   expect(existsSync(join(wt, "node_modules/own"))).toBe(true);
   expect(existsSync(join(wt, "node_modules/clone"))).toBe(false);
   expect((await git(wt, ["status", "--porcelain"])).trim()).toBe("");
+});
+
+test("a worktree gets the clone's ignored .env files only when asked", async () => {
+  const { clone, wt } = await cloneWithIgnored();
+
+  await seedIgnored(clone, wt, { envFile: true });
+
+  expect(readFileSync(join(wt, "phx/.env"), "utf8")).toBe("SECRET=1");
+  expect(readFileSync(join(wt, "phx/deps/jason/mix.exs"), "utf8")).toBe("jason");
+  expect(existsSync(join(wt, "node_modules/clone"))).toBe(false);
 });
 
 test("the seed clones with APFS clonefile on macOS and a reflink where the Linux file system has one", () => {

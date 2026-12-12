@@ -152,7 +152,7 @@ test("a code review gets only the base branch's permissions, reads only its chec
   expect(readFileSync(join(bin, "hooks"), "utf8").trim()).toBe("/dev/null");
 });
 
-test("a code review gets the base branch's skills as a plugin and the user's MCP servers and tools", async () => {
+test("a code review gets the base branch's skills as a plugin and the user's MCP servers, tools and variables", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
@@ -174,7 +174,11 @@ test("a code review gets the base branch's skills as a plugin and the user's MCP
   mkdirSync(join(process.env.XDG_CONFIG_HOME!, "kaizen"), { recursive: true });
   writeFileSync(
     config,
-    JSON.stringify({ mcpServers: { db: { command: "/opt/db-mcp" }, local: { command: "bin/mcp" } }, allowedTools: ["mcp__db"] }),
+    JSON.stringify({
+      mcpServers: { db: { command: "/opt/db-mcp" }, local: { command: "bin/mcp" } },
+      allowedTools: ["mcp__db"],
+      env: ["KAIZEN_WANTED"],
+    }),
   );
 
   const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
@@ -183,6 +187,7 @@ test("a code review gets the base branch's skills as a plugin and the user's MCP
     `#!/bin/sh
 cat > /dev/null
 printf '%s\\0' "$@" > ${bin}/argv
+env > ${bin}/env
 prev=
 for arg in "$@"; do
   [ "$prev" = --plugin-dir ] && (cd "$arg" && find . -type f | sort && cat skills/greet/SKILL.md) > ${bin}/plugin
@@ -196,12 +201,14 @@ done
     headSha,
   });
   const path = process.env.PATH;
-  process.env.PATH = `${bin}:${path}`;
+  Object.assign(process.env, { PATH: `${bin}:${path}`, KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
   try {
     startCodeReview(pr, { owner: "o", repo: "talk", clonePath: clone, testCommand: null });
     while (showLatestDiscussion(pr.id)?.running) await Bun.sleep(20);
   } finally {
     process.env.PATH = path;
+    delete process.env.KAIZEN_SECRET;
+    delete process.env.KAIZEN_WANTED;
     rmSync(config);
   }
 
@@ -217,4 +224,7 @@ done
   expect(existsSync(argv[argv.indexOf("--plugin-dir") + 1]!)).toBe(false);
   expect(JSON.parse(argv[argv.indexOf("--mcp-config") + 1]!)).toEqual({ mcpServers: { db: { command: "/opt/db-mcp" } } });
   expect(argv.indexOf("mcp__db")).toBeGreaterThan(argv.indexOf("--allowedTools"));
+  const env = readFileSync(join(bin, "env"), "utf8").split("\n");
+  expect(env).toContain("KAIZEN_WANTED=wanted");
+  expect(env).not.toContain("KAIZEN_SECRET=secret");
 });
