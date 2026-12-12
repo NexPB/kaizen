@@ -1,0 +1,28 @@
+server/src/git.ts
+  s_ee86d12164780e::t_576c237338ef9b 97
+  s_ee86d12164780e::t_e9bd98ec4c4ba0 78-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5679a94458a58b96f3c00925facace4aa8508f66",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    },
+    "s_ee86d12164780e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b072df9e-ca80-4135-87ad-49853021ea5a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
