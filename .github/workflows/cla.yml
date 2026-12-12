@@ -1,0 +1,52 @@
+name: CLA
+
+# pull_request_target runs this file from the base branch, so a pull request
+# cannot change the check. It only reads CONTRIBUTORS.md from the PR and never runs PR code.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  signed:
+    if: github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the author signed the CLA
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          author=$(printf '%s' "$AUTHOR" | tr '[:upper:]' '[:lower:]')
+
+          # Prints the lowercased GitHub column of each table row, without the header or separator.
+          logins() {
+            awk -F'|' '/^\|/ {
+              login = tolower($3); gsub(/[ @]/, "", login)
+              if (login != "" && login != "github" && login !~ /^-+$/) print login
+            }'
+          }
+
+          git fetch --no-tags origin "pull/$PR/head:pr"
+
+          others=$(git diff "$BASE...pr" -- CONTRIBUTORS.md | sed -n 's/^+|/|/p' | logins | grep -vxF "$author" || true)
+          if [ -n "$others" ]; then
+            echo "::error file=CONTRIBUTORS.md::Only $AUTHOR can sign in this pull request. Remove the lines for: $(echo $others)"
+            exit 1
+          fi
+
+          signed=$(git show pr:CONTRIBUTORS.md | logins)
+          if ! grep -qxF "$author" <<<"$signed"; then
+            echo "::error file=CONTRIBUTORS.md::$AUTHOR has not signed the CLA. Add a line with your name, GitHub username, the date and the CLA version to CONTRIBUTORS.md. See CLA.md."
+            exit 1
+          fi
+
+          echo "$AUTHOR signed the CLA."
