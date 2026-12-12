@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "test": "KAIZEN_DATA=$(mktemp -d) bun test"
+    "test": "KAIZEN_DATA=$(mktemp -d) bun test",
+    "typecheck": "tsc -p ."
   },
   "devDependencies": {
     "@types/bun": "1.4.5"
