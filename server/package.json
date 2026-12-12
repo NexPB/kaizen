@@ -10,6 +10,6 @@
     "test": "KAIZEN_DATA=$(mktemp -d) bun test"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "1.4.5"
   }
 }

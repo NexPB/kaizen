@@ -8,7 +8,7 @@
     "server": {
       "name": "@kaizen/server",
       "devDependencies": {
-        "@types/bun": "latest",
+        "@types/bun": "1.4.5",
       },
     },
     "web": {
