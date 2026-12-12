@@ -1,0 +1,38 @@
+web/bench/run.ts
+  s_6975047785c805::t_fdc36e8b07282e 183
+server/src/guard.ts
+  s_6975047785c805::t_9bfedee6075505 31
+  s_6975047785c805::t_9979b091a62e88 56-60
+  s_6975047785c805::t_b199f9b70ec4ca 55
+  s_6975047785c805::t_929bf22315bf48 1-30,32-54,61
+web/src/api.ts
+  s_6975047785c805::t_fdc36e8b07282e 50-53
+server/src/index.ts
+  s_6975047785c805::t_a787ad36339bc7 125-139,141-156
+  s_6975047785c805::t_1deeaf170505f5 6,32,59,123-124,140,157-158,162,212-215,525-526
+web/vite.config.ts
+  s_6975047785c805::t_5d867e66bb5fa8 1-3,7-21,26-38
+notes/kaizen.md
+  s_6975047785c805::t_29ac6e2e63a17a 50
+web/src/PullRequestView.tsx
+  s_6975047785c805::t_fdc36e8b07282e 134,204
+server/src/guard.test.ts
+  s_6975047785c805::t_b9c33412befafc 1-75,77-109
+  s_6975047785c805::t_11fa7a0d6edd1c 76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dce1ddde2ef4c97846059d0b7873cee270af5338",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}

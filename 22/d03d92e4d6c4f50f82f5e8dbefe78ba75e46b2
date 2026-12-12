@@ -1,0 +1,21 @@
+SECURITY.md
+  s_6975047785c805::t_575601b9c11a96 1-21
+README.md
+  s_6975047785c805::t_0976b402793fbf 31-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "22d03d92e4d6c4f50f82f5e8dbefe78ba75e46b2",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
