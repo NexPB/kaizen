@@ -275,6 +275,23 @@ export type ChangedFile = { path: string; status: "added" | "deleted" | "modifie
 export type ApprovalDetails = {
   /** The checkout's mise config files that differ from those on `baseRef`. */
   "mise-config": { baseRef: string; files: ChangedFile[] };
+  /**
+   * Head commit `head` of a PR that `author` wrote and the reviewer, `gh` login `login` (null when unknown), did not.
+   * `since` is the head the reviewer last approved on the PR, or else `baseRef`'s merge base with `head` (null when
+   * `baseRef` was never fetched). `commits` counts the commits from `since` to `head`, by `committers` (git author
+   * names). `files` holds the changes to files that make Kaizen or the tools it runs execute code; `omitted` counts
+   * the lines left out of a long `patch`.
+   */
+  author: {
+    author: string;
+    login: string | null;
+    head: string;
+    baseRef: string;
+    since: { sha: string; approved: boolean } | null;
+    commits: number;
+    committers: string[];
+    files: (ChangedFile & { omitted: number })[];
+  };
 };
 
 export type ApprovalKind = keyof ApprovalDetails;
@@ -340,6 +357,8 @@ export type Discussion = {
   startedAt: string;
   running: boolean;
   events: DiscussionEvent[];
+  /** The request that stopped a reply before the agent started, null when none did. */
+  approval: Approval | null;
   /** Comments the reviewer posted on GitHub on the new side at `headSha`, oldest first. */
   githubComments: GitHubLineComment[];
 };

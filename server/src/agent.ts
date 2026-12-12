@@ -2,6 +2,7 @@ import { rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { type AgentConfig, loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
 import { NeedsApprovalError, requireApproval } from "./approvals.ts";
+import { authorChange } from "./author.ts";
 import {
   appendRunEvent,
   dataDir,
@@ -194,8 +195,15 @@ async function execute(
         await resetWorktree(run.worktreePath, pullHeadRef(pr.number), signal);
       },
     );
+    const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
+    // `prepareWorktree` checked that the fetched pull ref is `pr.headSha`.
+    const author = await authorChange(run.worktreePath, pr, pr.headSha, base, signal);
+    if (author) {
+      setup(`Check your approval of ${pr.author}'s head commit`);
+      requireApproval(pr.id, author);
+    }
     setup(`Compare the mise config with ${pr.baseRef}`);
-    requireApproval(pr.id, await miseConfigChange(run.worktreePath, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
+    requireApproval(pr.id, await miseConfigChange(run.worktreePath, base, signal));
     setup("Copy ignored dependencies from the clone");
     const loaded = await loadAgentConfig(pr.owner, pr.repo);
     await seedIgnored(repo.clonePath, run.worktreePath, { envFile: loaded.config.seedEnvFile }, signal);

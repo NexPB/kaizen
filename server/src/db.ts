@@ -271,6 +271,7 @@ db.run(`
   )
 `);
 addColumn("agent_runs", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
+addColumn("discussions", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -843,6 +844,16 @@ export function requestApproval<K extends ApprovalKind>(
   return toApproval(row!);
 }
 
+/** The digest of the PR's approval of `kind` that the reviewer gave last; null before the first. */
+export function lastApprovedDigest(prId: number, kind: ApprovalKind): string | null {
+  const row = db
+    .query<{ digest: string }, [number, string]>(
+      "SELECT digest FROM approvals WHERE pr_id = ? AND kind = ? AND status = 'approved' ORDER BY decided_at DESC, id DESC LIMIT 1",
+    )
+    .get(prId, kind);
+  return row?.digest ?? null;
+}
+
 /** Approves or declines a pending request; null when no request with `id` is pending. */
 export function decideApproval(id: number, status: Exclude<ApprovalStatus, "pending">): Approval | null {
   const row = db
@@ -984,7 +995,14 @@ export const markDiscarded = db.transaction((id: number): void => {
   db.run("UPDATE agent_runs SET outcome = 'discarded' WHERE id = ?", [id]);
 });
 
-type DiscussionRow = { id: number; pr_id: number; session_id: string; head_sha: string; started_at: string };
+type DiscussionRow = {
+  id: number;
+  pr_id: number;
+  session_id: string;
+  head_sha: string;
+  started_at: string;
+  approval_id: number | null;
+};
 
 /** A discussion with its session id and events; `running` is false, as only the runner knows otherwise. */
 export type StoredDiscussion = Discussion & { sessionId: string };
@@ -1003,6 +1021,7 @@ function toDiscussion(row: DiscussionRow): StoredDiscussion {
     startedAt: row.started_at,
     running: false,
     events,
+    approval: row.approval_id === null ? null : getApproval(row.approval_id),
     githubComments: db
       .query<GitHubLineComment, [number, string]>(
         "SELECT path, line, url FROM github_comments WHERE pr_id = ? AND commit_sha = ? ORDER BY rowid",
@@ -1037,6 +1056,11 @@ export function latestDiscussion(prId: number): StoredDiscussion | null {
     .query<DiscussionRow, [number]>("SELECT * FROM discussions WHERE pr_id = ? ORDER BY id DESC LIMIT 1")
     .get(prId);
   return row ? toDiscussion(row) : null;
+}
+
+/** Links discussion `id` to the approval request that stopped its last reply. */
+export function setDiscussionApproval(id: number, approvalId: number): void {
+  db.run("UPDATE discussions SET approval_id = ? WHERE id = ?", [approvalId, id]);
 }
 
 export function appendDiscussionEvent(discussionId: number, kind: DiscussionEvent["kind"], text: string): void {

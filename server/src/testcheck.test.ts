@@ -42,8 +42,11 @@ function write(dir: string, files: Record<string, string>) {
   }
 }
 
-/** A clone whose origin has `main` and a `feat` branch with `feat` written on top, and a PR of `feat` with its diff. */
-async function pullRequest(main: Record<string, string>, feat: Record<string, string>, testCommand: string) {
+/**
+ * A clone whose origin has `main` and a `feat` branch with `feat` written on top, and a PR of `feat` by `author` with
+ * its diff.
+ */
+async function pullRequest(main: Record<string, string>, feat: Record<string, string>, testCommand: string, author = "a") {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-check-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
@@ -63,7 +66,7 @@ async function pullRequest(main: Record<string, string>, feat: Record<string, st
 
   const pr = upsertPullRequest(`https://github.com/o/check/pull/${number}`, { owner: "o", repo: "check", number }, {
     title: "t",
-    author: "a",
+    author,
     state: "OPEN",
     isDraft: false,
     baseRef: "main",
@@ -243,6 +246,36 @@ test("the test command gets neither the server's other variables nor the clone's
   expect(configured.env).not.toContain("KAIZEN_SECRET=secret");
   expect(configured.env).toContain("KAIZEN_WANTED=wanted");
   expect(configured.dotenv).toBe("SECRET=1\n");
+});
+
+test("a check on another author's PR stops before anything runs until the reviewer approves its head, then asks for the mise config", async () => {
+  const marker = join(mkdtempSync(join(tmpdir(), "kaizen-marker-")), "ran");
+  const { pr, repo } = await pullRequest(
+    { "mise.toml": '[env]\nA = "1"\n', "a.sh": "a\n" },
+    { "mise.toml": '[env]\nA = "2"\n', "a.sh": "b\n" },
+    `touch ${marker}`,
+    "stranger",
+  );
+  startTestCheck(pr, repo);
+
+  const byAuthor = await settled(pr);
+  expect(byAuthor.error).toStartWith("stranger, not you, wrote this pull request");
+  expect(byAuthor.approval).toMatchObject({ kind: "author", digest: pr.headSha, status: "pending" });
+  expect(byAuthor.approval?.details.files.map((f) => f.path)).toEqual(["mise.toml"]);
+  expect(existsSync(marker)).toBe(false);
+
+  decide(byAuthor.approval!.id, true);
+  startTestCheck(pr, repo);
+  const byMise = await settled(pr);
+  expect(byMise.approval).toMatchObject({ kind: "mise-config", status: "pending" });
+  expect(existsSync(marker)).toBe(false);
+
+  decide(byMise.approval!.id, true);
+  startTestCheck(pr, repo);
+  const ran = await settled(pr);
+  expect(ran.error).toBeNull();
+  expect(ran.approval).toBeNull();
+  expect(existsSync(marker)).toBe(true);
 }, 30_000);
 
 test("undoes one hunk alone, keeping a renamed file's new name", async () => {

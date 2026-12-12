@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { agentEnv } from "./agent.ts";
 import { loadAgentConfig } from "./agentconfig.ts";
 import { NeedsApprovalError, requireApproval } from "./approvals.ts";
+import { authorChange } from "./author.ts";
 import {
   clearHunkChecks,
   dataDir,
@@ -16,7 +17,7 @@ import {
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { exec } from "./exec.ts";
-import { checkoutDetached, fetchBase, resetWorktree, seedIgnored } from "./git.ts";
+import { checkoutDetached, fetchBase, headSha, resetWorktree, seedIgnored } from "./git.ts";
 import { miseConfigChange } from "./mise.ts";
 import type { Approval, FailedTest, FileCoverage, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
 
@@ -81,7 +82,8 @@ export function stopTestCheck(prId: number): boolean {
  * the head, runs the repo's tests, and records which fail. When the command ends in `mix test`, each test file first
  * runs alone with coverage, and a hunk's run takes only the test files that run its added lines; a hunk that no test
  * file runs is recorded as `missed` without a run. Skips test files, docs, binary files and files the triage agent
- * checked off. Stops before it runs anything when the checkout's mise config needs the reviewer's approval.
+ * checked off. Stops before it runs anything when the PR's head commit, by an author other than the reviewer, or the
+ * checkout's mise config needs the reviewer's approval.
  * Returns false while a check runs on the PR or when the repo has no test command.
  */
 export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
@@ -117,7 +119,9 @@ async function checkHunks(
 ): Promise<void> {
   const cwd = checkPathFor(pr);
   await checkoutDetached(repo.clonePath, cwd, pr, signal);
-  requireApproval(pr.id, await miseConfigChange(cwd, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
+  const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
+  requireApproval(pr.id, await authorChange(cwd, pr, await headSha(cwd), base, signal));
+  requireApproval(pr.id, await miseConfigChange(cwd, base, signal));
   const { config } = await loadAgentConfig(pr.owner, pr.repo);
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
   const env = await agentEnv(cwd, config.env, signal);

@@ -9,6 +9,7 @@ type Renderer<K extends ApprovalKind> = { subject: string; Details: (props: { de
 
 const RENDERERS: { [K in ApprovalKind]: Renderer<K> } = {
   'mise-config': { subject: 'mise config', Details: MiseConfigDetails },
+  author: { subject: 'head commit', Details: AuthorDetails },
 }
 
 type Props = { approval: Approval; reason: string | null; onDecided: (approval: Approval) => void }
@@ -88,11 +89,43 @@ function MiseConfigDetails({ details }: { details: ApprovalDetails['mise-config'
   )
 }
 
+const OPEN_LINES = 40
+
+function AuthorDetails({ details }: { details: ApprovalDetails['author'] }) {
+  const { since, commits, committers, files } = details
+  return (
+    <>
+      <p className="approval-reason">
+        {commits} {commits === 1 ? 'commit' : 'commits'}
+        {committers.length > 0 && ` by ${committers.join(', ')}`}
+        {since?.approved && (
+          <>
+            {' '}since <code>{since.sha.slice(0, 7)}</code>, the head you approved last
+          </>
+        )}
+        {since && !since.approved && (
+          <>
+            {' '}since <span className="ref">{details.baseRef}</span>
+          </>
+        )}
+        .
+      </p>
+      <p className="approval-reason">
+        Changes to the files that tell Claude Code, git hooks, mise and build or test tools what code to run:
+      </p>
+      {files.length === 0 && <p className="approval-reason">No changes to these files.</p>}
+      {files.map((f) => (
+        <ChangedFileDiff key={f.path} file={f} omitted={f.omitted} open={f.patch.split('\n').length <= OPEN_LINES} />
+      ))}
+    </>
+  )
+}
+
 const STATUS_LABEL: Record<ChangedFile['status'], string> = { added: 'Added', deleted: 'Deleted', modified: 'Modified' }
 
-function ChangedFileDiff({ file }: { file: ChangedFile }) {
+function ChangedFileDiff({ file, omitted = 0, open = true }: { file: ChangedFile; omitted?: number; open?: boolean }) {
   return (
-    <details className="approval-file" open>
+    <details className="approval-file" open={open}>
       <summary>
         <ChevronRightIcon size={16} className="steps-chevron" />
         <code>{file.path}</code>
@@ -108,6 +141,7 @@ function ChangedFileDiff({ file }: { file: ChangedFile }) {
               {'\n'}
             </span>
           ))}
+        {omitted > 0 && <span className="approval-line approval-line-hunk">… {omitted} more lines not shown</span>}
       </pre>
     </details>
   )

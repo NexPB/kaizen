@@ -6,8 +6,9 @@ import type {
   RunEvent,
 } from '@kaizen/server/types'
 import { AlertIcon, CodeReviewIcon, HubotIcon, LinkExternalIcon, MarkGithubIcon, PersonIcon } from '@primer/octicons-react'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api } from './api.ts'
+import { ApprovalRequest } from './Approval.tsx'
 import { BatchBar } from './BatchBar.tsx'
 import { askToNotify } from './notify.ts'
 import { Composer } from './Comment.tsx'
@@ -181,6 +182,21 @@ export function Discussion(props: Props) {
             key={turn.ask.seq}
             turn={turn}
             live={running && i === turns.length - 1}
+            request={
+              !running &&
+              i === turns.length - 1 &&
+              discussion.approval &&
+              discussion.approval.status !== 'approved' &&
+              turn.events.at(-1)?.kind === 'error' ? (
+                <ApprovalRequest
+                  approval={discussion.approval}
+                  reason={turn.events.at(-1)!.text}
+                  onDecided={(a) => {
+                    if (a.status === 'approved') void startReview()
+                  }}
+                />
+              ) : null
+            }
             findings={{
               prId,
               headSha: discussion.headSha,
@@ -219,7 +235,10 @@ type FindingsContext = {
   onPick: (key: string, finding: Finding | null) => void
 }
 
-function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findings: FindingsContext }) {
+/** `request` is the approval the turn stopped for, shown in place of its error. */
+type TurnProps = { turn: Turn; live: boolean; request: ReactNode; findings: FindingsContext }
+
+function TurnItems({ turn, live, request, findings }: TurnProps) {
   const steps = turn.events.filter(isStep)
   const refused = new Set(turn.events.filter((e) => e.kind === 'refused').map((e) => e.text))
   const failed = turn.events.find((e) => e.kind === 'error')
@@ -272,7 +291,8 @@ function TurnItems({ turn, live, findings }: { turn: Turn; live: boolean; findin
             )}
           </article>
         )}
-        {failed && (
+        {request}
+        {failed && !request && (
           <p className="flash flash-danger">
             <AlertIcon size={16} />
             <span className="flash-message">{failed.text}</span>

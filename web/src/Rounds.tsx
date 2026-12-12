@@ -300,7 +300,7 @@ function Setup({ steps, status, error, endedAt, approval, request }: SetupProps)
         <span>
           {status === 'running' && 'is preparing the worktree'}
           {status === 'succeeded' && 'prepared the worktree'}
-          {status === 'failed' && (approval ? 'stopped before it ran mise' : 'could not prepare the worktree')}
+          {status === 'failed' && (approval ? 'stopped for your approval' : 'could not prepare the worktree')}
         </span>
         {approval?.status === 'pending' && <span className="label label-attention">Needs approval</span>}
         {approval?.status === 'approved' && <span className="label label-success">Approved</span>}

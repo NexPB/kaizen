@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decide } from "./approvals.ts";
 import { appendDiscussionEvent, insertDiscussion, latestDiscussion, upsertPullRequest } from "./db.ts";
 import {
   ask,
@@ -238,4 +239,60 @@ done
   const env = readFileSync(join(bin, "env"), "utf8").split("\n");
   expect(env).toContain("KAIZEN_WANTED=wanted");
   expect(env).not.toContain("KAIZEN_SECRET=secret");
+});
+
+test("a code review of another author's PR stops before the agent until the reviewer approves its head", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-review-author-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  await git(clone, ["commit", "-q", "--allow-empty", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  writeFileSync(join(clone, ".mcp.json"), '{"mcpServers":{"x":{"command":"./x"}}}\n');
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "head"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/f", "HEAD:refs/pull/8/head"]);
+  const headSha = (await git(clone, ["rev-parse", "HEAD"])).trim();
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat > /dev/null\ntouch ${bin}/ran\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/8", { owner: "o", repo: "talk", number: 8 }, {
+    ...meta,
+    author: "stranger",
+    headSha,
+  });
+  const repo = { owner: "o", repo: "talk", clonePath: clone, testCommand: null };
+  const settled = async () => {
+    while (showLatestDiscussion(pr.id)?.running) await Bun.sleep(20);
+    return showLatestDiscussion(pr.id)!;
+  };
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    startCodeReview(pr, repo);
+    const stopped = await settled();
+    expect(stopped.events.map((e) => e.kind)).toEqual(["user", "error"]);
+    expect(stopped.events[1]?.text).toStartWith("stranger, not you, wrote this pull request");
+    expect(stopped.approval).toMatchObject({ kind: "author", digest: headSha, status: "pending" });
+    expect(stopped.approval?.details.files.map((f) => f.path)).toEqual([".mcp.json"]);
+    expect(existsSync(join(bin, "ran"))).toBe(false);
+
+    ask(stopped.id, pr, "Why?");
+    const asked = await settled();
+    expect(asked.events.map((e) => e.kind)).toEqual(["user", "error", "user", "error"]);
+    expect(asked.approval?.id).toBe(stopped.approval!.id);
+    expect(existsSync(join(bin, "ran"))).toBe(false);
+
+    decide(stopped.approval!.id, true);
+    startCodeReview(pr, repo);
+    const reviewed = await settled();
+    expect(reviewed.id).not.toBe(stopped.id);
+    expect(reviewed.approval).toBeNull();
+    expect(reviewed.events.map((e) => e.kind)).toEqual(["user"]);
+    expect(existsSync(join(bin, "ran"))).toBe(true);
+  } finally {
+    process.env.PATH = path;
+  }
 });

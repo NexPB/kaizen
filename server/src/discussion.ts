@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { allowedEnv, lines, NO_PROJECT_CONFIG, openSession, toEvents, type Session, type StreamMessage } from "./agent.ts";
 import { loadAgentConfig } from "./agentconfig.ts";
+import { NeedsApprovalError, requireApproval } from "./approvals.ts";
+import { authorChange } from "./author.ts";
 import {
   appendDiscussionEvent,
   dataDir,
@@ -9,10 +11,11 @@ import {
   insertDiscussion,
   insertGitHubComment,
   latestDiscussion,
+  setDiscussionApproval,
   type StoredDiscussion,
 } from "./db.ts";
 import { ForkTail } from "./forks.ts";
-import { checkoutDetached, withoutGitHooks } from "./git.ts";
+import { checkoutDetached, fetchBase, headSha, withoutGitHooks } from "./git.ts";
 import { OutsideDiffError, permalink, postLineComment, postPullRequestComment } from "./github.ts";
 import type { Discussion, PullRequest, Repo } from "./types.ts";
 
@@ -62,7 +65,8 @@ export function showLatestDiscussion(prId: number): Discussion | null {
 }
 
 /**
- * Starts `/code-review` on the PR's head in a new discussion and returns it without waiting for the review.
+ * Starts `/code-review` on the PR's head in a new discussion and returns it without waiting for the review, which stops
+ * before the agent starts when the head commit, by an author other than the reviewer, needs the reviewer's approval.
  * Returns null while the agent replies in another discussion of the PR.
  */
 export function startCodeReview(pr: PullRequest, repo: Repo): Discussion | null {
@@ -138,6 +142,13 @@ async function reply(
   prompt: string,
   resume: boolean,
 ): Promise<void> {
+  const need = await authorChange(cwd, pr, await headSha(cwd), await fetchBase(cwd, pr.baseRef));
+  try {
+    requireApproval(pr.id, need);
+  } catch (e) {
+    if (e instanceof NeedsApprovalError) setDiscussionApproval(discussion.id, e.approval.id);
+    throw e;
+  }
   const loaded = await loadAgentConfig(pr.owner, pr.repo);
   const env = withoutGitHooks(allowedEnv(loaded.config.env));
   const session = await openSession(cwd, pr, loaded);

@@ -231,12 +231,12 @@ async function mirrorPullHead(clone: string, number: number): Promise<string> {
   return (await git(origin, ["rev-parse", "refs/heads/feat"])).trim();
 }
 
-/** Mirrors the clone's origin's `feat` to PR `number` of `o/<repo>` and stores the PR with that head. */
-async function openPullRequest(clone: string, repo: string, number: number): Promise<PullRequest> {
+/** Mirrors the clone's origin's `feat` to PR `number` of `o/<repo>` and stores the PR, by `author`, with that head. */
+async function openPullRequest(clone: string, repo: string, number: number, author = "a"): Promise<PullRequest> {
   const headSha = await mirrorPullHead(clone, number);
   return upsertPullRequest(`https://github.com/o/${repo}/pull/${number}`, { owner: "o", repo, number }, {
     title: "t",
-    author: "a",
+    author,
     state: "OPEN",
     isDraft: false,
     baseRef: "main",
@@ -737,4 +737,71 @@ test("the agent gets neither the server's other variables nor the clone's .env u
   expect(configured.env.get("KAIZEN_SECRET")).toBeUndefined();
   expect(configured.env.get("KAIZEN_WANTED")).toBe("wanted");
   expect(configured.dotenv).toBe("SECRET=1\n");
+});
+
+test("a round on another author's PR stops before mise until the reviewer approves its head, then asks for the mise config", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-author-gate-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  const marker = join(dir, "mise-ran");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, "package.json"), "{}\n");
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  const pushHead = async (files: Record<string, string>) => {
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
+    await git(clone, ["add", "."]);
+    await git(clone, ["commit", "-q", "-m", "head"]);
+    await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+    return headSha(clone);
+  };
+  const first = await pushHead({ "mise.toml": '[env]\n_.source = "./mark.sh"\n', "mark.sh": `touch ${marker}\n` });
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat > /dev/null\ntouch ${dir}/claude-ran\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    let pr = await openPullRequest(clone, "gate", nextNumber++, "stranger");
+    const repo = { owner: "o", repo: "gate", clonePath: clone, testCommand: null };
+    const round = () => {
+      if (listComments(pr.id).every((c) => c.runId !== null)) {
+        insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+      }
+      return finished(sendToAgent(pr, repo)!.id);
+    };
+    const setupSteps = (run: Awaited<ReturnType<typeof round>>) =>
+      run.events.filter((e) => e.kind === "setup").map((e) => e.text);
+
+    const byAuthor = await round();
+    expect(byAuthor.status).toBe("failed");
+    expect(setupSteps(byAuthor)).toEqual(["Check out feat", "Check your approval of stranger's head commit"]);
+    expect(byAuthor.error).toStartWith("stranger, not you, wrote this pull request");
+    expect(byAuthor.approval).toMatchObject({ kind: "author", digest: first, status: "pending" });
+    expect(byAuthor.approval?.details.files.map((f) => f.path)).toEqual(["mise.toml"]);
+    expect(existsSync(marker) || existsSync(join(dir, "claude-ran"))).toBe(false);
+
+    decide(byAuthor.approval!.id, true);
+    const byMise = await round();
+    expect(setupSteps(byMise).at(-1)).toBe("Compare the mise config with main");
+    expect(byMise.approval).toMatchObject({ kind: "mise-config", status: "pending" });
+    expect(existsSync(marker)).toBe(false);
+
+    decide(byMise.approval!.id, true);
+    const ran = await round();
+    expect(ran.status).toBe("succeeded");
+    expect(existsSync(marker) && existsSync(join(dir, "claude-ran"))).toBe(true);
+
+    const second = await pushHead({ "package.json": '{"scripts":{"test":"sh mark.sh"}}\n' });
+    pr = await openPullRequest(clone, "gate", pr.number, "stranger");
+    const asked = await round();
+    expect(asked.approval).toMatchObject({ kind: "author", digest: second, status: "pending" });
+    expect(asked.approval?.details).toMatchObject({ since: { sha: first, approved: true }, commits: 1 });
+    expect(asked.approval?.details.files.map((f) => f.path)).toEqual(["package.json"]);
+  } finally {
+    process.env.PATH = path;
+  }
 });
