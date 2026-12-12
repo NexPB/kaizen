@@ -1,0 +1,25 @@
+server/package.json
+  s_6975047785c805::t_293c4cb676c212 6-7
+web/src/App.tsx
+  s_6975047785c805::t_12841cdca0adfc 74
+web/src/Home.tsx
+  s_6975047785c805::t_293c4cb676c212 1,199,201-203,205-213,215,217-238
+notes/kaizen.md
+  s_6975047785c805::t_51de478882f451 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fcfc1d82d43712b14a7b143394f2fb3ee7800d55",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
