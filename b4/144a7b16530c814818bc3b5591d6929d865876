@@ -1,0 +1,25 @@
+server/src/git.ts
+  s_6975047785c805::t_680c3616a79c5c 148-156
+  s_6975047785c805::t_f9c90329abc634 140
+server/src/git.test.ts
+  s_6975047785c805::t_82b6b81611ca0b 6,49-52
+  s_6975047785c805::t_7372f05a0a17b0 53-54
+notes/kaizen.md
+  s_6975047785c805::t_88effa6bf0d7be 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4144a7b16530c814818bc3b5591d6929d865876",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
