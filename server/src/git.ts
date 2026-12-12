@@ -137,13 +137,21 @@ export async function seedIgnored(clonePath: string, worktreePath: string, signa
     const target = join(worktreePath, path);
     if (existsSync(target)) continue;
     await mkdir(dirname(target), { recursive: true });
-    // `-c` clones through APFS clonefile, so copies are near-free; it fails when the two paths sit on different volumes.
-    await exec(["cp", "-cR", join(clonePath, path), target], { signal }).catch(async (e) => {
+    await exec(copyCommand(join(clonePath, path), target), { signal }).catch(async (e) => {
       // A partial copy left in place would pass for a full one on the next seed.
       await rm(target, { recursive: true, force: true });
       throw e;
     });
   }
+}
+
+/** Returns the `cp` command that copies the folder or file `from` to `to` on `platform`, as a copy-on-write clone where it can. */
+export function copyCommand(from: string, to: string, platform: NodeJS.Platform = process.platform): string[] {
+  // macOS `-c` clones through APFS clonefile and fails across volumes; GNU `--reflink=auto` clones on btrfs or XFS and
+  // copies elsewhere, such as ext4; other `cp`s know neither flag.
+  if (platform === "darwin") return ["cp", "-cR", from, to];
+  if (platform === "linux") return ["cp", "-R", "--reflink=auto", from, to];
+  return ["cp", "-R", from, to];
 }
 
 export async function headSha(cwd: string): Promise<string> {

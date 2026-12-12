@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "./exec.ts";
-import { basePermissions, git, headSha, listCommits, seedIgnored, withoutGitHooks } from "./git.ts";
+import { basePermissions, copyCommand, git, headSha, listCommits, seedIgnored, withoutGitHooks } from "./git.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -44,6 +44,12 @@ test("a worktree gets the clone's ignored deps, builds and .env, and keeps what 
   expect(existsSync(join(wt, "node_modules/own"))).toBe(true);
   expect(existsSync(join(wt, "node_modules/clone"))).toBe(false);
   expect((await git(wt, ["status", "--porcelain"])).trim()).toBe("");
+});
+
+test("the seed clones with APFS clonefile on macOS and a reflink where the Linux file system has one", () => {
+  expect(copyCommand("/c/deps", "/w/deps", "darwin")).toEqual(["cp", "-cR", "/c/deps", "/w/deps"]);
+  expect(copyCommand("/c/deps", "/w/deps", "linux")).toEqual(["cp", "-R", "--reflink=auto", "/c/deps", "/w/deps"]);
+  expect(copyCommand("/c/deps", "/w/deps", "freebsd")).toEqual(["cp", "-R", "/c/deps", "/w/deps"]);
 });
 
 test("a run's commits list oldest first, each with its parent", async () => {
