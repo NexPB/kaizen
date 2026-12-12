@@ -1,5 +1,6 @@
 // GitHub forbids a leading, trailing or double hyphen only in new owner names, so legacy owners can have them.
-const OWNER = "[A-Za-z0-9-]{1,39}";
+// Enterprise Managed Users have `_` in their login, e.g. `octocat_acme`.
+const OWNER = "[A-Za-z0-9_-]{1,39}";
 const REPO = "(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}";
 const PR_URL = new RegExp(`^https://github\\.com/(${OWNER})/(${REPO})/pull/(\\d+)(?:[/?#].*)?$`);
 const REPO_NAME = new RegExp(`^${OWNER}/${REPO}$`);

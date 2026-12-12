@@ -10,6 +10,7 @@ test("parses a PR URL, with or without a tab, query or fragment after the number
   expect(parsePullRequestUrl("https://github.com/my-org/repo.js_v2-x/pull/3")).toEqual({ owner: "my-org", repo: "repo.js_v2-x", number: 3 });
   expect(parsePullRequestUrl("https://github.com/o/.github/pull/1")).toEqual({ owner: "o", repo: ".github", number: 1 });
   expect(parsePullRequestUrl("https://github.com/o/.../pull/1")).toEqual({ owner: "o", repo: "...", number: 1 });
+  expect(parsePullRequestUrl("https://github.com/octocat_acme/r/pull/1")).toEqual({ owner: "octocat_acme", repo: "r", number: 1 });
 });
 
 test("rejects a PR URL whose owner or repo could leave the API path", () => {
@@ -21,7 +22,6 @@ test("rejects a PR URL whose owner or repo could leave the API path", () => {
     "https://github.com/cli/../pull/1",
     "https://github.com/cli/./pull/1",
     "https://github.com/../cli/pull/1",
-    "https://github.com/c_l/cli/pull/1",
     "https://github.com/cli/c li/pull/1",
     `https://github.com/${"a".repeat(40)}/cli/pull/1`,
     `https://github.com/cli/${"a".repeat(101)}/pull/1`,
