@@ -1,0 +1,62 @@
+server/src/agent.test.ts
+  s_6975047785c805::t_7a0c62d6f273e9 690,742-767,769-798,800-807
+server/src/agent.ts
+  s_6975047785c805::t_5cecb4160d03eb 5,198,201,203-204,206
+  s_6975047785c805::t_81ba3ff66fe7f5 202
+server/src/author.test.ts
+  s_6975047785c805::t_1d40a90d40b9f9 7,205-209,211-212
+  s_6975047785c805::t_1153ac0b2601ed 59,121
+  s_6975047785c805::t_e459a6e8a99f32 137-139,144,193,210
+  s_6975047785c805::t_aeae2cb3267bdf 1-6,8-42,55-58,60-120,122-136,140-143,145-192,194-204,213
+server/src/testcheck.test.ts
+  s_6975047785c805::t_49f53b7aca2148 45-49,251-275
+  s_6975047785c805::t_1c5fab74dfeb32 276-280
+server/src/discussion.test.ts
+  s_6975047785c805::t_0043512b22c840 5,243-254,256-297
+  s_6975047785c805::t_fcb800e6d181e3 298
+server/src/test-preload.ts
+  s_6975047785c805::t_78dd55fc560c57 3,6
+  s_6975047785c805::t_641f968a2a8ce3 1-2,4-5,7-10
+web/src/Approval.tsx
+  s_6975047785c805::t_66ef8f597b4ef3 111-114
+  s_6975047785c805::t_b9967b88f49e8d 12,92-110,115-123,126,128,144
+server/src/types.ts
+  s_6975047785c805::t_adcaf8aff278b0 278-294
+  s_6975047785c805::t_43eeb95e70831a 361
+  s_6975047785c805::t_98d65518ab12cb 360
+server/src/db.ts
+  s_6975047785c805::t_d64a442815bd11 274,847-856,998-1005,1024,1061-1064
+  s_6975047785c805::t_b8316ec3cba5ec 1065
+server/bunfig.toml
+  s_6975047785c805::t_78dd55fc560c57 1-2
+server/src/author.ts
+  s_6975047785c805::t_487c72bebac861 28
+  s_6975047785c805::t_f5ecaca09711f2 31-34,40,42,51
+  s_6975047785c805::t_3f2f7f8846deb2 41,57-58
+  s_6975047785c805::t_e459a6e8a99f32 50
+  s_6975047785c805::t_8602cd69e23869 1-27,29-30,35-39,43-49,52-56,59-125
+web/src/Discussion.tsx
+  s_6975047785c805::t_964f19e588eabd 9,11,185,191-193,197-199,238-241,294-295
+  s_6975047785c805::t_f01bf7c48c9ed5 186-190
+  s_6975047785c805::t_dfb9eabb59b864 194-196
+server/src/testcheck.ts
+  s_6975047785c805::t_01df572911b862 6,20,85-86,122-124
+server/src/discussion.ts
+  s_6975047785c805::t_ce48c97895e7e2 4-5,14,18,68-69,145-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "05e1cee872d93eb0b18e98699603ad0506a48991",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
