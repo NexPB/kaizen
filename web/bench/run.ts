@@ -180,7 +180,7 @@ try {
       const page = await context.newPage()
       await page.route('**/api/**', (route) => {
         const path = new URL(route.request().url()).pathname
-        const body = path === '/api/prs/1' ? detail : path.endsWith('/worktree') ? '{"uncommitted":[]}' : '[]'
+        const body = path === '/api/prs/1' || path === '/api/prs/1/refresh' ? detail : path.endsWith('/worktree') ? '{"uncommitted":[]}' : '[]'
         return route.fulfill({ contentType: 'application/json', body })
       })
       await page.addInitScript(OBSERVE)

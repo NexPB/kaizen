@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
 import {
+  dataDir,
   deleteComment,
   getPullRequest,
   getPullRequestDiff,
@@ -28,6 +29,7 @@ import { ask, commentOnGitHub, DiscussionError, showDiscussion, showLatestDiscus
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { groupingState, startGrouping } from "./grouping.ts";
+import { guarded, refuse, writeToken } from "./guard.ts";
 import {
   canonicalUrl,
   fetchDashboard,
@@ -54,6 +56,7 @@ import type {
 } from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
+const token = writeToken(dataDir);
 
 function error(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
@@ -117,10 +120,46 @@ async function review(action: () => Promise<unknown>): Promise<Response> {
   }
 }
 
+/** Serves PR `id` from the last fetch, or fetches it from GitHub first when `refresh` is set or it was never fetched. */
+async function showPullRequest(id: number, refresh: boolean): Promise<Response> {
+  let pr = getPullRequest(id);
+  if (!pr) return error(404, "Pull request not found");
+  let diff = getPullRequestDiff(id);
+  const cached = diff !== null && !refresh;
+  if (!cached) {
+    try {
+      const [meta, fetched] = await Promise.all([
+        fetchPullRequestMeta(pr),
+        diff === null ? fetchPullRequestDiff(pr) : null,
+      ]);
+      pr = upsertPullRequest(pr.url, pr, meta);
+      diff = fetched ?? getPullRequestDiff(id) ?? (await fetchPullRequestDiff(pr));
+      savePullRequestDiff(id, diff);
+    } catch (e) {
+      return error(502, (e as Error).message);
+    }
+  }
+  const files = parseUnifiedDiff(diff!);
+  startTriage(pr, files, { retry: refresh });
+  const repo = getRepo(pr.owner, pr.repo);
+  return Response.json({
+    pr,
+    files,
+    comments: listComments(id),
+    repo,
+    runs: listRuns(id),
+    viewed: listViewed(id),
+    triage: triageState(id),
+    grouping: groupingState(id),
+    testCheck: testCheckState(pr, repo),
+    cached,
+  } satisfies PullRequestDetail);
+}
+
 const server = Bun.serve({
   port,
   hostname: "127.0.0.1",
-  routes: {
+  routes: guarded({
     "/api/prs": {
       GET: async (req) => {
         const params = new URL(req.url).searchParams;
@@ -170,42 +209,10 @@ const server = Bun.serve({
       },
     },
     "/api/prs/:id": {
-      GET: async (req) => {
-        const id = Number(req.params.id);
-        let pr = getPullRequest(id);
-        if (!pr) return error(404, "Pull request not found");
-        let diff = getPullRequestDiff(id);
-        const refresh = new URL(req.url).searchParams.has("refresh");
-        const cached = diff !== null && !refresh;
-        if (!cached) {
-          try {
-            const [meta, fetched] = await Promise.all([
-              fetchPullRequestMeta(pr),
-              diff === null ? fetchPullRequestDiff(pr) : null,
-            ]);
-            pr = upsertPullRequest(pr.url, pr, meta);
-            diff = fetched ?? getPullRequestDiff(id) ?? (await fetchPullRequestDiff(pr));
-            savePullRequestDiff(id, diff);
-          } catch (e) {
-            return error(502, (e as Error).message);
-          }
-        }
-        const files = parseUnifiedDiff(diff!);
-        startTriage(pr, files, { retry: refresh });
-        const repo = getRepo(pr.owner, pr.repo);
-        return Response.json({
-          pr,
-          files,
-          comments: listComments(id),
-          repo,
-          runs: listRuns(id),
-          viewed: listViewed(id),
-          triage: triageState(id),
-          grouping: groupingState(id),
-          testCheck: testCheckState(pr, repo),
-          cached,
-        } satisfies PullRequestDetail);
-      },
+      GET: (req) => showPullRequest(Number(req.params.id), false),
+    },
+    "/api/prs/:id/refresh": {
+      POST: (req) => showPullRequest(Number(req.params.id), true),
     },
     "/api/prs/:id/archived": {
       PUT: async (req) => {
@@ -515,8 +522,8 @@ const server = Bun.serve({
         return repo ? Response.json(repo) : error(404, "No local clone set");
       },
     },
-  },
-  fetch: () => error(404, "Not found"),
+  }, token),
+  fetch: (req, server) => refuse(req, server.port!, token) ?? error(404, "Not found"),
 });
 
 console.log(`kaizen server on ${server.url}`);

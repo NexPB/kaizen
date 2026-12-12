@@ -47,8 +47,10 @@ export const api = {
     request<PullRequest>(`/prs/${id}/archived`, { method: 'PUT', body: JSON.stringify({ archived }) }),
   addPullRequest: (url: string) =>
     request<PullRequest>('/prs', { method: 'POST', body: JSON.stringify({ url }) }),
-  /** Without `refresh`, answers from the last fetch when there is one, without asking GitHub. */
-  getPullRequest: (id: number, refresh = false) => request<PullRequestDetail>(`/prs/${id}${refresh ? '?refresh' : ''}`),
+  /** Answers from the last fetch when there is one, without asking GitHub. */
+  getPullRequest: (id: number) => request<PullRequestDetail>(`/prs/${id}`),
+  /** Fetches the PR from GitHub and retries a failed triage. */
+  refreshPullRequest: (id: number) => request<PullRequestDetail>(`/prs/${id}/refresh`, { method: 'POST' }),
   /** `commitSha` places the comment's lines on that commit of the PR instead of on its head. */
   addComment: (prId: number, comment: NewReviewComment, commitSha?: string) =>
     request<ReviewComment>(`/prs/${prId}/comments`, {

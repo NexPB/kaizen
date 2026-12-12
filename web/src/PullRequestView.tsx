@@ -131,7 +131,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         setViewed(d.viewed)
         if (d.runs.length === 0 && location.hash === `#/prs/${id}`) location.replace(`#/prs/${id}/files`)
         if (d.cached) {
-          api.getPullRequest(id, true).then(
+          api.refreshPullRequest(id).then(
             (fresh) => current && showPullRequest(fresh),
             (e: Error) =>
               current && toast(`GitHub did not answer, so this is the pull request as Kaizen last fetched it. ${e.message}`, 'attention'),
@@ -201,7 +201,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   }, [id, loadWorktree, applyRuns])
 
   const reload = useCallback(() => {
-    api.getPullRequest(id, true).then((d) => {
+    api.refreshPullRequest(id).then((d) => {
       setDetail(d)
       setComments(d.comments)
       applyRuns(d.runs)
