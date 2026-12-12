@@ -2,9 +2,11 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
+import { decide } from "./approvals.ts";
 import {
   dataDir,
   deleteComment,
+  getApproval,
   getPullRequest,
   getPullRequestDiff,
   getRepo,
@@ -154,6 +156,12 @@ async function showPullRequest(id: number, refresh: boolean): Promise<Response> 
     testCheck: testCheckState(pr, repo),
     cached,
   } satisfies PullRequestDetail);
+}
+
+function decideRoute(id: number, approved: boolean): Response {
+  const approval = decide(id, approved);
+  if (approval) return Response.json(approval);
+  return getApproval(id) ? error(409, "This request is already decided") : error(404, "Approval request not found");
 }
 
 const server = Bun.serve({
@@ -497,6 +505,12 @@ const server = Bun.serve({
         if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
         return review(() => replyOnGitHub(Number(req.params.id), Number(req.params.commentId), body.trim()));
       },
+    },
+    "/api/approvals/:id/approve": {
+      POST: (req) => decideRoute(Number(req.params.id), true),
+    },
+    "/api/approvals/:id/decline": {
+      POST: (req) => decideRoute(Number(req.params.id), false),
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {

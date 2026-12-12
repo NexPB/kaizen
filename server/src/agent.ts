@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
+import { NeedsApprovalError, requireApproval } from "./approvals.ts";
 import {
   appendRunEvent,
   dataDir,
@@ -8,6 +9,7 @@ import {
   listRuns,
   recordReplies,
   releaseComments,
+  setRunApproval,
   setRunStartSha,
   startRun,
   STOPPED,
@@ -16,6 +18,7 @@ import { exec } from "./exec.ts";
 import {
   basePermissions,
   DivergedError,
+  fetchBase,
   headSha,
   listCommits,
   prepareWorktree,
@@ -23,6 +26,7 @@ import {
   seedIgnored,
   withoutGitHooks,
 } from "./git.ts";
+import { miseConfigChange } from "./mise.ts";
 import { basePlugin } from "./plugin.ts";
 import type {
   AgentReport,
@@ -144,6 +148,8 @@ async function execute(
         await resetWorktree(run.worktreePath, `origin/${pr.headRef}`, signal);
       },
     );
+    setup(`Compare the mise config with ${pr.baseRef}`);
+    requireApproval(pr.id, await miseConfigChange(run.worktreePath, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
     setup("Copy ignored dependencies from the clone");
     await seedIgnored(repo.clonePath, run.worktreePath, signal);
     const startSha = await headSha(run.worktreePath);
@@ -179,6 +185,7 @@ async function execute(
       fail(outcome.error);
     }
   } catch (e) {
+    if (e instanceof NeedsApprovalError) setRunApproval(run.id, e.approval.id);
     releaseComments(run.id);
     finishRun(run.id, { status: "failed", endSha: null, result: null, error: signal.aborted ? STOPPED : (e as Error).message });
   }
@@ -307,6 +314,7 @@ function checkEntry(
 
 /**
  * Installs the tools mise pins for `cwd` and returns the environment `mise env` gives there, for the agent to run in.
+ * Trusts the mise config in `cwd`: call it only after `miseConfigChange` found none or the reviewer approved it.
  * Throws with mise's error when an install or the config fails.
  */
 export async function agentEnv(cwd: string, signal?: AbortSignal): Promise<Record<string, string>> {

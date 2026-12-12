@@ -250,8 +250,46 @@ export type CommentReply = {
 /** A reply as the agent reports it, before the reviewer can post it. */
 export type AgentReport = Omit<CommentReply, "githubReplyUrl">;
 
-/** `commits` lists the run's commits oldest first, read from its worktree. */
-export type AgentRunDetail = AgentRun & { events: RunEvent[]; commits: RunCommit[]; replies: CommentReply[] };
+/**
+ * `commits` lists the run's commits oldest first, read from its worktree.
+ * `approval` is the request that stopped the run before it could go on, null on any other run.
+ */
+export type AgentRunDetail = AgentRun & {
+  events: RunEvent[];
+  commits: RunCommit[];
+  replies: CommentReply[];
+  approval: Approval | null;
+};
+
+/** A file that differs from the base branch's; `patch` is the diff's hunks, from its first `@@` line. */
+export type ChangedFile = { path: string; status: "added" | "deleted" | "modified"; patch: string };
+
+/** What the reviewer is shown for each kind of approval. */
+export type ApprovalDetails = {
+  /** The checkout's mise config files that differ from those on `baseRef`. */
+  "mise-config": { baseRef: string; files: ChangedFile[] };
+};
+
+export type ApprovalKind = keyof ApprovalDetails;
+
+export type ApprovalStatus = "pending" | "approved" | "declined";
+
+/**
+ * The reviewer's decision on content of `kind` in a PR, which an action must not use until it is approved.
+ * `digest` names that exact content: a change to it needs a new approval. `decidedAt` is null while pending.
+ */
+export type Approval = {
+  [K in ApprovalKind]: {
+    id: number;
+    prId: number;
+    kind: K;
+    digest: string;
+    details: ApprovalDetails[K];
+    status: ApprovalStatus;
+    requestedAt: string;
+    decidedAt: string | null;
+  };
+}[ApprovalKind];
 
 /** The PR's agent worktree. `uncommitted` lists paths whose changes no commit holds; empty when no worktree exists. */
 export type Worktree = { uncommitted: string[] };
@@ -346,4 +384,6 @@ export type TestCheck = {
   hunks: HunkCheck[];
   /** The changed source files' coverage, keyed by path; empty when the check measured none. */
   coverage: Record<string, FileCoverage>;
+  /** The request that stopped the last check before it ran anything, null otherwise. */
+  approval: Approval | null;
 };

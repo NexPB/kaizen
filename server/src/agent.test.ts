@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
+import { decide } from "./approvals.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
 import { exec } from "./exec.ts";
 import { git, headSha } from "./git.ts";
@@ -185,7 +186,7 @@ async function send(headRef: string, files: Record<string, string>) {
   for (const [path, text] of Object.entries(files)) writeFileSync(join(clone, path), text);
   await git(clone, ["add", "."]);
   await git(clone, ["commit", "-q", "-m", "base"]);
-  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/feat"]);
 
   const number = nextNumber++;
   const pr = upsertPullRequest(
@@ -219,6 +220,7 @@ test("each setup step is logged as it starts, and a run that fails in setup ends
   expect(mise.status).toBe("failed");
   expect(mise.events.map((e) => [e.kind, e.text])).toEqual([
     ["setup", "Check out feat"],
+    ["setup", "Compare the mise config with main"],
     ["setup", "Copy ignored dependencies from the clone"],
     ["setup", "Install tools with mise"],
   ]);
@@ -310,7 +312,7 @@ exit 1
     expect(reset.events.map((e) => e.text).slice(0, 3)).toEqual([
       "Check out feat",
       "Reset to feat, which was rewritten on GitHub",
-      "Copy ignored dependencies from the clone",
+      "Compare the mise config with main",
     ]);
     expect(reset.startSha).toBe(rewritten);
   } finally {
@@ -492,5 +494,74 @@ test("an agent config that is not JSON fails the run, naming the file", async ()
     expect(done.error).toStartWith(`${config} is not a valid Kaizen agent config: `);
   } finally {
     rmSync(config);
+  }
+});
+
+test("a round stops before mise on a mise config that differs from the base, until the reviewer approves that content", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-gate-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  const marker = join(dir, "mise-ran");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, "mise.toml"), '[env]\nA = "1"\n');
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  const pushHead = async (source: string) => {
+    writeFileSync(join(clone, "mise.toml"), source);
+    writeFileSync(join(clone, "mark.sh"), `touch ${marker}\n`);
+    await git(clone, ["add", "."]);
+    await git(clone, ["commit", "-q", "-m", "head"]);
+    await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  };
+  await pushHead('[env]\n_.source = "./mark.sh"\n');
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\ncat > /dev/null\n");
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const number = nextNumber++;
+    const pr = upsertPullRequest(
+      `https://github.com/o/gate/pull/${number}`,
+      { owner: "o", repo: "gate", number },
+      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+    );
+    const repo = { owner: "o", repo: "gate", clonePath: clone, testCommand: null };
+    const round = () => {
+      if (listComments(pr.id).every((c) => c.runId !== null)) {
+        insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+      }
+      return finished(sendToAgent(pr, repo)!.id);
+    };
+
+    const stopped = await round();
+    expect(stopped.status).toBe("failed");
+    expect(stopped.events.at(-1)?.text).toBe("Compare the mise config with main");
+    expect(stopped.error).toStartWith("The mise config differs from main (mise.toml)");
+    expect(stopped.approval).toMatchObject({ kind: "mise-config", status: "pending" });
+    expect(stopped.approval?.details.files.map((f) => f.path)).toEqual(["mise.toml"]);
+    expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
+    expect(existsSync(marker)).toBe(false);
+
+    expect(decide(stopped.approval!.id, true)?.status).toBe("approved");
+    const approved = await round();
+    expect(approved.status).toBe("succeeded");
+    expect(approved.approval).toBeNull();
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    await pushHead('[env]\n_.source = "./mark.sh"\nB = "2"\n');
+    const changed = await round();
+    expect(changed.approval?.id).not.toBe(stopped.approval!.id);
+    expect(decide(changed.approval!.id, false)?.status).toBe("declined");
+    const declined = await round();
+    expect(declined.status).toBe("failed");
+    expect(declined.approval).toMatchObject({ id: changed.approval!.id, status: "pending" });
+    expect(existsSync(marker)).toBe(false);
+  } finally {
+    process.env.PATH = path;
   }
 });

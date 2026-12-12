@@ -7,6 +7,10 @@ import type {
   AgentRun,
   AgentReport,
   AgentRunDetail,
+  Approval,
+  ApprovalDetails,
+  ApprovalKind,
+  ApprovalStatus,
   CommentReply,
   Discussion,
   DiscussionEvent,
@@ -245,6 +249,23 @@ db.run(`
     PRIMARY KEY (pr_id, head_sha, path)
   )
 `);
+
+// The reviewer's decisions on PR content that an action runs; `details` is JSON. `kind` has no CHECK, so a new kind
+// needs no table rebuild.
+db.run(`
+  CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    details TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined')),
+    requested_at TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_at TEXT,
+    UNIQUE (pr_id, kind, digest)
+  )
+`);
+addColumn("agent_runs", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -665,6 +686,7 @@ type RunRow = {
   error: string | null;
   started_at: string;
   finished_at: string | null;
+  approval_id: number | null;
 };
 
 function toRun(row: RunRow): AgentRun {
@@ -733,7 +755,76 @@ export function getRunDetail(id: number): Omit<AgentRunDetail, "commits"> | null
   const events = db
     .query<RunEvent, [number]>("SELECT seq, kind, text, at FROM agent_run_events WHERE run_id = ? ORDER BY seq")
     .all(id);
-  return { ...toRun(row), events, replies: listReplies(id) };
+  const approval = row.approval_id === null ? null : getApproval(row.approval_id);
+  return { ...toRun(row), events, replies: listReplies(id), approval };
+}
+
+/** Links run `id` to the approval request that stopped it. */
+export function setRunApproval(id: number, approvalId: number): void {
+  db.run("UPDATE agent_runs SET approval_id = ? WHERE id = ?", [approvalId, id]);
+}
+
+type ApprovalRow = {
+  id: number;
+  pr_id: number;
+  kind: ApprovalKind;
+  digest: string;
+  details: string;
+  status: ApprovalStatus;
+  requested_at: string;
+  decided_at: string | null;
+};
+
+function toApproval(row: ApprovalRow): Approval {
+  return {
+    id: row.id,
+    prId: row.pr_id,
+    kind: row.kind,
+    digest: row.digest,
+    details: JSON.parse(row.details),
+    status: row.status,
+    requestedAt: row.requested_at,
+    decidedAt: row.decided_at,
+  } as Approval;
+}
+
+export function getApproval(id: number): Approval | null {
+  const row = db.query<ApprovalRow, [number]>("SELECT * FROM approvals WHERE id = ?").get(id);
+  return row ? toApproval(row) : null;
+}
+
+/**
+ * Returns the PR's approval of `kind` for `digest`. Unless it is approved, records it as pending with `details`,
+ * which asks again after a decline.
+ */
+export function requestApproval<K extends ApprovalKind>(
+  prId: number,
+  kind: K,
+  digest: string,
+  details: ApprovalDetails[K],
+): Approval {
+  const row = db
+    .query<ApprovalRow, Params>(`
+      INSERT INTO approvals (pr_id, kind, digest, details, status) VALUES ($prId, $kind, $digest, $details, 'pending')
+      ON CONFLICT (pr_id, kind, digest) DO UPDATE SET
+        details = CASE WHEN status = 'approved' THEN details ELSE excluded.details END,
+        requested_at = CASE WHEN status = 'approved' THEN requested_at ELSE datetime('now') END,
+        decided_at = CASE WHEN status = 'approved' THEN decided_at END,
+        status = CASE WHEN status = 'approved' THEN status ELSE 'pending' END
+      RETURNING *
+    `)
+    .get({ prId, kind, digest, details: JSON.stringify(details) });
+  return toApproval(row!);
+}
+
+/** Approves or declines a pending request; null when no request with `id` is pending. */
+export function decideApproval(id: number, status: Exclude<ApprovalStatus, "pending">): Approval | null {
+  const row = db
+    .query<ApprovalRow, [string, number]>(
+      "UPDATE approvals SET status = ?, decided_at = datetime('now') WHERE id = ? AND status = 'pending' RETURNING *",
+    )
+    .get(status, id);
+  return row ? toApproval(row) : null;
 }
 
 type ReplyRow = { comment_id: number; action: ReplyAction; reason: string; commits: string; github_reply_url: string | null };

@@ -1,4 +1,4 @@
-import type { AgentRun, AgentRunDetail, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
+import type { AgentRun, AgentRunDetail, Approval, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
 import {
   CheckCircleFillIcon,
   ChevronRightIcon,
@@ -9,6 +9,7 @@ import {
   HubotIcon,
   IterationsIcon,
   RepoPushIcon,
+  ShieldIcon,
   StopIcon,
   ToolsIcon,
   TrashIcon,
@@ -16,6 +17,7 @@ import {
 } from '@primer/octicons-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
+import { ApprovalRequest } from './Approval.tsx'
 import { CommentBox, type GitHubReply } from './Comment.tsx'
 import { GitHubReplies } from './GitHubReplies.tsx'
 import { hasCommits, tipRunId } from './runs.ts'
@@ -31,6 +33,7 @@ import { duration, timeAgo } from './time.ts'
  * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
  * `githubReplyOf` lets the reviewer post the agent's reply to a comment on its GitHub thread.
  * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
+ * `onApproved` sends the pending comments again after the reviewer approves what stopped the latest round.
  */
 type Props = {
   prId: number
@@ -46,11 +49,12 @@ type Props = {
   onRepliedOnGitHub: (reply: CommentReply) => void
   githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
+  onApproved: () => void
 }
 
 export function Rounds(props: Props) {
   const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { onRepliedOnGitHub, githubReplyOf, onFollowUp } = props
+  const { onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
@@ -85,6 +89,7 @@ export function Rounds(props: Props) {
           onRepliedOnGitHub={onRepliedOnGitHub}
           githubReplyOf={githubReplyOf}
           onFollowUp={onFollowUp}
+          onApproved={run.id === runs[0]?.id ? onApproved : null}
         />
       ))}
       {showPending && (
@@ -128,13 +133,17 @@ type RoundProps = {
   onRepliedOnGitHub: (reply: CommentReply) => void
   githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
+  /** Set on the latest round only, which alone shows the request that stopped it. */
+  onApproved: (() => void) | null
 }
 
 function Round(props: RoundProps) {
   const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub } = props
-  const { githubReplyOf, onFollowUp } = props
+  const { githubReplyOf, onFollowUp, onApproved } = props
   const detail = useRunDetail(run, onFinished)
-  const shown = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [] }
+  const [decided, setDecided] = useState<Approval | null>(null)
+  const fetched = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [], approval: null }
+  const shown = decided && decided.id === fetched.approval?.id ? { ...fetched, approval: decided } : fetched
   const setup = shown.events.filter((e) => e.kind === 'setup')
   const refused = new Set(shown.events.filter((e) => e.kind === 'refused').map((e) => e.text))
   const steps = shown.events.filter((e) => e.kind === 'tool' || (e.kind === 'text' && e.text !== shown.result))
@@ -184,6 +193,19 @@ function Round(props: RoundProps) {
               status={inSetup ? shown.status : 'succeeded'}
               error={inSetup ? shown.error : null}
               endedAt={shown.events.find((e) => e.kind !== 'setup')?.at ?? shown.finishedAt}
+              approval={inSetup ? shown.approval : null}
+              request={
+                inSetup && shown.approval && onApproved ? (
+                  <ApprovalRequest
+                    approval={shown.approval}
+                    reason={shown.error}
+                    onDecided={(a) => {
+                      setDecided(a)
+                      if (a.status === 'approved') onApproved()
+                    }}
+                  />
+                ) : null
+              }
             />
           </TimelineItem>
         )}
@@ -245,10 +267,18 @@ function Round(props: RoundProps) {
 /**
  * `status` is the setup's own: running or failed at its last step, else succeeded.
  * `endedAt` is when the last step ended, null while it runs.
+ * `approval` is the request the last step stopped on, and `request` shows it in place of the step's error.
  */
-type SetupProps = { steps: RunEvent[]; status: AgentRun['status']; error: string | null; endedAt: string | null }
+type SetupProps = {
+  steps: RunEvent[]
+  status: AgentRun['status']
+  error: string | null
+  endedAt: string | null
+  approval: Approval | null
+  request: ReactNode
+}
 
-function Setup({ steps, status, error, endedAt }: SetupProps) {
+function Setup({ steps, status, error, endedAt, approval, request }: SetupProps) {
   const last = steps.length - 1
   return (
     <>
@@ -257,9 +287,12 @@ function Setup({ steps, status, error, endedAt }: SetupProps) {
         <span>
           {status === 'running' && 'is preparing the worktree'}
           {status === 'succeeded' && 'prepared the worktree'}
-          {status === 'failed' && 'could not prepare the worktree'}
+          {status === 'failed' && (approval ? 'stopped before it ran mise' : 'could not prepare the worktree')}
         </span>
-        {status !== 'succeeded' && <RunStatus status={status} />}
+        {approval?.status === 'pending' && <span className="label label-attention">Needs approval</span>}
+        {approval?.status === 'approved' && <span className="label label-success">Approved</span>}
+        {approval?.status === 'declined' && <span className="label">Declined</span>}
+        {!approval && status !== 'succeeded' && <RunStatus status={status} />}
       </div>
       <details className="steps" open={status !== 'succeeded'}>
         <summary>
@@ -268,22 +301,24 @@ function Setup({ steps, status, error, endedAt }: SetupProps) {
         </summary>
         <ol className="checks">
           {steps.map((step, i) => {
-            const state = i < last ? 'succeeded' : status
+            const state = i < last ? 'succeeded' : status === 'failed' && approval ? 'approval' : status
             return (
               <li key={step.seq} className={`check check-${state}`}>
                 {state === 'succeeded' && <CheckCircleFillIcon size={16} aria-label="Done" />}
                 {state === 'running' && <DotFillIcon size={16} aria-label="In progress" />}
                 {state === 'failed' && <XCircleFillIcon size={16} aria-label="Failed" />}
+                {state === 'approval' && <ShieldIcon size={16} aria-label="Stopped for your approval" />}
                 <span>{step.text}</span>
                 {step.at && (
                   <span className="check-duration">{duration(step.at, steps[i + 1]?.at ?? endedAt ?? undefined)}</span>
                 )}
-                {state === 'failed' && error && <p className="check-error">{error}</p>}
+                {state !== 'succeeded' && state !== 'running' && error && !request && <p className="check-error">{error}</p>}
               </li>
             )
           })}
         </ol>
       </details>
+      {request}
       {status === 'failed' && <p className="round-note">The comments went back to pending, so you can send them again.</p>}
     </>
   )

@@ -28,9 +28,7 @@ export function withoutGitHooks(env: Record<string, string | undefined>): Record
  * Returns null when that file is missing, is not JSON or has no `permissions` object.
  */
 export async function basePermissions(cwd: string, baseRef: string, signal?: AbortSignal): Promise<string | null> {
-  const ref = `refs/remotes/origin/${baseRef}`;
-  // On a failed fetch the last fetched base still holds only the base branch's content.
-  await git(cwd, ["fetch", "origin", `+refs/heads/${baseRef}:${ref}`], signal).catch(() => {});
+  const ref = await fetchBase(cwd, baseRef, signal);
   try {
     const { permissions } = JSON.parse(await git(cwd, ["show", `${ref}:.claude/settings.json`], signal));
     if (typeof permissions !== "object" || permissions === null || Array.isArray(permissions)) return null;
@@ -38,6 +36,18 @@ export async function basePermissions(cwd: string, baseRef: string, signal?: Abo
   } catch {
     return null;
   }
+}
+
+/** Fetches `baseRef` from origin and returns the ref that holds it. A failed fetch leaves the ref as it was. */
+export async function fetchBase(cwd: string, baseRef: string, signal?: AbortSignal): Promise<string> {
+  const ref = baseRefOf(baseRef);
+  // On a failed fetch the last fetched base still holds only the base branch's content.
+  await git(cwd, ["fetch", "origin", `+refs/heads/${baseRef}:${ref}`], signal).catch(() => {});
+  return ref;
+}
+
+export function baseRefOf(baseRef: string): string {
+  return `refs/remotes/origin/${baseRef}`;
 }
 
 const REMOTE = /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/;

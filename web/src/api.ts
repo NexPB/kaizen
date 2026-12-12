@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentRunDetail,
+  Approval,
   CommentReply,
   CommitDetail,
   Dashboard,
@@ -109,6 +110,9 @@ export const api = {
   /** `testCommand` null infers the command from the repo's files. */
   setTestCommand: (owner: string, repo: string, testCommand: string | null) =>
     request<Repo>(`/repos/${owner}/${repo}/test-command`, { method: 'PUT', body: JSON.stringify({ testCommand }) }),
+  /** Trusts exactly the content approval `id` names on its pull request; the action that asked does not rerun by itself. */
+  approve: (id: number) => request<Approval>(`/approvals/${id}/approve`, { method: 'POST' }),
+  decline: (id: number) => request<Approval>(`/approvals/${id}/decline`, { method: 'POST' }),
   getCommit: (prId: number, sha: string) => request<CommitDetail>(`/prs/${prId}/commits/${sha}`),
   addCommitComment: (prId: number, sha: string, comment: NewReviewComment) =>
     request<ReviewComment>(`/prs/${prId}/commits/${sha}/comments`, {

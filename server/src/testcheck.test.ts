@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decide } from "./approvals.ts";
 import { savePullRequestDiff, upsertPullRequest } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { diffRange, git, headSha } from "./git.ts";
@@ -50,6 +51,7 @@ async function pullRequest(main: Record<string, string>, feat: Record<string, st
   write(clone, main);
   await git(clone, ["add", "."]);
   await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
   const base = await headSha(clone);
   write(clone, feat);
   await git(clone, ["add", "."]);
@@ -168,6 +170,32 @@ test("a stopped check ends at once and keeps the hunks it checked", async () => 
 
   expect(Date.now() - started).toBeLessThan(2000);
   expect(check.error).toBe("You stopped the check");
+}, 30_000);
+
+test("a check stops before mise on a mise config that differs from the base, and runs once it is approved", async () => {
+  const marker = join(mkdtempSync(join(tmpdir(), "kaizen-marker-")), "mise-ran");
+  const { pr, repo } = await pullRequest(
+    { "mise.toml": '[env]\nA = "1"\n', "a.sh": "a\n" },
+    { "mise.toml": '[env]\n_.source = "./mark.sh"\n', "mark.sh": `touch ${marker}\n`, "a.sh": "b\n" },
+    "true",
+  );
+  startTestCheck(pr, repo);
+
+  const stopped = await settled(pr);
+
+  expect(stopped.error).toStartWith("The mise config differs from main (mise.toml)");
+  expect(stopped.approval).toMatchObject({ kind: "mise-config", status: "pending" });
+  expect(stopped.hunks).toEqual([]);
+  expect(existsSync(marker)).toBe(false);
+
+  decide(stopped.approval!.id, true);
+  expect(testCheckState(pr, null).approval?.status).toBe("approved");
+  startTestCheck(pr, repo);
+  const ran = await settled(pr);
+
+  expect(ran.error).toBeNull();
+  expect(ran.approval).toBeNull();
+  expect(existsSync(marker)).toBe(true);
 }, 30_000);
 
 test("undoes one hunk alone, keeping a renamed file's new name", async () => {

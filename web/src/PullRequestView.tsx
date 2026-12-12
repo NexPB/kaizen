@@ -454,6 +454,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onRepliedOnGitHub={repliedOnGitHub}
           githubReplyOf={githubReplyOf}
           onFollowUp={followUp}
+          onApproved={send}
         />
       ) : tab === 'discussion' ? (
         <Discussion
@@ -535,6 +536,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
               check: testCheck.check,
               onStart: testCheck.start,
               onStop: testCheck.stop,
+              onReload: testCheck.reload,
               onCommand: saveTestCommand,
             }
           }

@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { agentEnv } from "./agent.ts";
+import { NeedsApprovalError, requireApproval } from "./approvals.ts";
 import {
   clearHunkChecks,
   dataDir,
+  getApproval,
   getPullRequestDiff,
   listCoverage,
   listHunkChecks,
@@ -13,8 +15,9 @@ import {
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { exec } from "./exec.ts";
-import { checkoutDetached, resetWorktree, seedIgnored } from "./git.ts";
-import type { FailedTest, FileCoverage, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
+import { checkoutDetached, fetchBase, resetWorktree, seedIgnored } from "./git.ts";
+import { miseConfigChange } from "./mise.ts";
+import type { Approval, FailedTest, FileCoverage, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
 
 const TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_LINES = 60;
@@ -25,6 +28,7 @@ type Progress = {
   done: number;
   total: number;
   error: string | null;
+  approval: Approval | null;
   stop: AbortController | null;
 };
 const progress = new Map<number, Progress>();
@@ -60,6 +64,7 @@ export function testCheckState(pr: PullRequest, repo: Repo | null): TestCheck {
     error: p?.error ?? null,
     hunks: listHunkChecks(pr.id, pr.headSha),
     coverage: listCoverage(pr.id, pr.headSha),
+    approval: p?.approval ? getApproval(p.approval.id) : null,
   };
 }
 
@@ -75,7 +80,8 @@ export function stopTestCheck(prId: number): boolean {
  * the head, runs the repo's tests, and records which fail. When the command ends in `mix test`, each test file first
  * runs alone with coverage, and a hunk's run takes only the test files that run its added lines; a hunk that no test
  * file runs is recorded as `missed` without a run. Skips test files, docs, binary files and files the triage agent
- * checked off. Returns false while a check runs on the PR or when the repo has no test command.
+ * checked off. Stops before it runs anything when the checkout's mise config needs the reviewer's approval.
+ * Returns false while a check runs on the PR or when the repo has no test command.
  */
 export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
   const command = testCommandOf(repo);
@@ -86,12 +92,13 @@ export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
     .filter((f) => !f.binary && !isTestPath(f.path) && !DOCS.test(f.path) && !skipped.has(f.digest))
     .flatMap((f) => splitHunks(f.patch).map((_, i) => ({ file: f, index: i })));
   const stop = new AbortController();
-  const state: Progress = { measured: 0, files: 0, done: 0, total: hunks.length, error: null, stop };
+  const state: Progress = { measured: 0, files: 0, done: 0, total: hunks.length, error: null, approval: null, stop };
   progress.set(pr.id, state);
   clearHunkChecks(pr.id, pr.headSha);
   void checkHunks(pr, repo, command, hunks, state, stop.signal)
     .catch((e: Error) => {
       state.error = stop.signal.aborted ? "You stopped the check" : e.message;
+      if (e instanceof NeedsApprovalError) state.approval = e.approval;
     })
     .finally(() => {
       state.stop = null;
@@ -109,6 +116,7 @@ async function checkHunks(
 ): Promise<void> {
   const cwd = checkPathFor(pr);
   await checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha, signal);
+  requireApproval(pr.id, await miseConfigChange(cwd, await fetchBase(repo.clonePath, pr.baseRef, signal), signal));
   await seedIgnored(repo.clonePath, cwd, signal);
   const env = await agentEnv(cwd, signal);
   // A PR that adds a dependency needs it fetched, since the clone's seeded `deps` lack it.

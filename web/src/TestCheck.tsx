@@ -3,6 +3,7 @@ import type { Hunk } from '@pierre/diffs'
 import { AlertIcon, BeakerIcon, CheckCircleIcon, PackageIcon, StopIcon, XCircleIcon } from '@primer/octicons-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api } from './api.ts'
+import { ApprovalRequest } from './Approval.tsx'
 import { toast } from './toast.ts'
 
 /**
@@ -48,7 +49,22 @@ export type TestCheckProps = {
   check: TestCheck
   onStart: () => void
   onStop: () => void
+  onReload: () => void
   onCommand: (command: string | null) => Promise<void>
+}
+
+/** The request that stopped the last check, which runs the check again once approved. */
+export function TestCheckApproval({ check, onStart, onReload }: Pick<TestCheckProps, 'check' | 'onStart' | 'onReload'>) {
+  if (!check.approval || check.running) return null
+  return (
+    <div className="files-approval">
+      <ApprovalRequest
+        approval={check.approval}
+        reason={check.error}
+        onDecided={(a) => (a.status === 'approved' ? onStart() : onReload())}
+      />
+    </div>
+  )
 }
 
 /** The toolbar's view of the test check: its command, its progress or its tally, and the button that runs it. */
@@ -81,7 +97,13 @@ export function TestCheckControl({ check, onStart, onStop, onCommand }: TestChec
         </>
       ) : (
         <>
-          {check.error ? (
+          {check.approval?.status === 'pending' ? (
+            <span className="test-check-approval">Stopped for your approval</span>
+          ) : check.approval?.status === 'declined' ? (
+            <span>Stopped: you declined it</span>
+          ) : check.approval?.status === 'approved' ? (
+            <span>Stopped for your approval, which you gave since</span>
+          ) : check.error ? (
             <span className="test-check-error" title={check.error}>{check.error.split('\n')[0]}</span>
           ) : (
             check.hunks.length > 0 && (
