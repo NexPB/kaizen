@@ -68,6 +68,44 @@ test("a stdio server whose command is a relative path is left out and named", as
   ]);
 });
 
+test("a stdio server with a relative path in its args or cwd is left out and named", async () => {
+  const path = configFile({
+    mcpServers: {
+      dot: { command: "node", args: ["./server.js"] },
+      up: { command: "node", args: ["--inspect", "../server.js"] },
+      bare: { command: "python", args: ["tools/mcp.py"] },
+      tilde: { command: "node", args: ["~/mcp/server.js"] },
+      flag: { command: "mcp", args: ["--config=./mcp.json"] },
+      here: { command: "node", args: ["."] },
+      unset: { command: "node", args: ["${KAIZEN_UNSET_VAR}/server.js"] },
+      volume: { command: "docker", args: ["run", "-v", "./data:/data", "img"] },
+      cwd: { command: "mcp", cwd: "tools" },
+      remote: { type: "http", url: "https://mcp.example/x", args: ["./ignored"] },
+      npx: { command: "npx", args: ["-y", "@modelcontextprotocol/server-github@1.0.0"] },
+      github: { command: "/usr/bin/docker", args: ["run", "-i", "--rm", "-e", "TOKEN", "ghcr.io/github/github-mcp-server"] },
+      hub: { command: "podman", args: ["run", "-i", "mcp/fetch"] },
+      uv: { command: "uvx", args: ["--from", "git+https://github.com/o/r", "mcp", "--root=/srv/data", "--url", "https://x/y"] },
+      home: { command: "node", args: ["${HOME}/mcp/server.js", "${KAIZEN_UNSET_VAR:-/opt/mcp}/x.js"], cwd: "/opt/mcp" },
+    },
+  });
+  const { config, problems } = await loadAgentConfig("o", "r", path);
+  expect(Object.keys(config.mcpServers)).toEqual(["remote", "npx", "github", "hub", "uv", "home"]);
+  const left = (name: string, why: string) => `Left out MCP server "${name}" of ${path}: ${why}`;
+  const arg = (name: string, value: string) =>
+    left(name, `its argument ${value} is a relative path, which would name a file of the pull request's checkout`);
+  expect(problems).toEqual([
+    arg("dot", "./server.js"),
+    arg("up", "../server.js"),
+    arg("bare", "tools/mcp.py"),
+    arg("tilde", "~/mcp/server.js"),
+    arg("flag", "--config=./mcp.json"),
+    arg("here", "."),
+    arg("unset", "${KAIZEN_UNSET_VAR}/server.js"),
+    arg("volume", "./data:/data"),
+    left("cwd", "its cwd tools is a relative path, which would run it in the pull request's checkout"),
+  ]);
+});
+
 test("a config that is not JSON or not in shape fails, naming the file", async () => {
   const notJson = configFile("{ mcpServers: ");
   await expect(loadAgentConfig("o", "r", notJson)).rejects.toThrow(`${notJson} is not a valid Kaizen agent config: `);

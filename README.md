@@ -35,7 +35,7 @@ Kaizen runs agents and the PR's own code on your machine, as you, with your `gh`
 
 ## Agent config
 
-The comment agent and the code review get the MCP servers and extra allowed tools in `~/.config/kaizen/agents.json` (`$XDG_CONFIG_HOME/kaizen/agents.json` when set). `mcpServers` has the shape of Claude Code's `mcpServers`, and `allowedTools` adds to the permissions of the base branch's `.claude/settings.json`. An entry under `repos` adds to both for one repository, and replaces a server of the same name. Kaizen refuses a stdio server whose `command` is a relative path. Without the file, the agents get no MCP server and no extra tool.
+The comment agent and the code review get the MCP servers and extra allowed tools in `~/.config/kaizen/agents.json` (`$XDG_CONFIG_HOME/kaizen/agents.json` when set). `mcpServers` has the shape of Claude Code's `mcpServers`, and `allowedTools` adds to the permissions of the base branch's `.claude/settings.json`. An entry under `repos` adds to both for one repository, and replaces a server of the same name. Kaizen refuses a stdio server whose `command`, `cwd` or an argument is a relative path, such as `./server.js`, `lib/server.py` or `--config=./mcp.json`: it would name a file of the pull request's checkout. Scoped packages (`@scope/name`), URLs and `docker` or `podman` images pass. Without the file, the agents get no MCP server and no extra tool.
 
 ```json
 {

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 
 type Servers = Record<string, Record<string, unknown>>;
 
@@ -16,7 +16,7 @@ export function agentConfigPath(): string {
 /**
  * Reads the config at `path` for `owner/repo`: its top-level servers and tools, then those under `repos["owner/repo"]`,
  * whose servers replace top-level ones of the same name. A missing file gives none.
- * `problems` names each stdio server left out because its command is a relative path.
+ * `problems` names each stdio server left out because its command, an argument or its `cwd` is a relative path.
  * Throws when the file is not JSON or not in this shape, naming the file.
  */
 export async function loadAgentConfig(
@@ -50,19 +50,51 @@ export async function loadAgentConfig(
   const problems: string[] = [];
   const mcpServers: Servers = {};
   for (const [name, server] of Object.entries({ ...global.mcpServers, ...local.mcpServers })) {
-    const command = server.command;
-    const stdio = server.type === undefined || server.type === "stdio";
-    // A relative command resolves in the agent's working directory, the pull request's checkout.
-    if (stdio && typeof command === "string" && /[/\\]/.test(command) && !isAbsolute(command)) {
-      problems.push(
-        `Left out MCP server "${name}" of ${path}: its command ${command} is a relative path, ` +
-          "which would run a file of the pull request's checkout",
-      );
+    const relative = server.type === undefined || server.type === "stdio" ? relativePath(server) : null;
+    if (relative) {
+      problems.push(`Left out MCP server "${name}" of ${path}: ${relative}`);
       continue;
     }
     mcpServers[name] = server;
   }
   return { config: { mcpServers, allowedTools: [...new Set([...global.allowedTools, ...local.allowedTools])] }, problems };
+}
+
+// Package names, URLs and container images hold a `/` but name no file.
+const SCOPED_PACKAGE = /^@[\w.-]+\//;
+const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
+const CONTAINER_RUNTIMES = new Set(["docker", "podman"]);
+
+/** Returns why a stdio `server` would run in or read from the pull request's checkout, or null. */
+function relativePath(server: Record<string, unknown>): string | null {
+  const { command, args, cwd } = server;
+  // A server runs in the agent's working directory, the checkout: Claude Code 2.1.346 ignores `cwd`, which is refused
+  // relative in case a later version honors it.
+  if (typeof command === "string" && /[/\\]/.test(command) && !isAbsolute(command)) {
+    return `its command ${command} is a relative path, which would run a file of the pull request's checkout`;
+  }
+  if (typeof cwd === "string" && !isAbsolute(expand(cwd))) {
+    return `its cwd ${cwd} is a relative path, which would run it in the pull request's checkout`;
+  }
+  const images = typeof command === "string" && CONTAINER_RUNTIMES.has(basename(command));
+  for (const arg of Array.isArray(args) ? args : []) {
+    if (typeof arg === "string" && isRelativeArg(expand(arg), images)) {
+      return `its argument ${arg} is a relative path, which would name a file of the pull request's checkout`;
+    }
+  }
+  return null;
+}
+
+function isRelativeArg(arg: string, images: boolean): boolean {
+  const value = /^-[^=]*=/.test(arg) ? arg.slice(arg.indexOf("=") + 1) : arg;
+  if (value === "." || value === ".." || /^\.\.?[/\\]/.test(value)) return true;
+  if (images || isAbsolute(value) || SCOPED_PACKAGE.test(value) || SCHEME.test(value)) return false;
+  return /[/\\]/.test(value);
+}
+
+// Claude Code expands `${NAME}` and `${NAME:-default}` in a server's config, but not `~`; an unset NAME stays as written.
+function expand(value: string): string {
+  return value.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (whole, name: string, fallback?: string) => process.env[name] ?? fallback ?? whole);
 }
 
 function section(value: Record<string, unknown>, at: string, invalid: (why: string) => Error): AgentConfig {
