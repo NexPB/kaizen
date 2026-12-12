@@ -101,7 +101,7 @@ test("shows paths into the review checkout relative to the repository", () => {
   expect(showDiscussion(review.id)?.events[0]?.text).toBe("Breaks AGENTS.md and docs/a.md");
 });
 
-test("a code review gets only the base branch's permissions and runs git without hooks", async () => {
+test("a code review gets only the base branch's permissions, reads only its checkout, and runs git without hooks", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
@@ -139,7 +139,16 @@ test("a code review gets only the base branch's permissions and runs git without
   expect(showLatestDiscussion(pr.id)?.events.map((e) => e.kind)).toEqual(["user"]);
   const argv = readFileSync(join(bin, "argv"), "utf8").split("\0");
   expect(argv.slice(0, 4)).toEqual(["-p", "--setting-sources", "user", "--strict-mcp-config"]);
-  expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({ permissions: { deny: ["Read(.env)"] } });
+  expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({
+    permissions: {
+      deny: ["Read(.env)"],
+      blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
+    },
+  });
+  expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("dontAsk");
+  expect(argv).toContain("Read(./**)");
+  expect(argv).not.toContain("Read");
   expect(readFileSync(join(bin, "hooks"), "utf8").trim()).toBe("/dev/null");
 });
 

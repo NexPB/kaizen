@@ -39,10 +39,10 @@ import type {
   Side,
 } from "./types.ts";
 
+// An `Edit` rule also covers Write, and a `Write(path)` rule matches nothing.
 const ALLOWED_TOOLS = [
-  "Read",
-  "Edit",
-  "Write",
+  "Read(./**)",
+  "Edit(./**)",
   "Glob",
   "Grep",
   "Bash(git add:*)",
@@ -51,6 +51,33 @@ const ALLOWED_TOOLS = [
   "Bash(git diff:*)",
   "Bash(git log:*)",
   "Bash(git show:*)",
+];
+
+// git takes any unambiguous prefix of a long option, so `--forc` forces and `--fil` names a message file.
+// A short option clustered after others passes, except `-F` after one flag: `-Af` and `-asF` still run.
+const DISALLOWED_TOOLS = [
+  "Bash(git push:*)",
+  // Forced, `git add` stages an ignored file, such as a seeded `.env`.
+  "Bash(git add -f*)",
+  "Bash(git add * -f*)",
+  "Bash(git add --f*)",
+  "Bash(git add * --f*)",
+  // `--output` writes to any path, and `-F`, `-t`, `--file` and `--template` read the message from any file.
+  "Bash(git log *--ou*)",
+  "Bash(git diff *--ou*)",
+  "Bash(git show *--ou*)",
+  "Bash(git commit -F*)",
+  "Bash(git commit * -F*)",
+  ...[..."aeinopqsvz"].map((flag) => `Bash(git commit *-${flag}F*)`),
+  "Bash(git commit *--fil *)",
+  "Bash(git commit *--fil=*)",
+  "Bash(git commit *--file *)",
+  "Bash(git commit *--file=*)",
+  "Bash(git commit -t*)",
+  "Bash(git commit * -t*)",
+  "Bash(git commit *--te *)",
+  "Bash(git commit *--te=*)",
+  "Bash(git commit *--tem*)",
 ];
 
 // Without these, `claude -p` runs the hooks and MCP servers a checkout's `.claude/settings.json` and `.mcp.json` name,
@@ -74,7 +101,7 @@ export async function openSession(cwd: string, pr: PullRequest, signal?: AbortSi
   const plugin = await basePlugin(cwd, pr.baseRef, signal);
   return {
     args: [
-      ...(permissions === null ? [] : ["--settings", permissions]),
+      ...settingsArgs(permissions),
       ...(plugin.dir === null ? [] : ["--plugin-dir", plugin.dir]),
       ...mcpConfigArgs(config),
     ],
@@ -85,6 +112,18 @@ export async function openSession(cwd: string, pr: PullRequest, signal?: AbortSi
     ],
     dispose: () => (plugin.dir === null ? Promise.resolve() : rm(plugin.dir, { recursive: true, force: true })),
   };
+}
+
+// No path rule matches Glob or Grep, and allowed bare, as here or in the user's or base branch's settings, they read any
+// path; these keys refuse every file tool outside the working directory whatever the rules allow.
+const WORKING_DIRECTORY_ONLY = {
+  blockReadsOutsideWorkingDirectories: true,
+  blockWritesOutsideWorkingDirectories: true,
+};
+
+/** Returns `--settings` with `permissions`, a `basePermissions` result, and file tools kept in the working directory. */
+export function settingsArgs(permissions: Record<string, unknown> | null): string[] {
+  return ["--settings", JSON.stringify({ permissions: { ...permissions, ...WORKING_DIRECTORY_ONLY } })];
 }
 
 export function worktreePathFor(pr: PullRequest): string {
@@ -230,6 +269,7 @@ export function buildPrompt(pr: PullRequest, comments: ReviewComment[]): string 
     "",
     "For each comment:",
     "- Change the code to address it, then commit only that change with a message that says what changed.",
+    "  Pass the message with `-m`, never `-F` or `-t`; for several lines, use `-m \"$(cat <<'EOF' ... EOF)\"`.",
     "- If it needs no code change, or you disagree with it, change nothing.",
     "",
     "Do not push. Report on every comment by its # id: `changed` with the SHAs of the commits you made for it,",
@@ -351,7 +391,7 @@ async function runClaude(
       "--output-format", "stream-json",
       "--verbose",
       "--permission-mode", "acceptEdits",
-      "--disallowedTools", "Bash(git push:*)",
+      "--disallowedTools", ...DISALLOWED_TOOLS,
       "--json-schema", JSON.stringify(REPORT_SCHEMA),
       "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools,
     ],

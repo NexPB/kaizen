@@ -119,7 +119,7 @@ test("base permissions are the permissions of the base branch's settings, or non
   await publish("invalid", "{");
   await publish("no-permissions", JSON.stringify({ hooks: {} }));
 
-  expect(await basePermissions(clone, "kept")).toBe(JSON.stringify({ permissions: { allow: ["Bash(mix test:*)"] } }));
+  expect(await basePermissions(clone, "kept")).toEqual({ allow: ["Bash(mix test:*)"] });
   expect(await basePermissions(clone, "invalid")).toBeNull();
   expect(await basePermissions(clone, "no-permissions")).toBeNull();
   expect(await basePermissions(clone, "missing")).toBeNull();

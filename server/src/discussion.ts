@@ -17,7 +17,7 @@ import type { Discussion, PullRequest, Repo } from "./types.ts";
 
 // Review only reads: anything else, edits included, is refused and reported.
 const ALLOWED_TOOLS = [
-  "Read",
+  "Read(./**)",
   "Glob",
   "Grep",
   "Agent",
@@ -175,6 +175,8 @@ async function converse(
       "--output-format", "stream-json",
       "--verbose",
       resume ? "--resume" : "--session-id", discussion.sessionId,
+      // Without a mode, the user's `defaultMode` applies, and `auto` approves calls no rule allows.
+      "--permission-mode", "dontAsk",
       "--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git push:*)",
       "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools,
     ],

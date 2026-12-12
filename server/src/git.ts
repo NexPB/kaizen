@@ -24,15 +24,19 @@ export function withoutGitHooks(env: Record<string, string | undefined>): Record
 }
 
 /**
- * Fetches `baseRef` and returns the `permissions` of its committed `.claude/settings.json` as a `--settings` JSON string.
+ * Fetches `baseRef` and returns the `permissions` object of its committed `.claude/settings.json`.
  * Returns null when that file is missing, is not JSON or has no `permissions` object.
  */
-export async function basePermissions(cwd: string, baseRef: string, signal?: AbortSignal): Promise<string | null> {
+export async function basePermissions(
+  cwd: string,
+  baseRef: string,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown> | null> {
   const ref = await fetchBase(cwd, baseRef, signal);
   try {
     const { permissions } = JSON.parse(await git(cwd, ["show", `${ref}:.claude/settings.json`], signal));
     if (typeof permissions !== "object" || permissions === null || Array.isArray(permissions)) return null;
-    return JSON.stringify({ permissions });
+    return permissions;
   } catch {
     return null;
   }

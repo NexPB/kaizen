@@ -27,6 +27,13 @@ const pr = {
   baseRef: "main",
 } as PullRequest;
 
+/** Returns the arguments after `flag` in `argv`, up to the next flag. */
+function flagValues(argv: string[], flag: string): string[] {
+  const rest = argv.slice(argv.indexOf(flag) + 1);
+  const end = rest.findIndex((a) => a.startsWith("--"));
+  return rest.slice(0, end < 0 ? undefined : end).filter((a) => a !== "");
+}
+
 const comment = (overrides: Partial<ReviewComment>): ReviewComment => ({
   id: 1,
   prId: 1,
@@ -50,6 +57,7 @@ test("prompt names comments by id and says which side of the diff each is on", (
   expect(prompt).toContain("#1 lib/a.ex, line 12 at commit abcdef1\n   > rename this");
   expect(prompt).toContain("#2 lib/a.ex, line 3 of the base version, a line this PR removed\n   > why\n   > removed?");
   expect(prompt).toContain("Do not push.");
+  expect(prompt).toContain("Pass the message with `-m`, never `-F` or `-t`");
 });
 
 test("a removed line on a round's diff names the commit it was removed from and by", () => {
@@ -320,7 +328,7 @@ exit 1
   }
 });
 
-test("the agent gets only the base branch's permissions, and no project config or git hook runs", async () => {
+test("the agent gets only the base branch's permissions, file tools in the worktree, no forced add, and no project config or git hook", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kaizen-hooks-"));
   const origin = join(dir, "origin.git");
   const clone = join(dir, "clone");
@@ -377,7 +385,49 @@ git commit -q --allow-empty -m "agent change"
     expect(done.endSha).not.toBe(done.startSha);
     const argv = readFileSync(join(dir, "argv"), "utf8").split("\0");
     expect(argv.slice(1, 4)).toEqual(["--setting-sources", "user", "--strict-mcp-config"]);
-    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({ permissions: { allow: ["Bash(mix test:*)"] } });
+    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({
+      permissions: {
+        allow: ["Bash(mix test:*)"],
+        blockReadsOutsideWorkingDirectories: true,
+        blockWritesOutsideWorkingDirectories: true,
+      },
+    });
+    expect(flagValues(argv, "--permission-mode")).toEqual(["acceptEdits"]);
+    expect(flagValues(argv, "--allowedTools").filter((t) => /^(Read|Edit|Write)\b/.test(t))).toEqual([
+      "Read(./**)",
+      "Edit(./**)",
+    ]);
+    expect(flagValues(argv, "--disallowedTools")).toEqual([
+      "Bash(git push:*)",
+      "Bash(git add -f*)",
+      "Bash(git add * -f*)",
+      "Bash(git add --f*)",
+      "Bash(git add * --f*)",
+      "Bash(git log *--ou*)",
+      "Bash(git diff *--ou*)",
+      "Bash(git show *--ou*)",
+      "Bash(git commit -F*)",
+      "Bash(git commit * -F*)",
+      "Bash(git commit *-aF*)",
+      "Bash(git commit *-eF*)",
+      "Bash(git commit *-iF*)",
+      "Bash(git commit *-nF*)",
+      "Bash(git commit *-oF*)",
+      "Bash(git commit *-pF*)",
+      "Bash(git commit *-qF*)",
+      "Bash(git commit *-sF*)",
+      "Bash(git commit *-vF*)",
+      "Bash(git commit *-zF*)",
+      "Bash(git commit *--fil *)",
+      "Bash(git commit *--fil=*)",
+      "Bash(git commit *--file *)",
+      "Bash(git commit *--file=*)",
+      "Bash(git commit -t*)",
+      "Bash(git commit * -t*)",
+      "Bash(git commit *--te *)",
+      "Bash(git commit *--te=*)",
+      "Bash(git commit *--tem*)",
+    ]);
     expect(readdirSync(ran)).toEqual([]);
 
     await exec(["git", "commit", "-q", "--allow-empty", "-m", "by hand"], { cwd: done.worktreePath });
