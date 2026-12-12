@@ -1,0 +1,23 @@
+web/src/Rounds.tsx
+  s_6975047785c805::t_1c1cc233ede7d6 33,43,59,89,131,447
+web/src/PullRequestView.tsx
+  s_6975047785c805::t_1c1cc233ede7d6 262,447,504
+notes/kaizen.md
+  s_6975047785c805::t_303286ddc25a58 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5331d2ec4805f5eceb8ea1dfb9ad5c97a2580c7c",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
