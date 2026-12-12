@@ -71,7 +71,7 @@ export default function App() {
         {prId !== null ? (
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />
         ) : path === '#/open' && params.get('url') ? (
-          <OpenPullRequest url={params.get('url')!} />
+          <OpenPullRequest key={params.get('url')} url={params.get('url')!} />
         ) : (
           <Home
             tab={homeTab}

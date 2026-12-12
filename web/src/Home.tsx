@@ -1,3 +1,4 @@
+import { parsePullRequestUrl } from '@kaizen/server/prurl'
 import type { Dashboard, DashboardSection, WaitingRound, Workspace } from '@kaizen/server/types'
 import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
@@ -195,28 +196,45 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
   )
 }
 
-/** Adds the GitHub PR at `url` to Kaizen, then replaces this route with its page. */
+/** Shows the GitHub PR at `url`; Open adds it to Kaizen, then replaces this route with its page. */
 export function OpenPullRequest({ url }: { url: string }) {
-  const [error, setError] = useState<string | null>(null)
+  const ref = parsePullRequestUrl(url)
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState<string | null>(ref ? null : 'Expected a GitHub pull request URL')
 
-  useEffect(() => {
-    let current = true
-    api.addPullRequest(url).then(
-      (pr) => current && location.replace(`#/prs/${pr.id}`),
-      (e: Error) => current && setError(e.message),
-    )
-    return () => {
-      current = false
+  async function open() {
+    setOpening(true)
+    setError(null)
+    try {
+      const pr = await api.addPullRequest(url)
+      location.replace(`#/prs/${pr.id}`)
+    } catch (e) {
+      setError((e as Error).message)
+      setOpening(false)
     }
-  }, [url])
+  }
 
-  return error ? (
-    <p className="flash flash-danger">
-      Could not open {url}: {error} <a href="#/">Back to pull requests</a>
-    </p>
-  ) : (
-    <div className="box" aria-busy="true">
-      <div className="box-row muted">Opening {url.replace('https://github.com/', '')}…</div>
-    </div>
+  return (
+    <>
+      {error && (
+        <p className="flash flash-danger">
+          Could not open {url}: {error} <a href="#/">Back to pull requests</a>
+        </p>
+      )}
+      {ref && (
+        <div className="box">
+          <div className="box-empty">
+            <GitPullRequestIcon size={24} />
+            <h2>
+              {ref.owner}/{ref.repo}#{ref.number}
+            </h2>
+            <p className="muted">Kaizen fetches this pull request from GitHub and adds it to your pull requests.</p>
+            <button className="btn btn-primary" onClick={open} disabled={opening}>
+              {opening ? 'Opening…' : 'Open pull request'}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
