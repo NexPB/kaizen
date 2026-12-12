@@ -1,0 +1,47 @@
+server/src/discussion.ts
+  s_6975047785c805::t_64c059a33fffcb 2-3,141-143
+server/src/discussion.test.ts
+  s_6975047785c805::t_e0d714228e1ded 155,177-181,190,204,210-211,227-229
+server/src/testcheck.ts
+  s_6975047785c805::t_64c059a33fffcb 4,121-123
+server/src/agent.test.ts
+  s_6975047785c805::t_b9f949482c30a9 678
+  s_6975047785c805::t_1c7d8ffb6d24a6 5,173-188,190-199,201-222,583,658-677,679-713
+server/src/agent.ts
+  s_6975047785c805::t_613479902923bb 359
+  s_6975047785c805::t_64c059a33fffcb 3,95,97-102,196-197,201,203,360-389,391-392,396-398,404
+server/src/git.ts
+  s_6975047785c805::t_4d4c068d4c6586 122,125-126,128-134,142
+server/src/agentconfig.test.ts
+  s_6975047785c805::t_515f8ed2f3ff55 31,49-50,58-59,63-84,104-112
+server/src/agentconfig.ts
+  s_6975047785c805::t_e1874100dbaee3 7-14,23-24,37,71-79,82-89,96-102
+server/src/testcheck.test.ts
+  s_6975047785c805::t_ca362ddb9ca908 2,33,202-238
+  s_6975047785c805::t_3c5997959501c4 239-240
+README.md
+  s_6975047785c805::t_431bef602412c3 38-42,48-55
+SECURITY.md
+  s_6975047785c805::t_431bef602412c3 5
+notes/kaizen.md
+  s_6975047785c805::t_a0426c3fa3fac6 12,57-58
+server/src/git.test.ts
+  s_6975047785c805::t_74cc325b39b946 17-18,38-39,41-44,48,55-62
+  s_6975047785c805::t_2fc44b88657e30 63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "10988527839cf16730670c5ef550bb6e8deb4e8a",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
