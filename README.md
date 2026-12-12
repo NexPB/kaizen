@@ -28,3 +28,7 @@ bun run dev
 ```
 
 Open http://localhost:4101. The API listens on port 4100 and keeps its data in `data/` (set `KAIZEN_DATA` to change this).
+
+## Security
+
+Kaizen runs agents and the PR's own code on your machine, as you, with your `gh` and Claude logins. Use it only on PRs whose authors you trust. [SECURITY.md](SECURITY.md) lists what it runs and how to report a vulnerability.
