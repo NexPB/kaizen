@@ -1,0 +1,23 @@
+CLA.md
+  s_47363b7c5e4b73::t_b5b25de8ed0ace 5-6
+  s_47363b7c5e4b73::t_cc8885086aaf75 39-43
+  s_47363b7c5e4b73::t_89c4978e1087f0 1-4,7-38,44-67
+CONTRIBUTORS.md
+  s_47363b7c5e4b73::t_64aa02db7a62bf 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "06a22b6eeac2649b2c3c6b4e341fc83b307a1c90",
+  "prompts": {},
+  "sessions": {
+    "s_47363b7c5e4b73": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8121e576-9993-4e6e-83a7-e2104befe60b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
