@@ -1,4 +1,5 @@
 import { exec } from "./exec.ts";
+import { canonicalUrl, type PullRequestRef } from "./prurl.ts";
 import type {
   ChecksState,
   Dashboard,
@@ -9,10 +10,6 @@ import type {
   Workspace,
 } from "./types.ts";
 
-const PR_URL =/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
-
-export type PullRequestRef = { owner: string; repo: string; number: number };
-
 export type PullRequestMeta = {
   title: string;
   author: string;
@@ -22,16 +19,6 @@ export type PullRequestMeta = {
   headRef: string;
   headSha: string;
 };
-
-export function parsePullRequestUrl(url: string): PullRequestRef | null {
-  const match = url.trim().match(PR_URL);
-  if (!match) return null;
-  return { owner: match[1]!, repo: match[2]!, number: Number(match[3]) };
-}
-
-export function canonicalUrl({ owner, repo, number }: PullRequestRef): string {
-  return `https://github.com/${owner}/${repo}/pull/${number}`;
-}
 
 function gh(args: string[]): Promise<string> {
   return exec(["gh", ...args]);

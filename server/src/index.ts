@@ -33,14 +33,13 @@ import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { groupingState, startGrouping } from "./grouping.ts";
 import { guarded, refuse, writeToken } from "./guard.ts";
 import {
-  canonicalUrl,
   fetchDashboard,
   fetchLogin,
   fetchPullRequestDiff,
   fetchPullRequestMeta,
   fetchReviewThreads,
-  parsePullRequestUrl,
 } from "./github.ts";
+import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import { approveAndPush, discard, discardUncommitted, isReviewing, replyOnGitHub, ReviewError } from "./review.ts";
 import { startTestCheck, stopTestCheck, testCheckState } from "./testcheck.ts";
 import { startTriage, triageState } from "./triage.ts";
@@ -156,6 +155,10 @@ async function showPullRequest(id: number, refresh: boolean): Promise<Response> 
     testCheck: testCheckState(pr, repo),
     cached,
   } satisfies PullRequestDetail);
+}
+
+function badRepoName(): Response {
+  return error(400, "Expected a GitHub owner and repository name");
 }
 
 function decideRoute(id: number, approved: boolean): Response {
@@ -514,11 +517,13 @@ const server = Bun.serve({
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {
+        if (!isRepoName(req.params.owner, req.params.repo)) return badRepoName();
         const repo = getRepo(req.params.owner, req.params.repo);
         return repo ? Response.json(repo) : error(404, "No local clone set");
       },
       PUT: async (req) => {
         const { owner, repo } = req.params;
+        if (!isRepoName(owner, repo)) return badRepoName();
         const { clonePath } = (await req.json()) as { clonePath?: string };
         if (!clonePath) return error(400, "Expected clonePath");
         const path = expandHome(clonePath);
@@ -530,6 +535,7 @@ const server = Bun.serve({
     },
     "/api/repos/:owner/:repo/test-command": {
       PUT: async (req) => {
+        if (!isRepoName(req.params.owner, req.params.repo)) return badRepoName();
         const { testCommand } = (await req.json()) as { testCommand?: unknown };
         if (testCommand !== null && typeof testCommand !== "string") return error(400, "Expected testCommand, a string or null");
         const repo = setTestCommand(req.params.owner, req.params.repo, testCommand?.trim() || null);
