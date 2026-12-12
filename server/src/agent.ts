@@ -1,4 +1,6 @@
+import { rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
+import { loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
 import {
   appendRunEvent,
   dataDir,
@@ -21,6 +23,7 @@ import {
   seedIgnored,
   withoutGitHooks,
 } from "./git.ts";
+import { basePlugin } from "./plugin.ts";
 import type {
   AgentReport,
   AgentRun,
@@ -50,9 +53,34 @@ const ALLOWED_TOOLS = [
 // even in a folder never trusted.
 export const NO_PROJECT_CONFIG = ["--setting-sources", "user", "--strict-mcp-config"];
 
-/** Returns the arguments that pass `settings`, a `basePermissions` result, to `claude`. */
-export function settingsArgs(settings: string | null): string[] {
-  return settings === null ? [] : ["--settings", settings];
+/**
+ * What the comment agent and code review get beyond Kaizen's own flags: `args` for `claude`, `allowedTools` to add,
+ * and `problems` to log. Call `dispose` once `claude` exits.
+ */
+export type Session = { args: string[]; allowedTools: string[]; problems: string[]; dispose: () => Promise<void> };
+
+/**
+ * Fetches `pr`'s base branch into the clone `cwd` belongs to and returns its permissions, skills, agents and commands
+ * as a `Session`, with the MCP servers and tools the user's agent config gives `pr`'s repo.
+ * Throws when that config is invalid.
+ */
+export async function openSession(cwd: string, pr: PullRequest, signal?: AbortSignal): Promise<Session> {
+  const { config, problems } = await loadAgentConfig(pr.owner, pr.repo);
+  const permissions = await basePermissions(cwd, pr.baseRef, signal);
+  const plugin = await basePlugin(cwd, pr.baseRef, signal);
+  return {
+    args: [
+      ...(permissions === null ? [] : ["--settings", permissions]),
+      ...(plugin.dir === null ? [] : ["--plugin-dir", plugin.dir]),
+      ...mcpConfigArgs(config),
+    ],
+    allowedTools: config.allowedTools,
+    problems: [
+      ...plugin.refused.map((path) => `Left out ${path} of ${pr.baseRef}: its frontmatter defines hooks`),
+      ...problems,
+    ],
+    dispose: () => (plugin.dir === null ? Promise.resolve() : rm(plugin.dir, { recursive: true, force: true })),
+  };
 }
 
 export function worktreePathFor(pr: PullRequest): string {
@@ -116,7 +144,6 @@ async function execute(
         await resetWorktree(run.worktreePath, `origin/${pr.headRef}`, signal);
       },
     );
-    const permissions = await basePermissions(repo.clonePath, pr.baseRef, signal);
     setup("Copy ignored dependencies from the clone");
     await seedIgnored(repo.clonePath, run.worktreePath, signal);
     const startSha = await headSha(run.worktreePath);
@@ -124,7 +151,11 @@ async function execute(
     setup("Install tools with mise");
     const env = withoutGitHooks(await agentEnv(run.worktreePath, signal));
     setup("Start the agent");
-    const outcome = await runClaude(run.id, run.worktreePath, env, permissions, buildPrompt(pr, comments), signal);
+    const session = await openSession(repo.clonePath, pr, signal);
+    for (const problem of session.problems) appendRunEvent(run.id, "text", problem);
+    const outcome = await runClaude(run.id, run.worktreePath, env, session, buildPrompt(pr, comments), signal).finally(
+      session.dispose,
+    );
     const endSha = await headSha(run.worktreePath);
     // A round that committed keeps its comments, as a successful one does; discarding its commits releases them.
     const fail = (error: string) => {
@@ -299,7 +330,7 @@ async function runClaude(
   runId: number,
   cwd: string,
   env: Record<string, string>,
-  permissions: string | null,
+  session: Session,
   prompt: string,
   signal: AbortSignal,
 ): Promise<Outcome> {
@@ -308,13 +339,13 @@ async function runClaude(
       "claude",
       "-p",
       ...NO_PROJECT_CONFIG,
-      ...settingsArgs(permissions),
+      ...session.args,
       "--output-format", "stream-json",
       "--verbose",
       "--permission-mode", "acceptEdits",
       "--disallowedTools", "Bash(git push:*)",
       "--json-schema", JSON.stringify(REPORT_SCHEMA),
-      "--allowedTools", ...ALLOWED_TOOLS,
+      "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools,
     ],
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe", signal },
   );

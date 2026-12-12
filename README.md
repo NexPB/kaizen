@@ -32,3 +32,15 @@ Open http://localhost:4101. The API listens on port 4100 and keeps its data in `
 ## Security
 
 Kaizen runs agents and the PR's own code on your machine, as you, with your `gh` and Claude logins. Use it only on PRs whose authors you trust. [SECURITY.md](SECURITY.md) lists what it runs and how to report a vulnerability.
+
+## Agent config
+
+The comment agent and the code review get the MCP servers and extra allowed tools in `~/.config/kaizen/agents.json` (`$XDG_CONFIG_HOME/kaizen/agents.json` when set). `mcpServers` has the shape of Claude Code's `mcpServers`, and `allowedTools` adds to the permissions of the base branch's `.claude/settings.json`. An entry under `repos` adds to both for one repository, and replaces a server of the same name. Kaizen refuses a stdio server whose `command` is a relative path. Without the file, the agents get no MCP server and no extra tool.
+
+```json
+{
+  "mcpServers": { "docs": { "type": "http", "url": "https://docs.example.com/mcp" } },
+  "allowedTools": ["mcp__docs"],
+  "repos": { "acme/app": { "mcpServers": { "db": { "command": "/usr/local/bin/db-mcp" } }, "allowedTools": ["mcp__db"] } }
+}
+```
