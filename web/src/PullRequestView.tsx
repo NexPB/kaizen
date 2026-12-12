@@ -259,6 +259,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   if (!detail) return <PullRequestSkeleton />
 
   const { pr, files } = detail
+  const pushTarget = pr.isCrossRepository && pr.headRepo ? `${pr.headRepo.split('/')[0]}:${pr.headRef}` : pr.headRef
   const pending = comments.filter((c) => c.runId === null).length
   // The next round shows once it holds a comment; before the first round it shows empty, to explain how to start.
   const showPending = runs.length === 0 || pending > 0
@@ -443,7 +444,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         <Rounds
           prId={id}
           showPending={showPending}
-          headRef={pr.headRef}
+          pushTarget={pushTarget}
           pushRefusal={detail.pushRefusal}
           runs={runs}
           comments={comments}
@@ -500,7 +501,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           review={
             roundRunId === tipRunId(runs)
               ? {
-                  headRef: pr.headRef,
+                  pushTarget,
                   blocker: running ? 'Wait for the agent to finish' : undefined,
                   pushBlocker: detail.pushRefusal ?? undefined,
                   onReviewed: reload,

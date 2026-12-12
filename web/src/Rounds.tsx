@@ -30,6 +30,7 @@ import { duration, timeAgo } from './time.ts'
 /**
  * `showPending` shows the next round, empty or not, after the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
+ * `pushTarget` names the branch Push updates, `<owner>:<branch>` for a fork PR.
  * `pushRefusal` says why Kaizen cannot push to the PR's head branch; null when it can.
  * `onRepliedOnGitHub` fires after the reviewer posts an agent's reply to a GitHub thread.
  * `githubReplyOf` lets the reviewer post the agent's reply to a comment on its GitHub thread.
@@ -39,7 +40,7 @@ import { duration, timeAgo } from './time.ts'
 type Props = {
   prId: number
   showPending: boolean
-  headRef: string
+  pushTarget: string
   pushRefusal: string | null
   runs: AgentRun[]
   comments: ReviewComment[]
@@ -55,7 +56,7 @@ type Props = {
 }
 
 export function Rounds(props: Props) {
-  const { prId, showPending, headRef, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
+  const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
   const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
   const ascending = [...runs].reverse()
   const running = runs.some((r) => r.status === 'running')
@@ -85,7 +86,7 @@ export function Rounds(props: Props) {
           review={
             run.id === tipId
               ? {
-                  headRef,
+                  pushTarget,
                   blocker: running ? 'Wait for the agent to finish' : undefined,
                   pushBlocker: pushRefusal ?? undefined,
                   onReviewed,
@@ -127,7 +128,7 @@ function plural(n: number, word: string): string {
 
 /** Set on the one round whose commits can be pushed or discarded now; `pushBlocker` disables Push alone. */
 export type Review = {
-  headRef: string
+  pushTarget: string
   blocker: string | undefined
   pushBlocker: string | undefined
   onReviewed: () => void
@@ -443,7 +444,7 @@ function RoundActions({ run, count, review }: { run: AgentRun; count: number; re
         Discard
       </button>
       <span>
-        to <span className="ref">{review.headRef}</span>
+        to <span className="ref">{review.pushTarget}</span>
       </span>
     </div>
   )
