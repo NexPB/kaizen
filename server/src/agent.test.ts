@@ -1,13 +1,16 @@
-import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentEnv, allowedEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
+import { agentConfigPath } from "./agentconfig.ts";
 import { decide } from "./approvals.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
 import { exec } from "./exec.ts";
 import { git, headSha } from "./git.ts";
+import { miseDirs } from "./mise.ts";
 import { discard } from "./review.ts";
+import { cacheDir, DEFAULT_DOMAINS, runtime } from "./sandbox.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
 
 Object.assign(process.env, {
@@ -19,6 +22,36 @@ Object.assign(process.env, {
   GIT_COMMITTER_EMAIL: "t@example.com",
   XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "kaizen-xdg-")),
 });
+
+/** A stand-in for srt that saves each call's argv and settings under `log`, then runs the command after `--` as is. */
+function passThroughSrt(log: string): string {
+  const srt = join(mkdtempSync(join(tmpdir(), "kaizen-srt-")), "srt");
+  writeFileSync(srt, `#!/bin/sh\nprintf '%s\\0' "$@" > ${log}/$$.argv\ncp "$2" ${log}/$$.json\nshift 3\nexec "$@"\n`);
+  chmodSync(srt, 0o755);
+  return srt;
+}
+
+type SrtCall = { argv: string[]; settings: { filesystem: { allowWrite: string[] }; network: { allowedDomains: string[] } } };
+
+/** The calls `passThroughSrt` saved under `log` whose first writable path is `cwd`. */
+function srtCalls(log: string, cwd: string): SrtCall[] {
+  return readdirSync(log)
+    .filter((name) => name.endsWith(".argv"))
+    .map((name) => ({
+      argv: readFileSync(join(log, name), "utf8").split("\0").slice(3, -1),
+      settings: JSON.parse(readFileSync(join(log, name.replace(".argv", ".json")), "utf8")),
+    }))
+    .filter((call) => call.settings.filesystem.allowWrite[0] === cwd)
+    .sort((a, b) => a.argv.join(" ").localeCompare(b.argv.join(" ")));
+}
+
+const real = { ...runtime };
+const srtLog = mkdtempSync(join(tmpdir(), "kaizen-log-"));
+const sandboxed = { problems: async () => [], srt: [passThroughSrt(srtLog)] };
+beforeAll(() => Object.assign(runtime, sandboxed));
+afterAll(() => Object.assign(runtime, real));
+
+const off = { enabled: false, allowedDomains: [] };
 
 const pr = {
   url: "https://github.com/o/r/pull/7",
@@ -207,7 +240,7 @@ test("mise sees only the allowed variables, and the agent's env adds what an unt
   );
   Object.assign(process.env, { CLAUDE_PROBE: "1", KAIZEN_SECRET: "secret", KAIZEN_WANTED: "wanted" });
   try {
-    const env = await agentEnv(dir, ["KAIZEN_WANTED"]);
+    const env = await agentEnv(dir, { env: ["KAIZEN_WANTED"], sandbox: off });
 
     expect(env.KAIZEN_PROBE).toBe("from mise");
     expect(env.MISE_TRUSTED_CONFIG_PATHS).toBe(dir);
@@ -220,6 +253,26 @@ test("mise sees only the allowed variables, and the agent's env adds what an unt
   } finally {
     for (const name of ["CLAUDE_PROBE", "KAIZEN_SECRET", "KAIZEN_WANTED"]) delete process.env[name];
   }
+});
+
+test("mise installs and reads the env in srt, writing only the checkout, a temp folder and its own folders", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-mise-"));
+  writeFileSync(join(dir, "mise.toml"), '[env]\nKAIZEN_PROBE = "from mise"\n');
+
+  const env = await agentEnv(dir, { env: [], sandbox: { enabled: true, allowedDomains: ["pkgs.example"] } });
+
+  expect(env.KAIZEN_PROBE).toBe("from mise");
+  const calls = srtCalls(srtLog, dir);
+  expect(calls.map((c) => c.argv)).toEqual([
+    ["mise", "env", "--json"],
+    ["mise", "install", "--quiet"],
+  ]);
+  const { allowWrite } = calls[0]!.settings.filesystem;
+  expect(existsSync(allowWrite[1]!)).toBe(false);
+  expect(env.TMPDIR).not.toBe(allowWrite[1]);
+  expect(allowWrite.slice(2)).toEqual([cacheDir, ...miseDirs(process.env)]);
+  expect(env.HEX_HOME).toBe(join(cacheDir, "hex"));
+  expect(calls[0]!.settings.network.allowedDomains).toEqual([...DEFAULT_DOMAINS, "pkgs.example"]);
 });
 
 let nextNumber = 1;
@@ -462,13 +515,26 @@ git commit -q --allow-empty -m "agent change"
     expect(done.endSha).not.toBe(done.startSha);
     const argv = readFileSync(join(dir, "argv"), "utf8").split("\0");
     expect(argv.slice(1, 4)).toEqual(["--setting-sources", "user", "--strict-mcp-config"]);
-    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({
-      permissions: {
-        allow: ["Bash(mix test:*)"],
-        blockReadsOutsideWorkingDirectories: true,
-        blockWritesOutsideWorkingDirectories: true,
-      },
+    const settings = JSON.parse(argv[argv.indexOf("--settings") + 1]!);
+    expect(settings.permissions).toEqual({
+      allow: ["Bash(mix test:*)"],
+      blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
     });
+    expect(settings.sandbox).toMatchObject({
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      autoAllowBashIfSandboxed: false,
+      network: { allowedDomains: DEFAULT_DOMAINS, strictAllowlist: true },
+    });
+    expect(settings.sandbox.filesystem.denyRead).toContain(join(homedir(), ".ssh"));
+    expect(settings.sandbox.filesystem.denyWrite).toContain(join(realpathSync(clone), ".git/refs/remotes"));
+    expect(settings.sandbox).not.toHaveProperty("excludedCommands");
+    expect(srtCalls(srtLog, done.worktreePath).map((c) => c.argv)).toEqual([
+      ["mise", "env", "--json"],
+      ["mise", "install", "--quiet"],
+    ]);
     expect(flagValues(argv, "--permission-mode")).toEqual(["acceptEdits"]);
     expect(flagValues(argv, "--allowedTools").filter((t) => /^(Read|Edit|Write)\b/.test(t))).toEqual([
       "Read(./**)",
@@ -615,7 +681,7 @@ test("an agent config that is not JSON fails the run, naming the file", async ()
   try {
     const done = await runSetup("");
     expect(done.status).toBe("failed");
-    expect(done.events.at(-1)?.text).toBe("Copy ignored dependencies from the clone");
+    expect(done.events).toEqual([]);
     expect(done.error).toStartWith(`${config} is not a valid Kaizen agent config: `);
   } finally {
     rmSync(config);
@@ -803,5 +869,49 @@ test("a round on another author's PR stops before mise until the reviewer approv
     expect(asked.approval?.details.files.map((f) => f.path)).toEqual(["package.json"]);
   } finally {
     process.env.PATH = path;
+  }
+});
+
+test("a round refuses to start when the sandbox cannot, naming what to install, and its comments go back to pending", async () => {
+  runtime.problems = async () => ["bubblewrap (bwrap) not installed"];
+  try {
+    const { pr, run } = await send({ "a.txt": "a\n" });
+    const refused = await finished(run.id);
+
+    expect(refused.status).toBe("failed");
+    expect(refused.events).toEqual([]);
+    expect(refused.error).toStartWith(
+      "Kaizen runs agents, mise and tests in a sandbox, which cannot start here: bubblewrap (bwrap) not installed. ",
+    );
+    expect(refused.error).toEndWith(`or set "sandbox": { "enabled": false } in ${agentConfigPath()} to run them without it`);
+    expect(listComments(pr.id).map((c) => c.runId)).toEqual([null]);
+  } finally {
+    runtime.problems = sandboxed.problems;
+  }
+});
+
+test("with the sandbox off in agents.json, a round runs mise and the agent outside it and says so", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-off-"));
+  const config = agentConfigPath();
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, JSON.stringify({ sandbox: { enabled: false } }));
+  runtime.problems = async () => ["bubblewrap (bwrap) not installed"];
+  const path = process.env.PATH;
+  process.env.PATH = `${recordingClaude(dir)}:${path}`;
+  try {
+    const { run } = await send({ "a.txt": "a\n" });
+    const done = await finished(run.id);
+
+    expect(done.status).toBe("succeeded");
+    expect(done.events.filter((e) => e.kind === "text").map((e) => e.text)).toEqual([
+      `Not sandboxed: ${config} turns the sandbox off`,
+    ]);
+    const argv = readFileSync(join(dir, "argv"), "utf8").split("\0");
+    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).not.toHaveProperty("sandbox");
+    expect(srtCalls(srtLog, done.worktreePath)).toEqual([]);
+  } finally {
+    process.env.PATH = path;
+    runtime.problems = sandboxed.problems;
+    rmSync(config);
   }
 });

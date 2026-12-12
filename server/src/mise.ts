@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import type { ApprovalNeed } from "./approvals.ts";
 import { git } from "./git.ts";
 import type { ChangedFile } from "./types.ts";
@@ -13,6 +13,17 @@ const CONFIG = new RegExp(
     String.raw`${DIR}/(?:(?:config|mise)(?:\.[^/]+)?\.toml|conf\.d/[^/]+\.toml|conf\.d/[^/]+/mise(?:\.[^/]+)?\.toml))$`,
 );
 const CONFIG_DIR = new RegExp(String.raw`^(?:\.config|${DIR}(?:/conf\.d(?:/[^/]+)?)?)$`);
+
+/** Returns the folders `mise install` writes under `env` on `platform`: its data, cache and state folders. */
+export function miseDirs(env: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform): string[] {
+  const home = env.HOME ?? homedir();
+  const under = (xdg: string | undefined, fallback: string) => join(xdg && isAbsolute(xdg) ? xdg : join(home, fallback), "mise");
+  return [
+    env.MISE_DATA_DIR ?? under(env.XDG_DATA_HOME, ".local/share"),
+    env.MISE_CACHE_DIR ?? (platform === "darwin" ? join(home, "Library/Caches/mise") : under(env.XDG_CACHE_HOME, ".cache")),
+    env.MISE_STATE_DIR ?? under(env.XDG_STATE_HOME, ".local/state"),
+  ];
+}
 
 /** Returns whether mise reads `path`, relative to a project's root, as config. */
 export function isMiseConfig(path: string): boolean {

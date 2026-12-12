@@ -1,6 +1,6 @@
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
-import { type AgentConfig, loadAgentConfig, mcpConfigArgs } from "./agentconfig.ts";
+import { type AgentConfig, loadAgentConfig, mcpConfigArgs, type SandboxConfig } from "./agentconfig.ts";
 import { NeedsApprovalError, requireApproval } from "./approvals.ts";
 import { authorChange } from "./author.ts";
 import {
@@ -20,6 +20,7 @@ import {
   basePermissions,
   DivergedError,
   fetchBase,
+  gitCommonDir,
   headSha,
   listCommits,
   prepareWorktree,
@@ -28,8 +29,9 @@ import {
   seedIgnored,
   withoutGitHooks,
 } from "./git.ts";
-import { miseConfigChange } from "./mise.ts";
+import { miseConfigChange, miseDirs } from "./mise.ts";
 import { basePlugin } from "./plugin.ts";
+import { cacheEnv, claudeSandbox, confine, sandboxNote } from "./sandbox.ts";
 import type {
   AgentReport,
   AgentRun,
@@ -97,24 +99,30 @@ export type Session = { args: string[]; allowedTools: string[]; problems: string
 
 /**
  * Fetches `pr`'s base branch into the clone `cwd` belongs to and returns its permissions, skills, agents and commands
- * as a `Session`, with the MCP servers and tools of `loaded`, a `loadAgentConfig` result for `pr`'s repo.
+ * as a `Session`, with the MCP servers, tools and sandbox of `loaded`, a `loadAgentConfig` result for `pr`'s repo.
+ * Bash runs in that sandbox, apart from `excludedCommands`.
+ * Throws `SandboxUnavailableError` when the sandbox is on and cannot start.
  */
 export async function openSession(
   cwd: string,
   pr: PullRequest,
   { config, problems }: { config: AgentConfig; problems: string[] },
   signal?: AbortSignal,
+  excludedCommands: string[] = [],
 ): Promise<Session> {
+  const note = await sandboxNote(config.sandbox);
+  const sandbox = config.sandbox.enabled ? claudeSandbox(config.sandbox, await gitCommonDir(cwd), excludedCommands) : null;
   const permissions = await basePermissions(cwd, pr.baseRef, signal);
   const plugin = await basePlugin(cwd, pr.baseRef, signal);
   return {
     args: [
-      ...settingsArgs(permissions),
+      ...settingsArgs(permissions, sandbox),
       ...(plugin.dir === null ? [] : ["--plugin-dir", plugin.dir]),
       ...mcpConfigArgs(config),
     ],
     allowedTools: config.allowedTools,
     problems: [
+      ...(note === null ? [] : [note]),
       ...plugin.refused.map((path) => `Left out ${path} of ${pr.baseRef}: its frontmatter defines hooks`),
       ...problems,
     ],
@@ -129,9 +137,13 @@ const WORKING_DIRECTORY_ONLY = {
   blockWritesOutsideWorkingDirectories: true,
 };
 
-/** Returns `--settings` with `permissions`, a `basePermissions` result, and file tools kept in the working directory. */
-export function settingsArgs(permissions: Record<string, unknown> | null): string[] {
-  return ["--settings", JSON.stringify({ permissions: { ...permissions, ...WORKING_DIRECTORY_ONLY } })];
+/**
+ * Returns `--settings` with `permissions`, a `basePermissions` result, file tools kept in the working directory, and
+ * `sandbox`, a `claudeSandbox` result, when given.
+ */
+export function settingsArgs(permissions: Record<string, unknown> | null, sandbox: Record<string, unknown> | null = null): string[] {
+  const settings = { permissions: { ...permissions, ...WORKING_DIRECTORY_ONLY }, ...(sandbox && { sandbox }) };
+  return ["--settings", JSON.stringify(settings)];
 }
 
 export function worktreePathFor(pr: PullRequest): string {
@@ -176,6 +188,8 @@ async function execute(
     signal.throwIfAborted();
   };
   try {
+    const loaded = await loadAgentConfig(pr.owner, pr.repo);
+    await sandboxNote(loaded.config.sandbox);
     setup(`Check out ${pr.headRef}`);
     await prepareWorktree(repo.clonePath, run.worktreePath, `kaizen/pr-${pr.number}`, pr, signal).catch(
       async (e) => {
@@ -205,12 +219,11 @@ async function execute(
     setup(`Compare the mise config with ${pr.baseRef}`);
     requireApproval(pr.id, await miseConfigChange(run.worktreePath, base, signal));
     setup("Copy ignored dependencies from the clone");
-    const loaded = await loadAgentConfig(pr.owner, pr.repo);
     await seedIgnored(repo.clonePath, run.worktreePath, { envFile: loaded.config.seedEnvFile }, signal);
     const startSha = await headSha(run.worktreePath);
     setRunStartSha(run.id, startSha);
     setup("Install tools with mise");
-    const env = withoutGitHooks(await agentEnv(run.worktreePath, loaded.config.env, signal));
+    const env = withoutGitHooks(await agentEnv(run.worktreePath, loaded.config, signal));
     setup("Start the agent");
     const session = await openSession(repo.clonePath, pr, loaded, signal);
     for (const problem of session.problems) appendRunEvent(run.id, "text", problem);
@@ -401,19 +414,33 @@ export function allowedEnv(extra: string[], from: Record<string, string | undefi
 
 /**
  * Installs the tools mise pins for `cwd` and returns the environment the agent and test checks run in there:
- * `allowedEnv(extra)` plus what `mise env` adds.
+ * `allowedEnv(env)` plus what `mise env` adds, and with the sandbox on, `cacheEnv()`. Both run in `sandbox`, writing
+ * only in `cwd`, mise's own folders and `cacheDir`.
  * Trusts the mise config in `cwd`: call it only after `miseConfigChange` found none or the reviewer approved it.
  * Throws with mise's error when an install or the config fails.
  */
-export async function agentEnv(cwd: string, extra: string[], signal?: AbortSignal): Promise<Record<string, string>> {
+export async function agentEnv(
+  cwd: string,
+  { env, sandbox }: { env: string[]; sandbox: SandboxConfig },
+  signal?: AbortSignal,
+): Promise<Record<string, string>> {
   const base = {
-    ...allowedEnv(extra),
+    ...allowedEnv(env),
     // Worktrees sit outside the user's trusted clone; this trusts their config for Kaizen's processes only.
     MISE_TRUSTED_CONFIG_PATHS: cwd,
   };
-  await exec(["mise", "install", "--quiet"], { cwd, env: base, signal });
-  const miseEnv: Record<string, string> = JSON.parse(await exec(["mise", "env", "--json"], { cwd, env: base, signal }));
-  return { ...base, ...miseEnv };
+  const dirs = miseDirs(base);
+  // On Linux the sandbox leaves a writable path that does not exist yet unwritable.
+  for (const dir of dirs) await mkdir(dir, { recursive: true });
+  const confined = await confine(sandbox, cwd, dirs);
+  try {
+    const run = (argv: string[]) => exec(confined.wrap(argv), { cwd, env: confined.env(base), signal });
+    await run(["mise", "install", "--quiet"]);
+    const miseEnv: Record<string, string> = JSON.parse(await run(["mise", "env", "--json"]));
+    return { ...base, ...miseEnv, ...(sandbox.enabled ? await cacheEnv() : {}) };
+  } finally {
+    await confined.dispose();
+  }
 }
 
 /** `report` is the structured output, absent when the CLI gave none. */

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,8 +15,14 @@ import {
 } from "./discussion.ts";
 import { git } from "./git.ts";
 import { OutsideDiffError, type LineComment } from "./github.ts";
+import { runtime } from "./sandbox.ts";
 
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "kaizen-xdg-"));
+
+const real = { ...runtime };
+const available = async () => [];
+beforeAll(() => Object.assign(runtime, { problems: available }));
+afterAll(() => Object.assign(runtime, real));
 
 const meta = {
   title: "t",
@@ -151,12 +157,18 @@ test("a code review gets only the base branch's permissions, reads only its chec
   expect(showLatestDiscussion(pr.id)?.events.map((e) => e.kind)).toEqual(["user"]);
   const argv = readFileSync(join(bin, "argv"), "utf8").split("\0");
   expect(argv.slice(0, 4)).toEqual(["-p", "--setting-sources", "user", "--strict-mcp-config"]);
-  expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({
-    permissions: {
-      deny: ["Read(.env)"],
-      blockReadsOutsideWorkingDirectories: true,
-      blockWritesOutsideWorkingDirectories: true,
-    },
+  const settings = JSON.parse(argv[argv.indexOf("--settings") + 1]!);
+  expect(settings.permissions).toEqual({
+    deny: ["Read(.env)"],
+    blockReadsOutsideWorkingDirectories: true,
+    blockWritesOutsideWorkingDirectories: true,
+  });
+  expect(settings.sandbox).toMatchObject({
+    enabled: true,
+    failIfUnavailable: true,
+    allowUnsandboxedCommands: false,
+    autoAllowBashIfSandboxed: false,
+    excludedCommands: ["gh pr view:*", "gh pr diff:*"],
   });
   expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("dontAsk");
   expect(argv).toContain("Read(./**)");
@@ -295,4 +307,32 @@ test("a code review of another author's PR stops before the agent until the revi
   } finally {
     process.env.PATH = path;
   }
+});
+
+test("a code review refuses to start when the sandbox cannot, naming what to install", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  await git(clone, ["commit", "-q", "--allow-empty", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/f", "HEAD:refs/pull/40/head"]);
+  const headSha = (await git(clone, ["rev-parse", "HEAD"])).trim();
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/40", { owner: "o", repo: "talk", number: 40 }, {
+    ...meta,
+    headSha,
+  });
+  runtime.problems = async () => ["bubblewrap (bwrap) not installed"];
+  try {
+    startCodeReview(pr, { owner: "o", repo: "talk", clonePath: clone, testCommand: null });
+    while (showLatestDiscussion(pr.id)?.running) await Bun.sleep(20);
+  } finally {
+    runtime.problems = available;
+  }
+
+  const events = showLatestDiscussion(pr.id)!.events;
+  expect(events.map((e) => e.kind)).toEqual(["user", "error"]);
+  expect(events[1]!.text).toStartWith(
+    "Kaizen runs agents, mise and tests in a sandbox, which cannot start here: bubblewrap (bwrap) not installed. ",
+  );
 });

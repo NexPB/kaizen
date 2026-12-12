@@ -25,10 +25,13 @@ test("the config lives under XDG_CONFIG_HOME, else ~/.config", () => {
   }
 });
 
-test("a missing config gives no MCP server and no extra tool", async () => {
+test("a missing config gives no MCP server, no extra tool and the sandbox on", async () => {
   const missing = join(mkdtempSync(join(tmpdir(), "kaizen-config-")), "agents.json");
   const loaded = await loadAgentConfig("o", "r", missing);
-  expect(loaded).toEqual({ config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false }, problems: [] });
+  expect(loaded).toEqual({
+    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] } },
+    problems: [],
+  });
   expect(mcpConfigArgs(loaded.config)).toEqual([]);
 });
 
@@ -48,6 +51,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     allowedTools: ["mcp__docs", "mcp__db"],
     env: [],
     seedEnvFile: false,
+    sandbox: { enabled: true, allowedDomains: [] },
   });
   expect(mcpConfigArgs(app.config)).toEqual(["--mcp-config", JSON.stringify({ mcpServers: app.config.mcpServers })]);
 
@@ -57,6 +61,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     allowedTools: ["mcp__docs"],
     env: [],
     seedEnvFile: false,
+    sandbox: { enabled: true, allowedDomains: [] },
   });
 });
 
@@ -80,6 +85,28 @@ test("a repo's env names add to the global ones, and its seedEnvFile wins", asyn
   const local = configFile({ repos: { "acme/app": { seedEnvFile: true } } });
   expect((await loadAgentConfig("acme", "app", local)).config.seedEnvFile).toBe(true);
   expect((await loadAgentConfig("acme", "api", local)).config.seedEnvFile).toBe(false);
+});
+
+test("a repo's sandbox domains add to the global ones, and its sandbox.enabled wins", async () => {
+  const path = configFile({
+    sandbox: { allowedDomains: ["pkgs.example", "cdn.example"] },
+    repos: {
+      "o/off": { sandbox: { enabled: false } },
+      "o/more": { sandbox: { allowedDomains: ["cdn.example", "git.example"] } },
+    },
+  });
+
+  expect((await loadAgentConfig("o", "off", path)).config.sandbox).toEqual({
+    enabled: false,
+    allowedDomains: ["pkgs.example", "cdn.example"],
+  });
+  expect((await loadAgentConfig("o", "more", path)).config.sandbox).toEqual({
+    enabled: true,
+    allowedDomains: ["pkgs.example", "cdn.example", "git.example"],
+  });
+  const globalOff = configFile({ sandbox: { enabled: false }, repos: { "o/on": { sandbox: { enabled: true } } } });
+  expect((await loadAgentConfig("o", "other", globalOff)).config.sandbox.enabled).toBe(false);
+  expect((await loadAgentConfig("o", "on", globalOff)).config.sandbox.enabled).toBe(true);
 });
 
 test("a stdio server whose command is a relative path is left out and named", async () => {
@@ -147,5 +174,11 @@ test("a config that is not JSON or not in shape fails, naming the file", async (
   );
   await expect(loadAgentConfig("o", "r", configFile({ seedEnvFile: "yes" }))).rejects.toThrow(
     '"seedEnvFile" must be true or false',
+  );
+  await expect(loadAgentConfig("o", "r", configFile({ sandbox: { enabled: "no" } }))).rejects.toThrow(
+    '"sandbox.enabled" must be true or false',
+  );
+  await expect(loadAgentConfig("o", "r", configFile({ repos: { "o/r": { sandbox: { allowedDomains: "x" } } } }))).rejects.toThrow(
+    '"repos.o/r.sandbox.allowedDomains" must be an array of strings',
   );
 });

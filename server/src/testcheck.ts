@@ -19,6 +19,7 @@ import { parseUnifiedDiff } from "./diff.ts";
 import { exec } from "./exec.ts";
 import { checkoutDetached, fetchBase, headSha, resetWorktree, seedIgnored } from "./git.ts";
 import { miseConfigChange } from "./mise.ts";
+import { confine, sandboxNote, type Confinement } from "./sandbox.ts";
 import type { Approval, FailedTest, FileCoverage, FileDiff, HunkCheck, PullRequest, Repo, TestCheck } from "./types.ts";
 
 const TIMEOUT_MS = 15 * 60_000;
@@ -31,6 +32,7 @@ type Progress = {
   total: number;
   error: string | null;
   approval: Approval | null;
+  unsandboxed: boolean;
   stop: AbortController | null;
 };
 const progress = new Map<number, Progress>();
@@ -67,6 +69,7 @@ export function testCheckState(pr: PullRequest, repo: Repo | null): TestCheck {
     hunks: listHunkChecks(pr.id, pr.headSha),
     coverage: listCoverage(pr.id, pr.headSha),
     approval: p?.approval ? getApproval(p.approval.id) : null,
+    unsandboxed: p?.unsandboxed ?? false,
   };
 }
 
@@ -95,7 +98,16 @@ export function startTestCheck(pr: PullRequest, repo: Repo): boolean {
     .filter((f) => !f.binary && !isTestPath(f.path) && !DOCS.test(f.path) && !skipped.has(f.digest))
     .flatMap((f) => splitHunks(f.patch).map((_, i) => ({ file: f, index: i })));
   const stop = new AbortController();
-  const state: Progress = { measured: 0, files: 0, done: 0, total: hunks.length, error: null, approval: null, stop };
+  const state: Progress = {
+    measured: 0,
+    files: 0,
+    done: 0,
+    total: hunks.length,
+    error: null,
+    approval: null,
+    unsandboxed: false,
+    stop,
+  };
   progress.set(pr.id, state);
   clearHunkChecks(pr.id, pr.headSha);
   void checkHunks(pr, repo, command, hunks, state, stop.signal)
@@ -117,25 +129,46 @@ async function checkHunks(
   state: Progress,
   signal: AbortSignal,
 ): Promise<void> {
+  const { config } = await loadAgentConfig(pr.owner, pr.repo);
+  state.unsandboxed = (await sandboxNote(config.sandbox)) !== null;
   const cwd = checkPathFor(pr);
   await checkoutDetached(repo.clonePath, cwd, pr, signal);
   const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
   requireApproval(pr.id, await authorChange(cwd, pr, await headSha(cwd), base, signal));
   requireApproval(pr.id, await miseConfigChange(cwd, base, signal));
-  const { config } = await loadAgentConfig(pr.owner, pr.repo);
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
-  const env = await agentEnv(cwd, config.env, signal);
+  const env = await agentEnv(cwd, config, signal);
+  const confined = await confine(config.sandbox, cwd);
+  try {
+    await checkIn({ cwd, env, confined }, command, hunks, state, pr, signal);
+  } finally {
+    await confined.dispose();
+  }
+}
+
+/** Where a check's commands run: in checkout `cwd`, with `env`, through `confined`. */
+type Place = { cwd: string; env: Record<string, string>; confined: Confinement };
+
+async function checkIn(
+  place: Place,
+  command: string,
+  hunks: { file: FileDiff; index: number }[],
+  state: Progress,
+  pr: PullRequest,
+  signal: AbortSignal,
+): Promise<void> {
+  const { cwd } = place;
   // A PR that adds a dependency needs it fetched, since the clone's seeded `deps` lack it.
   if (existsSync(join(cwd, "mix.exs"))) {
-    const deps = await runTests(cwd, "mix deps.get", env, signal);
+    const deps = await runTests(place, "mix deps.get", signal);
     if (deps.code !== 0) throw new Error(`mix deps.get failed on the PR's head:\n${tail(deps.output)}`);
   }
 
   const measured = MIX_TEST.test(command.trim())
-    ? await measureCoverage(cwd, command, env, [...new Set(hunks.map((h) => h.file.path))], state, signal)
+    ? await measureCoverage(place, command, [...new Set(hunks.map((h) => h.file.path))], state, signal)
     : null;
   for (const [path, file] of measured?.coverage ?? []) recordCoverage(pr.id, pr.headSha, path, fileCoverage(file));
-  const head = measured?.runs ?? [await runTests(cwd, command, env, signal)];
+  const head = measured?.runs ?? [await runTests(place, command, signal)];
   const failing = head.flatMap((run) => {
     const tests = parseFailures(run.output);
     if (run.code !== 0 && tests.length === 0) throw new Error(`The tests do not run on the PR's head:\n${tail(run.output)}`);
@@ -155,7 +188,7 @@ async function checkHunks(
     }
     await exec(["git", "apply", "-R", "--whitespace=nowarn", "-"], { cwd, signal, stdin: reversePatch(file, index) });
     try {
-      const run = await runTests(cwd, coveredBy ? [command, ...coveredBy.map(quote)].join(" ") : command, env, signal);
+      const run = await runTests(place, coveredBy ? [command, ...coveredBy.map(quote)].join(" ") : command, signal);
       recordHunkCheck(pr.id, pr.headSha, { path: file.path, hunk: index, ...judge(run, baseline), coveredBy });
     } finally {
       await resetWorktree(cwd, "HEAD");
@@ -177,13 +210,13 @@ type SourceCoverage = { lines: Set<number>; ranBy: Map<number, Set<string>> };
 
 /** Runs each test file of the checkout alone with coverage and returns the changed `sources`' coverage and the runs. */
 async function measureCoverage(
-  cwd: string,
+  place: Place,
   command: string,
-  env: Record<string, string>,
   sources: string[],
   state: Progress,
   signal: AbortSignal,
 ): Promise<{ coverage: Coverage; runs: { code: number; output: string }[] }> {
+  const { cwd, env, confined } = place;
   const files = (await exec(["git", "ls-files", "-z", "--", "*_test.exs"], { cwd, signal })).split("\0").filter(Boolean);
   state.files = files.length;
   const exports = new Map<string, string>();
@@ -192,14 +225,14 @@ async function measureCoverage(
     // Mix writes the export to the project's `test_coverage[:output]`; only the default `cover` is read back.
     const path = join(cwd, "cover", `kaizen-${i}.coverdata`);
     rmSync(path, { force: true });
-    runs.push(await runTests(cwd, `${command} --cover --export-coverage kaizen-${i} ${quote(file)}`, env, signal));
+    runs.push(await runTests(place, `${command} --cover --export-coverage kaizen-${i} ${quote(file)}`, signal));
     if (existsSync(path)) exports.set(path, file);
     state.measured++;
   }
   if (exports.size === 0) return { coverage: new Map(), runs };
-  const out = await exec(["sh", "-c", 'exec elixir "$@"', "elixir", COVERAGE_SCRIPT, cwd, ...exports.keys()], {
+  const out = await exec(confined.wrap(["sh", "-c", 'exec elixir "$@"', "elixir", COVERAGE_SCRIPT, cwd, ...exports.keys()]), {
     cwd,
-    env,
+    env: confined.env(env),
     signal,
     stdin: sources.join("\n"),
   });
@@ -279,13 +312,18 @@ export function judge(
 }
 
 async function runTests(
-  cwd: string,
+  { cwd, env, confined }: Place,
   command: string,
-  env: Record<string, string>,
   signal: AbortSignal,
 ): Promise<{ code: number; output: string }> {
   // In its own process group, so a stop or a timeout also kills the runner `sh` started, which holds the pipes.
-  const proc = Bun.spawn(["sh", "-c", command], { cwd, env, stdout: "pipe", stderr: "pipe", detached: true });
+  const proc = Bun.spawn(confined.wrap(["sh", "-c", command]), {
+    cwd,
+    env: confined.env(env),
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: true,
+  });
   const kill = () => {
     try {
       process.kill(-proc.pid, "SIGKILL");

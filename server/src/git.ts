@@ -189,6 +189,11 @@ export function copyCommand(from: string, to: string, platform: NodeJS.Platform 
   return ["cp", "-R", from, to];
 }
 
+/** Returns the absolute path of the git directory that `cwd`, a clone or one of its worktrees, shares. */
+export async function gitCommonDir(cwd: string): Promise<string> {
+  return (await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+}
+
 export async function headSha(cwd: string): Promise<string> {
   return (await git(cwd, ["rev-parse", "HEAD"])).trim();
 }

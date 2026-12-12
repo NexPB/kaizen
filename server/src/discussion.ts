@@ -39,6 +39,9 @@ const ALLOWED_TOOLS = [
   "Bash(gh pr diff:*)",
 ];
 
+// gh reads its token from files the sandbox hides; these two only read the pull request.
+const UNSANDBOXED = ["gh pr view:*", "gh pr diff:*"];
+
 export function reviewPathFor(pr: PullRequest): string {
   return resolve(dataDir, "reviews", pr.owner, pr.repo, String(pr.number));
 }
@@ -151,7 +154,7 @@ async function reply(
   }
   const loaded = await loadAgentConfig(pr.owner, pr.repo);
   const env = withoutGitHooks(allowedEnv(loaded.config.env));
-  const session = await openSession(cwd, pr, loaded);
+  const session = await openSession(cwd, pr, loaded, undefined, UNSANDBOXED);
   try {
     for (const problem of session.problems) appendDiscussionEvent(discussion.id, "text", problem);
     await converse(discussion, cwd, env, session, prompt, resume);

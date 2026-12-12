@@ -414,4 +414,6 @@ export type TestCheck = {
   coverage: Record<string, FileCoverage>;
   /** The request that stopped the last check before it ran anything, null otherwise. */
   approval: Approval | null;
+  /** Whether the last check ran its commands outside the sandbox, because agents.json turns it off. */
+  unsandboxed: boolean;
 };

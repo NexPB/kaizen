@@ -81,6 +81,11 @@ export function TestCheckControl({ check, onStart, onStop, onCommand }: TestChec
       <button className="test-check-command" title="Change the test command" onClick={() => setEditing(true)} disabled={check.running}>
         <code>{check.command}</code>
       </button>
+      {check.unsandboxed && (
+        <span className="test-check-approval" title="agents.json turns the sandbox off: mise and the tests run without it">
+          Not sandboxed
+        </span>
+      )}
       {check.running ? (
         <>
           <span>

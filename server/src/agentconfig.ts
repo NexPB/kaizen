@@ -7,11 +7,26 @@ type Servers = Record<string, Record<string, unknown>>;
 /**
  * The MCP servers, in Claude Code's `mcpServers` shape, and extra allowed tools the comment agent and code review get;
  * the names of the server's environment variables they, mise and test checks get beyond Kaizen's own list;
- * and whether checkouts get the clone's ignored `.env` files.
+ * whether checkouts get the clone's ignored `.env` files; and the sandbox they all run in.
  */
-export type AgentConfig = { mcpServers: Servers; allowedTools: string[]; env: string[]; seedEnvFile: boolean };
+export type AgentConfig = {
+  mcpServers: Servers;
+  allowedTools: string[];
+  env: string[];
+  seedEnvFile: boolean;
+  sandbox: SandboxConfig;
+};
 
-const NONE: AgentConfig = { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false };
+/** `allowedDomains` adds to the hosts the sandbox lets through by default. */
+export type SandboxConfig = { enabled: boolean; allowedDomains: string[] };
+
+const NONE: AgentConfig = {
+  mcpServers: {},
+  allowedTools: [],
+  env: [],
+  seedEnvFile: false,
+  sandbox: { enabled: true, allowedDomains: [] },
+};
 
 /** `$XDG_CONFIG_HOME/kaizen/agents.json`, with `~/.config` when that variable is unset or relative. */
 export function agentConfigPath(): string {
@@ -21,7 +36,8 @@ export function agentConfigPath(): string {
 
 /**
  * Reads the config at `path` for `owner/repo`: its top-level keys, then those under `repos["owner/repo"]`, whose servers
- * replace top-level ones of the same name, whose tools and env names add, and whose `seedEnvFile` wins. A missing file gives none.
+ * replace top-level ones of the same name, whose tools, env names and sandbox domains add, and whose `seedEnvFile` and
+ * `sandbox.enabled` win. A missing file gives none, with the sandbox on.
  * `problems` names each stdio server left out because its command, an argument or its `cwd` is a relative path.
  * Throws when the file is not JSON or not in this shape, naming the file.
  */
@@ -69,6 +85,10 @@ export async function loadAgentConfig(
       allowedTools: [...new Set([...global.allowedTools, ...local.allowedTools])],
       env: [...new Set([...global.env, ...local.env])],
       seedEnvFile: local.seedEnvFile ?? global.seedEnvFile ?? NONE.seedEnvFile,
+      sandbox: {
+        enabled: local.enabled ?? global.enabled ?? NONE.sandbox.enabled,
+        allowedDomains: [...new Set([...global.allowedDomains, ...local.allowedDomains])],
+      },
     },
     problems,
   };
@@ -117,8 +137,8 @@ function section(
   value: Record<string, unknown>,
   at: string,
   invalid: (why: string) => Error,
-): Omit<AgentConfig, "seedEnvFile"> & { seedEnvFile?: boolean } {
-  const { mcpServers = {}, allowedTools = [], env = [], seedEnvFile } = value;
+): Omit<AgentConfig, "seedEnvFile" | "sandbox"> & { seedEnvFile?: boolean; enabled?: boolean; allowedDomains: string[] } {
+  const { mcpServers = {}, allowedTools = [], env = [], seedEnvFile, sandbox = {} } = value;
   if (!isObject(mcpServers) || !Object.values(mcpServers).every(isObject)) {
     throw invalid(`"${at}mcpServers" must map names to server objects`);
   }
@@ -131,7 +151,13 @@ function section(
   if (seedEnvFile !== undefined && typeof seedEnvFile !== "boolean") {
     throw invalid(`"${at}seedEnvFile" must be true or false`);
   }
-  return { mcpServers: mcpServers as Servers, allowedTools, env, seedEnvFile };
+  if (!isObject(sandbox)) throw invalid(`"${at}sandbox" must be an object`);
+  const { enabled, allowedDomains = [] } = sandbox;
+  if (enabled !== undefined && typeof enabled !== "boolean") throw invalid(`"${at}sandbox.enabled" must be true or false`);
+  if (!Array.isArray(allowedDomains) || !allowedDomains.every((d) => typeof d === "string")) {
+    throw invalid(`"${at}sandbox.allowedDomains" must be an array of strings`);
+  }
+  return { mcpServers: mcpServers as Servers, allowedTools, env, seedEnvFile, enabled, allowedDomains };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

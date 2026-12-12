@@ -1,11 +1,13 @@
-import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { agentConfigPath } from "./agentconfig.ts";
 import { decide } from "./approvals.ts";
-import { savePullRequestDiff, upsertPullRequest } from "./db.ts";
+import { dataDir, savePullRequestDiff, upsertPullRequest } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
 import { diffRange, git, headSha } from "./git.ts";
+import { runtime } from "./sandbox.ts";
 import {
   addedLines,
   coveringTests,
@@ -32,6 +34,28 @@ Object.assign(process.env, {
   GIT_COMMITTER_EMAIL: "t@example.com",
   XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "kaizen-xdg-")),
 });
+
+/** A stand-in for srt that saves each call's argv and settings under `log`, then runs the command after `--` as is. */
+function passThroughSrt(log: string): string {
+  const srt = join(mkdtempSync(join(tmpdir(), "kaizen-srt-")), "srt");
+  writeFileSync(srt, `#!/bin/sh\nprintf '%s\\0' "$@" > ${log}/$$.argv\ncp "$2" ${log}/$$.json\nshift 3\nexec "$@"\n`);
+  chmodSync(srt, 0o755);
+  return srt;
+}
+
+/** The commands `passThroughSrt` ran under `log` with `cwd` as the first path they may write. */
+function srtCommands(log: string, cwd: string): string[][] {
+  return readdirSync(log)
+    .filter((name) => name.endsWith(".argv"))
+    .filter((name) => JSON.parse(readFileSync(join(log, name.replace(".argv", ".json")), "utf8")).filesystem.allowWrite[0] === cwd)
+    .map((name) => readFileSync(join(log, name), "utf8").split("\0").slice(3, -1));
+}
+
+const real = { ...runtime };
+const srtLog = mkdtempSync(join(tmpdir(), "kaizen-log-"));
+const sandboxed = { problems: async () => [], srt: [passThroughSrt(srtLog)] };
+beforeAll(() => Object.assign(runtime, sandboxed));
+afterAll(() => Object.assign(runtime, real));
 
 const FILLER = Array.from({ length: 12 }, (_, i) => `# line ${i}`).join("\n");
 
@@ -133,6 +157,44 @@ test("names the tests that fail when each hunk is undone, and the hunks no test 
       coveredBy: null,
     },
   ]);
+  expect(check.unsandboxed).toBe(false);
+  const commands = srtCommands(srtLog, join(dataDir, "checks/o/check", String(pr.number)));
+  expect(commands.filter((c) => c[0] === "sh").map((c) => c.join(" "))).toEqual(
+    Array.from({ length: 4 }, () => "sh -c sh test/run.sh"),
+  );
+  expect(commands.filter((c) => c[0] === "mise")).toHaveLength(2);
+}, 30_000);
+
+test("a check refuses to start when the sandbox cannot, naming what to install", async () => {
+  const { pr, repo } = await pullRequest({ "a.sh": "a\n" }, { "a.sh": "b\n" }, "true");
+  runtime.problems = async () => ["socat not installed"];
+  try {
+    startTestCheck(pr, repo);
+    const check = await settled(pr);
+
+    expect(check.error).toStartWith("Kaizen runs agents, mise and tests in a sandbox, which cannot start here: socat not installed. ");
+    expect(check.hunks).toEqual([]);
+    expect(existsSync(join(dataDir, "checks/o/check", String(pr.number)))).toBe(false);
+  } finally {
+    runtime.problems = sandboxed.problems;
+  }
+}, 30_000);
+
+test("with the sandbox off in agents.json, a check runs mise and the tests outside it and says so", async () => {
+  const config = agentConfigPath();
+  mkdirSync(dirname(config), { recursive: true });
+  writeFileSync(config, JSON.stringify({ repos: { "o/check": { sandbox: { enabled: false } } } }));
+  const { pr, repo } = await pullRequest({ "a.sh": "a\n" }, { "a.sh": "b\n" }, "true");
+  try {
+    startTestCheck(pr, repo);
+    const check = await settled(pr);
+
+    expect(check.error).toBeNull();
+    expect(check.unsandboxed).toBe(true);
+    expect(srtCommands(srtLog, join(dataDir, "checks/o/check", String(pr.number)))).toEqual([]);
+  } finally {
+    rmSync(config);
+  }
 }, 30_000);
 
 test("a hunk whose undoing stops the tests from running broke the run; tests that fail on the head do not count", async () => {
