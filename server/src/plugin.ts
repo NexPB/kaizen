@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git } from "./git.ts";
 
-const PLUGIN_NAME = "base";
+// A `--plugin-dir` plugin replaces an installed plugin of the same name, so this one avoids a common name.
+const PLUGIN_NAME = "kaizen-base";
 
 const FOLDERS = ["skills", "agents", "commands"];
 
@@ -12,7 +13,7 @@ export type BasePlugin = { dir: string | null; refused: string[] };
 
 /**
  * Writes `.claude/skills`, `.claude/agents` and `.claude/commands` of `refs/remotes/origin/<baseRef>`, as
- * `basePermissions` last fetched it, into a new plugin directory named `base` for `--plugin-dir`.
+ * `basePermissions` last fetched it, into a new plugin directory named `kaizen-base` for `--plugin-dir`.
  * Leaves out symlinks, submodules, and each skill folder, agent or command whose Markdown frontmatter defines hooks.
  * The caller removes `dir`.
  */

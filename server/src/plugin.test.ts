@@ -87,7 +87,7 @@ test("the plugin holds the base branch's skills, agents and commands, never the 
     "skills/greet/SKILL.md",
     "skills/greet/scripts/run.sh",
   ]);
-  expect(JSON.parse(readFileSync(join(dir!, ".claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "base" });
+  expect(JSON.parse(readFileSync(join(dir!, ".claude-plugin/plugin.json"), "utf8"))).toEqual({ name: "kaizen-base" });
   expect(readFileSync(join(dir!, "skills/greet/SKILL.md"), "utf8")).toContain("BASE");
   expect(statSync(join(dir!, "skills/greet/scripts/run.sh")).mode & 0o111).toBe(0o111);
   rmSync(dir!, { recursive: true });
