@@ -1,0 +1,30 @@
+notes/kaizen.md
+  s_6975047785c805::t_308f6fc3d7112b 57
+server/src/prurl.ts
+  s_6975047785c805::t_493c6799bc7cbb 1-23
+server/src/github.ts
+  s_6975047785c805::t_493c6799bc7cbb 2
+server/src/db.ts
+  s_6975047785c805::t_493c6799bc7cbb 4-5
+server/src/index.ts
+  s_6975047785c805::t_493c6799bc7cbb 42
+  s_6975047785c805::t_9c5a2263b9d553 160-163,520,526,538
+server/src/prurl.test.ts
+  s_6975047785c805::t_493c6799bc7cbb 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7480d42483e877391fbfd8662f2699ecc2bdad51",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
