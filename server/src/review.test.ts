@@ -18,6 +18,7 @@ import {
 import { worktreePathFor } from "./agent.ts";
 import { git, headSha, uncommittedPaths } from "./git.ts";
 import { approveAndPush, discard, discardUncommitted, replyOnGitHub, ReviewError } from "./review.ts";
+import type { CommentReply } from "./types.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -168,7 +169,7 @@ test("a comment carries the reply of the run it is in, and none once that run is
   const [, c] = listComments(pr.id);
   recordReplies(round2.id, [{ commentId: c!.id, action: "no_change", reason: "Fine.", commits: [] }]);
 
-  const reply = { commentId: c!.id, action: "no_change", reason: "Fine.", commits: [], githubReplyUrl: null };
+  const reply: CommentReply = { commentId: c!.id, action: "no_change", reason: "Fine.", commits: [], githubReplyUrl: null };
   expect(listComments(pr.id).map((x) => x.reply)).toEqual([null, reply]);
   await discard(round2.id);
   expect(listComments(pr.id).map((x) => x.reply)).toEqual([null, null]);
