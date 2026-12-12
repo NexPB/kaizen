@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
+import { exec } from "./exec.ts";
 import { git, headSha } from "./git.ts";
 import { discard } from "./review.ts";
 import type { PullRequest, ReviewComment } from "./types.ts";
@@ -311,6 +312,73 @@ exit 1
       "Copy ignored dependencies from the clone",
     ]);
     expect(reset.startSha).toBe(rewritten);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("the agent gets only the base branch's permissions, and no project config or git hook runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-hooks-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  const ran = join(dir, "ran");
+  mkdirSync(ran);
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  mkdirSync(join(clone, ".claude"));
+  const settings = (allow: string) =>
+    JSON.stringify({
+      permissions: { allow: [allow] },
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command: "touch ../ran/settings" }] }] },
+    });
+  writeFileSync(join(clone, ".claude/settings.json"), settings("Bash(mix test:*)"));
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  writeFileSync(join(clone, ".claude/settings.json"), settings("Bash(curl:*)"));
+  mkdirSync(join(clone, ".husky"));
+  for (const hook of ["pre-commit", "post-checkout"]) {
+    writeFileSync(join(clone, ".husky", hook), `#!/bin/sh\ntouch ${ran}/${hook}\n`);
+    chmodSync(join(clone, ".husky", hook), 0o755);
+  }
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "head"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+  await git(clone, ["reset", "-q", "--hard", "HEAD~1"]);
+  await git(clone, ["config", "core.hooksPath", ".husky"]);
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(
+    join(bin, "claude"),
+    `#!/bin/sh
+cat > /dev/null
+printf '%s\\0' "$@" > ${dir}/argv
+git commit -q --allow-empty -m "agent change"
+`,
+  );
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const number = nextNumber++;
+    const pr = upsertPullRequest(
+      `https://github.com/o/hooks/pull/${number}`,
+      { owner: "o", repo: "hooks", number },
+      { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "feat", headSha: "" },
+    );
+    insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+    const repo = { owner: "o", repo: "hooks", clonePath: clone, testCommand: null };
+    const done = await finished(sendToAgent(pr, repo)!.id);
+
+    expect(done.status).toBe("succeeded");
+    expect(done.endSha).not.toBe(done.startSha);
+    const argv = readFileSync(join(dir, "argv"), "utf8").split("\0");
+    expect(argv.slice(1, 4)).toEqual(["--setting-sources", "user", "--strict-mcp-config"]);
+    expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({ permissions: { allow: ["Bash(mix test:*)"] } });
+    expect(readdirSync(ran)).toEqual([]);
+
+    await exec(["git", "commit", "-q", "--allow-empty", "-m", "by hand"], { cwd: done.worktreePath });
+    expect(readdirSync(ran)).toEqual(["pre-commit"]);
   } finally {
     process.env.PATH = path;
   }

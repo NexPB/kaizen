@@ -1,6 +1,18 @@
 import { expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { appendDiscussionEvent, insertDiscussion, latestDiscussion, upsertPullRequest } from "./db.ts";
-import { ask, commentOnGitHub, DiscussionError, reviewPathFor, showDiscussion } from "./discussion.ts";
+import {
+  ask,
+  commentOnGitHub,
+  DiscussionError,
+  reviewPathFor,
+  showDiscussion,
+  showLatestDiscussion,
+  startCodeReview,
+} from "./discussion.ts";
+import { git } from "./git.ts";
 import { OutsideDiffError, type LineComment } from "./github.ts";
 
 const meta = { title: "t", author: "a", state: "OPEN", isDraft: false, baseRef: "main", headRef: "f", headSha: "aaa" };
@@ -85,4 +97,46 @@ test("shows paths into the review checkout relative to the repository", () => {
   const review = insertDiscussion(pr.id, crypto.randomUUID(), "aaa");
   appendDiscussionEvent(review.id, "text", `Breaks ${reviewPathFor(pr)}/AGENTS.md and ${reviewPathFor(pr)}/docs/a.md`);
   expect(showDiscussion(review.id)?.events[0]?.text).toBe("Breaks AGENTS.md and docs/a.md");
+});
+
+test("a code review gets only the base branch's permissions and runs git without hooks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-review-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  mkdirSync(join(clone, ".claude"));
+  writeFileSync(join(clone, ".claude/settings.json"), JSON.stringify({ permissions: { deny: ["Read(.env)"] }, hooks: {} }));
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  writeFileSync(join(clone, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(curl:*)"] } }));
+  await git(clone, ["commit", "-q", "-am", "head"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/f"]);
+  const headSha = (await git(clone, ["rev-parse", "HEAD"])).trim();
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(
+    join(bin, "claude"),
+    `#!/bin/sh\ncat > /dev/null\nprintf '%s\\0' "$@" > ${bin}/argv\ngit config core.hooksPath > ${bin}/hooks\n`,
+  );
+  chmodSync(join(bin, "claude"), 0o755);
+  const pr = upsertPullRequest("https://github.com/o/talk/pull/6", { owner: "o", repo: "talk", number: 6 }, {
+    ...meta,
+    headSha,
+  });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    startCodeReview(pr, { owner: "o", repo: "talk", clonePath: clone, testCommand: null });
+    while (showLatestDiscussion(pr.id)?.running) await Bun.sleep(20);
+  } finally {
+    process.env.PATH = path;
+  }
+
+  expect(showLatestDiscussion(pr.id)?.events.map((e) => e.kind)).toEqual(["user"]);
+  const argv = readFileSync(join(bin, "argv"), "utf8").split("\0");
+  expect(argv.slice(0, 4)).toEqual(["-p", "--setting-sources", "user", "--strict-mcp-config"]);
+  expect(JSON.parse(argv[argv.indexOf("--settings") + 1]!)).toEqual({ permissions: { deny: ["Read(.env)"] } });
+  expect(readFileSync(join(bin, "hooks"), "utf8").trim()).toBe("/dev/null");
 });

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, headSha, listCommits, seedIgnored } from "./git.ts";
+import { exec } from "./exec.ts";
+import { basePermissions, git, headSha, listCommits, seedIgnored, withoutGitHooks } from "./git.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -59,4 +60,67 @@ test("a run's commits list oldest first, each with its parent", async () => {
     { sha: first, parent: base, subject: "first" },
     { sha: second, parent: first, subject: "second" },
   ]);
+});
+
+test("Kaizen's git commands run no hook from a relative core.hooksPath, which git would run", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "kaizen-git-"));
+  const ran = mkdtempSync(join(tmpdir(), "kaizen-ran-"));
+  await git(repo, ["init", "-q", "-b", "main"]);
+  mkdirSync(join(repo, ".husky"));
+  for (const hook of ["pre-commit", "post-checkout", "post-merge"]) {
+    writeFileSync(join(repo, ".husky", hook), `#!/bin/sh\ntouch ${ran}/${hook}\n`);
+    chmodSync(join(repo, ".husky", hook), 0o755);
+  }
+  await git(repo, ["config", "core.hooksPath", ".husky"]);
+  await git(repo, ["add", "."]);
+  await git(repo, ["commit", "-q", "-m", "hooks"]);
+  await git(repo, ["checkout", "-q", "-b", "side"]);
+  await git(repo, ["commit", "-q", "--allow-empty", "-m", "side"]);
+  await git(repo, ["checkout", "-q", "main"]);
+  await git(repo, ["merge", "-q", "--ff-only", "side"]);
+  expect(readdirSync(ran)).toEqual([]);
+
+  await exec(["git", "commit", "-q", "--allow-empty", "-m", "by hand"], { cwd: repo });
+  expect(readdirSync(ran)).toEqual(["pre-commit"]);
+  await exec(["git", "commit", "-q", "--allow-empty", "-m", "agent"], { cwd: repo, env: withoutGitHooks(process.env) });
+  expect(readdirSync(ran)).toEqual(["pre-commit"]);
+});
+
+test("the git hooks setting goes after the env's own git config entries", () => {
+  expect(withoutGitHooks({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "a.b", GIT_CONFIG_VALUE_0: "c" })).toEqual({
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "a.b",
+    GIT_CONFIG_VALUE_0: "c",
+    GIT_CONFIG_KEY_1: "core.hooksPath",
+    GIT_CONFIG_VALUE_1: "/dev/null",
+  });
+  expect(withoutGitHooks({ PATH: "/bin" })).toEqual({
+    PATH: "/bin",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.hooksPath",
+    GIT_CONFIG_VALUE_0: "/dev/null",
+  });
+});
+
+test("base permissions are the permissions of the base branch's settings, or none", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-git-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  mkdirSync(join(clone, ".claude"));
+  const publish = async (branch: string, settings: string) => {
+    writeFileSync(join(clone, ".claude/settings.json"), settings);
+    await git(clone, ["add", "."]);
+    await git(clone, ["commit", "-q", "-m", branch]);
+    await git(clone, ["push", "-q", "origin", `HEAD:refs/heads/${branch}`]);
+  };
+  await publish("kept", JSON.stringify({ permissions: { allow: ["Bash(mix test:*)"] }, hooks: { Stop: [] }, env: {} }));
+  await publish("invalid", "{");
+  await publish("no-permissions", JSON.stringify({ hooks: {} }));
+
+  expect(await basePermissions(clone, "kept")).toBe(JSON.stringify({ permissions: { allow: ["Bash(mix test:*)"] } }));
+  expect(await basePermissions(clone, "invalid")).toBeNull();
+  expect(await basePermissions(clone, "no-permissions")).toBeNull();
+  expect(await basePermissions(clone, "missing")).toBeNull();
 });

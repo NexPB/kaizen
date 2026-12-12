@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { getGrouping, saveGrouping, upsertPullRequest } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { buildGroupingPrompt, OTHER_LABEL, parseGrouping } from "./grouping.ts";
+import { buildGroupingPrompt, groupingState, OTHER_LABEL, parseGrouping, startGrouping } from "./grouping.ts";
 
 const files = parseUnifiedDiff(
   [
@@ -84,4 +87,25 @@ test("keeps one grouping per PR", () => {
   const second = { ...parseGrouping({ summary: "Two", groups: [] }, files), createdAt: "2026-12-11T00:00:00.000Z" };
   saveGrouping(pr.id, second);
   expect(getGrouping(pr.id)).toEqual(second);
+});
+
+test("the grouping agent loads no project settings or MCP servers", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat > /dev/null\nprintf '%s\\0' "$@" > ${bin}/argv\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    expect(startGrouping(pr, files)).toBe(true);
+    while (groupingState(pr.id).running) await Bun.sleep(20);
+  } finally {
+    process.env.PATH = path;
+  }
+
+  expect(readFileSync(join(bin, "argv"), "utf8").split("\0").slice(0, 4)).toEqual([
+    "-p",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+  ]);
 });

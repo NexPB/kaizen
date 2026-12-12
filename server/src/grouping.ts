@@ -1,3 +1,4 @@
+import { NO_PROJECT_CONFIG } from "./agent.ts";
 import { dataDir, getGrouping, saveGrouping } from "./db.ts";
 import type { FileDiff, FileGroup, Grouping, GroupingState, PullRequest } from "./types.ts";
 
@@ -34,6 +35,7 @@ async function runGrouping(pr: PullRequest, files: FileDiff[]): Promise<Grouping
     [
       "claude",
       "-p",
+      ...NO_PROJECT_CONFIG,
       "--output-format", "json",
       "--model", MODEL,
       "--tools", "",

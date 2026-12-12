@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { listViewed, recordTriage, setViewed, triagedDigests, upsertPullRequest } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { buildTriagePrompt, parseTriage, triageState } from "./triage.ts";
+import { buildTriagePrompt, parseTriage, startTriage, triageState } from "./triage.ts";
 
 const diff = [
   "diff --git a/bun.lock b/bun.lock",
@@ -65,4 +68,34 @@ test("shows the agent at most a fixed number of lines per file", () => {
   expect(prompt).toContain("+77");
   expect(prompt).not.toContain("+78\n");
   expect(prompt).toContain("[122 more lines not shown]");
+});
+
+test("the triage agent loads no project settings or MCP servers", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\ncat > /dev/null\nprintf '%s\\0' "$@" > ${bin}/argv\n`);
+  chmodSync(join(bin, "claude"), 0o755);
+  const other = upsertPullRequest("https://github.com/o/triage/pull/2", { owner: "o", repo: "triage", number: 2 }, {
+    title: "t",
+    author: "a",
+    state: "OPEN",
+    isDraft: false,
+    baseRef: "main",
+    headRef: "feature",
+    headSha: "bbb",
+  });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    startTriage(other, files);
+    while (triageState(other.id).running) await Bun.sleep(20);
+  } finally {
+    process.env.PATH = path;
+  }
+
+  expect(readFileSync(join(bin, "argv"), "utf8").split("\0").slice(0, 4)).toEqual([
+    "-p",
+    "--setting-sources",
+    "user",
+    "--strict-mcp-config",
+  ]);
 });

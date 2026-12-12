@@ -4,8 +4,40 @@ import { basename, dirname, join } from "node:path";
 import { exec } from "./exec.ts";
 import type { RunCommit } from "./types.ts";
 
+// A relative core.hooksPath, such as husky's `.husky`, resolves inside each worktree, so hooks would run the PR's code.
+const NO_HOOKS = "/dev/null";
+
+/** Runs git in `cwd` with git hooks turned off. */
 export function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
-  return exec(["git", ...args], { cwd, signal });
+  return exec(["git", "-c", `core.hooksPath=${NO_HOOKS}`, ...args], { cwd, signal });
+}
+
+/** Returns `env` plus a `GIT_CONFIG_*` entry, after any it holds, that turns off git hooks for every git run under it. */
+export function withoutGitHooks(env: Record<string, string | undefined>): Record<string, string> {
+  const n = Number.parseInt(env.GIT_CONFIG_COUNT ?? "", 10) || 0;
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: "core.hooksPath",
+    [`GIT_CONFIG_VALUE_${n}`]: NO_HOOKS,
+  } as Record<string, string>;
+}
+
+/**
+ * Fetches `baseRef` and returns the `permissions` of its committed `.claude/settings.json` as a `--settings` JSON string.
+ * Returns null when that file is missing, is not JSON or has no `permissions` object.
+ */
+export async function basePermissions(cwd: string, baseRef: string, signal?: AbortSignal): Promise<string | null> {
+  const ref = `refs/remotes/origin/${baseRef}`;
+  // On a failed fetch the last fetched base still holds only the base branch's content.
+  await git(cwd, ["fetch", "origin", `+refs/heads/${baseRef}:${ref}`], signal).catch(() => {});
+  try {
+    const { permissions } = JSON.parse(await git(cwd, ["show", `${ref}:.claude/settings.json`], signal));
+    if (typeof permissions !== "object" || permissions === null || Array.isArray(permissions)) return null;
+    return JSON.stringify({ permissions });
+  } catch {
+    return null;
+  }
 }
 
 const REMOTE = /github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/;

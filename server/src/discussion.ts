@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { lines, toEvents, type StreamMessage } from "./agent.ts";
+import { lines, NO_PROJECT_CONFIG, settingsArgs, toEvents, type StreamMessage } from "./agent.ts";
 import {
   appendDiscussionEvent,
   dataDir,
@@ -11,7 +11,7 @@ import {
   type StoredDiscussion,
 } from "./db.ts";
 import { ForkTail } from "./forks.ts";
-import { checkoutDetached } from "./git.ts";
+import { basePermissions, checkoutDetached, withoutGitHooks } from "./git.ts";
 import { OutsideDiffError, permalink, postLineComment, postPullRequestComment } from "./github.ts";
 import type { Discussion, PullRequest, Repo } from "./types.ts";
 
@@ -72,7 +72,7 @@ export function startCodeReview(pr: PullRequest, repo: Repo): Discussion | null 
   replying.set(pr.id, discussion.id);
   const cwd = reviewPathFor(pr);
   void checkoutDetached(repo.clonePath, cwd, pr.headRef, pr.headSha)
-    .then(() => reply(discussion, cwd, command, false))
+    .then(() => reply(discussion, cwd, pr.baseRef, command, false))
     .catch((e: Error) => appendDiscussionEvent(discussion.id, "error", e.message))
     .finally(() => replying.delete(pr.id));
   return withState(getDiscussion(discussion.id)!);
@@ -92,7 +92,7 @@ export function ask(id: number, pr: PullRequest, question: string): Discussion {
   }
   appendDiscussionEvent(id, "user", question);
   replying.set(pr.id, id);
-  void reply(discussion, reviewPathFor(pr), question, true)
+  void reply(discussion, reviewPathFor(pr), pr.baseRef, question, true)
     .catch((e: Error) => appendDiscussionEvent(id, "error", e.message))
     .finally(() => replying.delete(pr.id));
   return withState(getDiscussion(id)!);
@@ -130,8 +130,15 @@ export async function commentOnGitHub(
   return withState(getDiscussion(id)!);
 }
 
-async function reply(discussion: StoredDiscussion, cwd: string, prompt: string, resume: boolean): Promise<void> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE")));
+async function reply(
+  discussion: StoredDiscussion,
+  cwd: string,
+  baseRef: string,
+  prompt: string,
+  resume: boolean,
+): Promise<void> {
+  const env = withoutGitHooks(Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("CLAUDE"))));
+  const permissions = await basePermissions(cwd, baseRef);
   let lastText: string | null = null;
   const record = (message: StreamMessage) => {
     for (const event of toEvents(message, cwd)) {
@@ -147,6 +154,8 @@ async function reply(discussion: StoredDiscussion, cwd: string, prompt: string, 
     [
       "claude",
       "-p",
+      ...NO_PROJECT_CONFIG,
+      ...settingsArgs(permissions),
       "--output-format", "stream-json",
       "--verbose",
       resume ? "--resume" : "--session-id", discussion.sessionId,

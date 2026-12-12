@@ -1,3 +1,4 @@
+import { NO_PROJECT_CONFIG } from "./agent.ts";
 import { dataDir, listSkipped, recordTriage, triagedDigests } from "./db.ts";
 import type { FileDiff, PullRequest, Triage, ViewedFile } from "./types.ts";
 
@@ -37,6 +38,7 @@ async function runTriage(pr: PullRequest, files: FileDiff[]): Promise<(ViewedFil
     [
       "claude",
       "-p",
+      ...NO_PROJECT_CONFIG,
       "--output-format", "json",
       "--model", MODEL,
       "--tools", "",

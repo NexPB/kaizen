@@ -11,7 +11,16 @@ import {
   STOPPED,
 } from "./db.ts";
 import { exec } from "./exec.ts";
-import { DivergedError, headSha, listCommits, prepareWorktree, resetWorktree, seedIgnored } from "./git.ts";
+import {
+  basePermissions,
+  DivergedError,
+  headSha,
+  listCommits,
+  prepareWorktree,
+  resetWorktree,
+  seedIgnored,
+  withoutGitHooks,
+} from "./git.ts";
 import type {
   AgentReport,
   AgentRun,
@@ -36,6 +45,15 @@ const ALLOWED_TOOLS = [
   "Bash(git log:*)",
   "Bash(git show:*)",
 ];
+
+// Without these, `claude -p` runs the hooks and MCP servers a checkout's `.claude/settings.json` and `.mcp.json` name,
+// even in a folder never trusted.
+export const NO_PROJECT_CONFIG = ["--setting-sources", "user", "--strict-mcp-config"];
+
+/** Returns the arguments that pass `settings`, a `basePermissions` result, to `claude`. */
+export function settingsArgs(settings: string | null): string[] {
+  return settings === null ? [] : ["--settings", settings];
+}
 
 export function worktreePathFor(pr: PullRequest): string {
   return resolve(dataDir, "worktrees", pr.owner, pr.repo, String(pr.number));
@@ -98,14 +116,15 @@ async function execute(
         await resetWorktree(run.worktreePath, `origin/${pr.headRef}`, signal);
       },
     );
+    const permissions = await basePermissions(repo.clonePath, pr.baseRef, signal);
     setup("Copy ignored dependencies from the clone");
     await seedIgnored(repo.clonePath, run.worktreePath, signal);
     const startSha = await headSha(run.worktreePath);
     setRunStartSha(run.id, startSha);
     setup("Install tools with mise");
-    const env = await agentEnv(run.worktreePath, signal);
+    const env = withoutGitHooks(await agentEnv(run.worktreePath, signal));
     setup("Start the agent");
-    const outcome = await runClaude(run.id, run.worktreePath, env, buildPrompt(pr, comments), signal);
+    const outcome = await runClaude(run.id, run.worktreePath, env, permissions, buildPrompt(pr, comments), signal);
     const endSha = await headSha(run.worktreePath);
     // A round that committed keeps its comments, as a successful one does; discarding its commits releases them.
     const fail = (error: string) => {
@@ -280,6 +299,7 @@ async function runClaude(
   runId: number,
   cwd: string,
   env: Record<string, string>,
+  permissions: string | null,
   prompt: string,
   signal: AbortSignal,
 ): Promise<Outcome> {
@@ -287,6 +307,8 @@ async function runClaude(
     [
       "claude",
       "-p",
+      ...NO_PROJECT_CONFIG,
+      ...settingsArgs(permissions),
       "--output-format", "stream-json",
       "--verbose",
       "--permission-mode", "acceptEdits",
