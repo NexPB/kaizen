@@ -1,0 +1,21 @@
+server/package.json
+  s_6975047785c805::t_317b5b1f30d237 13
+bun.lock
+  s_6975047785c805::t_5084aa87a2d223 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "961bb255760e10f85452384707e06f14297286ab",
+  "prompts": {},
+  "sessions": {
+    "s_6975047785c805": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48c614e0-7335-43d5-b85c-be1933046a46",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
