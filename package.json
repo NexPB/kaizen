@@ -1,6 +1,7 @@
 {
   "name": "kaizen",
   "private": true,
+  "license": "AGPL-3.0-only",
   "workspaces": ["server", "web"],
   "scripts": {
     "dev": "bun run --parallel --filter '*' dev"
