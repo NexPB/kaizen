@@ -1,0 +1,25 @@
+notes/collab.md
+  s_b951c5987d079d::t_b28bb2919d9e30 28
+  s_b951c5987d079d::t_fb565aa3f28ea1 90
+  s_b951c5987d079d::t_cbd825e61e2c05 83-84
+notes/collab.html
+  s_b951c5987d079d::t_99a2470a77d34e 515-516
+  s_b951c5987d079d::t_987605bb2d4e42 361
+  s_b951c5987d079d::t_6913094d31bb2b 525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bdd9b48aa8e76fb86070c8dbcbb0a6ab39ae3011",
+  "prompts": {},
+  "sessions": {
+    "s_b951c5987d079d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dca78677-6452-4ed9-9992-3bdf0c22ddd5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
