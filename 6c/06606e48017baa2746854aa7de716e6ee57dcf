@@ -1,0 +1,19 @@
+server/package.json
+  s_ee86d12164780e::t_2e26ad94cd477c 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c06606e48017baa2746854aa7de716e6ee57dcf",
+  "prompts": {},
+  "sessions": {
+    "s_ee86d12164780e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b072df9e-ca80-4135-87ad-49853021ea5a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
