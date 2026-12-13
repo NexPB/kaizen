@@ -358,7 +358,7 @@
     </div>
     <div class="box">
       <div class="row"><div class="body"><p><span class="key">enabled</span> <span class="label attention">default off</span></p><p>Missing or false: no 4102 listener, no cloudflared, no share or join routes, no presence socket. The server enforces it; the UI hides Share from <code>/api/me</code> <code>collab: false</code>.</p></div></div>
-      <div class="row"><div class="body"><p><span class="key">githubClientId</span> <span class="label">optional</span></p><p>Defaults to Kaizen's OAuth App, whose client ID ships in the source. Set it to use an OAuth App of your own with device flow on. A client ID is public and the device flow needs no secret, so the config never holds one.</p></div></div>
+      <div class="row"><div class="body"><p><span class="key">githubClientId</span> <span class="label">optional</span></p><p>Defaults to Kaizen's OAuth App, whose client ID <code>Ov23liZropZTsTmfGBjZ</code> ships in the source. Set it to use an OAuth App of your own with device flow on. A client ID is public and the device flow needs no secret, so the config never holds one.</p></div></div>
       <div class="row"><div class="body"><p><span class="key">allow</span> <span class="label">optional</span></p><p>GitHub logins and <code>@org</code>s that may ask to join; others are refused before the owner sees them. The owner still approves each one.</p></div></div>
     </div>
     <p class="prose">Document it in <code>docs/configuration.md</code>.</p>
@@ -512,7 +512,8 @@
   <section id="oauth">
     <h2><svg class="oi"><use href="#oi-key"/></svg>Kaizen OAuth App</h2>
     <div class="box">
-      <div class="row"><svg class="oi muted"><use href="#oi-mark-github"/></svg><div class="body"><p>Registered by the maintainer on NexPB as an OAuth App: device flow on, no scopes asked; the callback URL is required by the form but unused.</p></div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-mark-github"/></svg><div class="body"><p>Registered by the maintainer on NexPB as an OAuth App, client ID <code>Ov23liZropZTsTmfGBjZ</code> <span class="when muted">12-13</span>: device flow on, no scopes asked; the callback URL is required by the form but unused.</p></div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-globe"/></svg><div class="body"><p>The device flow never redirects, so the tunnel's changing hostname needs no registered callback. GitHub's device code answer has no <code>verification_uri_complete</code>: the guest types the code at <code>github.com/login/device</code> <span class="label success">checked 12-13</span></p></div></div>
       <div class="row"><svg class="oi muted"><use href="#oi-person"/></svg><div class="body"><p>The guest's GitHub authorize page names "Kaizen" and NexPB, not the owner; the grant stays in the guest's GitHub settings under Authorized OAuth Apps until they revoke it.</p></div></div>
       <div class="row"><svg class="oi attention"><use href="#oi-alert"/></svg><div class="body"><p>If GitHub suspends the app or the maintainer deletes it, every instance on the default loses sign-in; <code>githubClientId</code> is the way out.</p></div></div>
     </div>
@@ -521,7 +522,7 @@
   <section id="slices">
     <h2><svg class="oi"><use href="#oi-stack"/></svg>Slices</h2>
     <ol class="timeline">
-      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 0 <span class="label attention">Pending</span></h3><p>Register the Kaizen OAuth App. Config file and the opt-in, enforced on the server.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 0 <span class="label attention">Pending</span></h3><p>Config file and the opt-in, enforced on the server. (The Kaizen OAuth App is registered.)</p></div></li>
       <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 1 <span class="label attention">Pending</span></h3><p>Presence and chat bubbles between the owner's own tabs (<code>/api/live</code> on 4100).</p></div></li>
       <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 2 <span class="label attention">Pending</span></h3><p>Guest listener on 4102: <code>web/dist</code>, shared CSP, <code>/api/me</code>, DB-only PR reads. Test without a tunnel.</p></div></li>
       <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 3 <span class="label attention">Pending</span></h3><p>GitHub device-flow sign-in, lobby, approve/deny, remove guest, end session.</p></div></li>

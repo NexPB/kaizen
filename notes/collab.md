@@ -25,7 +25,7 @@ Never tunnel port 4101 or 4100. The Vite proxy adds `X-Kaizen-Token` to every `/
 ```
 
 - `enabled` missing or false: no 4102 listener, no cloudflared, no share or join routes, no presence socket. The server enforces it; the UI hides Share from `/api/me` `collab: false`.
-- `githubClientId` (optional): defaults to Kaizen's OAuth App, whose client ID ships in the source. Set it to use an OAuth App of your own with device flow on. A client ID is public and the device flow needs no secret, so the config never holds one.
+- `githubClientId` (optional): defaults to Kaizen's OAuth App, whose client ID `Ov23liZropZTsTmfGBjZ` ships in the source. Set it to use an OAuth App of your own with device flow on. A client ID is public and the device flow needs no secret, so the config never holds one.
 - `allow` (optional): GitHub logins and `@org`s that may ask to join; others are refused before the owner sees them. The owner still approves each one.
 - Document it in `docs/configuration.md`.
 
@@ -80,13 +80,14 @@ Viewed files stay the owner's; a guest keeps their own in localStorage.
 
 ## Kaizen OAuth App
 
-- Registered by the maintainer on NexPB as an OAuth App: device flow on, no scopes asked; the callback URL is required by the form but unused.
+- Registered by the maintainer on NexPB as an OAuth App, client ID `Ov23liZropZTsTmfGBjZ` (12-13): device flow on, no scopes asked; the callback URL is required by the form but unused.
+- The device flow never redirects, so the tunnel's changing hostname needs no registered callback. GitHub's device code answer has no `verification_uri_complete`: the guest types the code at `github.com/login/device` (checked 12-13).
 - The guest's GitHub authorize page names "Kaizen" and NexPB, not the owner; the grant stays in the guest's GitHub settings under Authorized OAuth Apps until they revoke it.
 - If GitHub suspends the app or the maintainer deletes it, every instance on the default loses sign-in; `githubClientId` is the way out.
 
 ## Slices
 
-0. Register the Kaizen OAuth App. Config file and the opt-in, enforced on the server.
+0. Config file and the opt-in, enforced on the server. (The Kaizen OAuth App is registered.)
 1. Presence and chat bubbles between the owner's own tabs (`/api/live` on 4100).
 2. Guest listener on 4102: `web/dist`, shared CSP, `/api/me`, DB-only PR reads. Test without a tunnel.
 3. GitHub device-flow sign-in, lobby, approve/deny, remove guest, end session.
