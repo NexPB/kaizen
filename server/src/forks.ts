@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { StreamMessage } from "./agent.ts";
@@ -27,6 +28,8 @@ export class ForkTail {
 
   /** Skips what the session's transcripts hold so far, from forks of earlier replies. */
   async start(): Promise<void> {
+    // Claude makes the folder at its first session, which can be the one this tail follows.
+    if (!existsSync(this.projectsDir)) return;
     for await (const meta of this.glob.scan({ cwd: this.projectsDir, absolute: true })) {
       const path = transcriptOf(meta);
       this.read.set(path, Bun.file(path).size);

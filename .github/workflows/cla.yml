@@ -3,7 +3,7 @@ name: CLA
 # pull_request_target runs this file from the base branch, so a pull request
 # cannot change the check. It only reads CONTRIBUTORS.md from the PR and never runs PR code.
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -14,7 +14,7 @@ jobs:
     if: github.event.pull_request.author_association != 'OWNER' && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -39,7 +39,7 @@ jobs:
 
           others=$(git diff "$BASE...pr" -- CONTRIBUTORS.md | sed -n 's/^+|/|/p' | logins | grep -vxF "$author" || true)
           if [ -n "$others" ]; then
-            echo "::error file=CONTRIBUTORS.md::Only $AUTHOR can sign in this pull request. Remove the lines for: $(echo $others)"
+            echo "::error file=CONTRIBUTORS.md::Only $AUTHOR can sign in this pull request. Remove the lines for: ${others//$'\n'/ }"
             exit 1
           fi
 

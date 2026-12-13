@@ -34,3 +34,18 @@ test("reads forks' transcripts as they grow, skipping Agent calls' and earlier r
   expect(seen).toEqual(["Read", "Bash"]);
   expect(tail.tailed).toBe(true);
 });
+
+test("starts before Claude has made its projects folder, and reads the forks once it has", async () => {
+  const projects = join(mkdtempSync(join(tmpdir(), "forks-")), "projects");
+  const session = crypto.randomUUID();
+  const seen: string[] = [];
+  const tail = new ForkTail(session, (m: StreamMessage) => seen.push(m.message!.content![0]!.name!), projects);
+  await tail.start();
+
+  const dir = join(projects, "-repo", session, "subagents");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "agent-fork.meta.json"), "{}");
+  writeFileSync(join(dir, "agent-fork.jsonl"), call("Read"));
+  await tail.drain();
+  expect(seen).toEqual(["Read"]);
+});
