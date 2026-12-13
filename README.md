@@ -5,6 +5,10 @@
   </picture>
 </p>
 
+<p align="center">
+  <img src=".github/screenshot.png" alt="A review comment with the agent's reply, and in front of it the diff of the commits the agent made, ready to push or discard" width="640">
+</p>
+
 # Kaizen
 
 > [!WARNING]
