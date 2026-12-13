@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_ee86d12164780e::t_7285406ff339a1 29-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f3319e2653652cf4c3754cf8675e5aabbb9ba184",
+  "prompts": {},
+  "sessions": {
+    "s_ee86d12164780e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b072df9e-ca80-4135-87ad-49853021ea5a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
