@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>collab · Kaizen notes</title>
+<style>
+  /* Kaizen is light only (DESIGN.md), so this page defines no dark set. */
+  :root {
+    color-scheme: light;
+    --fgColor-default: #1f2328;
+    --fgColor-muted: #59636e;
+    --fgColor-onEmphasis: #ffffff;
+    --fgColor-accent: #0969da;
+    --fgColor-success: #1a7f37;
+    --fgColor-danger: #d1242f;
+    --fgColor-attention: #9a6700;
+    --bgColor-default: #ffffff;
+    --bgColor-muted: #f6f8fa;
+    --bgColor-neutral-muted: #818b981f;
+    --bgColor-neutral-emphasis: #59636e;
+    --bgColor-accent-muted: #ddf4ff;
+    --bgColor-accent-emphasis: #0969da;
+    --bgColor-attention-muted: #fff8c5;
+    --bgColor-danger-muted: #ffebe9;
+    --bgColor-success-muted: #dafbe1;
+    --borderColor-default: #d1d9e0;
+    --borderColor-muted: #d1d9e0b3;
+    --borderColor-attention: #d4a72c66;
+    --borderColor-danger: #ff818266;
+    --borderColor-accent: #54aeff66;
+    --borderColor-success: #4ac26b66;
+    --underlineNav-borderColor-active: #fd8c73;
+    --diffBlob-addition-bgColor-line: #dafbe1;
+    --diffBlob-addition-bgColor-num: #aceebb;
+    --prettylights-string: #0a3069;
+    --prettylights-constant: #0550ae;
+    --selection-bgColor: #0969da33;
+    --focus-outline: 2px solid #0969da;
+    --borderRadius-small: 3px;
+    --borderRadius-medium: 6px;
+    --borderRadius-full: 9999px;
+    --fontStack-sansSerif: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    --fontStack-monospace: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  ::selection { background: var(--selection-bgColor); }
+  :focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  body {
+    margin: 0;
+    font: 400 14px/1.5 var(--fontStack-sansSerif);
+    color: var(--fgColor-default);
+    background: var(--bgColor-default);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--fgColor-accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: .2em; }
+  code {
+    font-family: var(--fontStack-monospace);
+    font-size: 85%;
+    padding: .2em .4em;
+    background: var(--bgColor-neutral-muted);
+    border-radius: var(--borderRadius-medium);
+  }
+  .oi { width: 16px; height: 16px; fill: currentColor; flex: none; vertical-align: text-bottom; }
+  .muted { color: var(--fgColor-muted); }
+  .success { color: var(--fgColor-success); }
+  .danger { color: var(--fgColor-danger); }
+  .attention { color: var(--fgColor-attention); }
+  .accent { color: var(--fgColor-accent); }
+
+  .app-header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 16px 32px;
+    background: var(--bgColor-muted);
+    border-bottom: 1px solid var(--borderColor-muted);
+  }
+  .app-mark { width: 32px; height: 32px; color: var(--fgColor-default); flex: none; }
+  .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-weight: 600; }
+  .crumb { padding: 4px 6px; white-space: nowrap; }
+  .crumbs .sep { color: var(--fgColor-muted); font-weight: 400; }
+  main { max-width: 1012px; margin: 0 auto; padding: 24px 32px 64px; }
+
+  h1 { font-size: 2rem; font-weight: 400; line-height: 1.5; margin: 0; word-break: break-word; }
+  h1 .num { color: var(--fgColor-muted); font-weight: 300; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 16px; color: var(--fgColor-muted); }
+  .state {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 32px; padding: 0 12px;
+    border-radius: var(--borderRadius-full);
+    background: var(--bgColor-neutral-emphasis); color: var(--fgColor-onEmphasis);
+    font-weight: 500;
+  }
+  .ref {
+    font-family: var(--fontStack-monospace); font-size: 12px;
+    padding: 2px 6px; border-radius: var(--borderRadius-medium);
+    background: var(--bgColor-accent-muted); color: var(--fgColor-accent);
+  }
+
+  .tabs {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; gap: 0; overflow-x: auto;
+    background: var(--bgColor-default);
+    border-bottom: 1px solid var(--borderColor-muted);
+    margin: 0 0 24px;
+  }
+  .tabs a {
+    position: relative; display: inline-flex; align-items: center; gap: 8px;
+    height: 48px; padding: 0 4px; white-space: nowrap;
+    color: var(--fgColor-default); border-radius: var(--borderRadius-medium);
+  }
+  .tabs a span { padding: 4px 6px; border-radius: var(--borderRadius-medium); }
+  .tabs a:hover { text-decoration: none; }
+  .tabs a:hover span { background: var(--bgColor-neutral-muted); }
+  .tabs a[aria-current="true"] { font-weight: 600; }
+  .tabs a[aria-current="true"]::after {
+    content: ""; position: absolute; left: 4px; right: 4px; bottom: -1px; height: 2px;
+    border-radius: var(--borderRadius-medium); background: var(--underlineNav-borderColor-active);
+  }
+
+  section { margin: 0 0 40px; }
+  h2 {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 1.5em; font-weight: 600; line-height: 1.25;
+    margin: 0 0 16px; padding-bottom: .3em;
+    border-bottom: 1px solid var(--borderColor-muted);
+  }
+  h2 .oi { width: 20px; height: 20px; color: var(--fgColor-muted); }
+  .prose { font-size: 16px; max-width: 72ch; }
+  .prose p { margin: 0 0 16px; }
+  .prose ul { margin: 0 0 16px; padding-left: 2em; }
+  .prose li + li { margin-top: .25em; }
+  .prose li > ul { margin: .25em 0 0; }
+
+  .box { border: 1px solid var(--borderColor-default); border-radius: var(--borderRadius-medium); margin: 0 0 16px; overflow: hidden; }
+  .box-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 16px; background: var(--bgColor-muted);
+    border-bottom: 1px solid var(--borderColor-default);
+    font-weight: 600;
+  }
+  .box-header .path { font-family: var(--fontStack-monospace); font-size: 12px; font-weight: 400; }
+  .row { display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--borderColor-muted); }
+  .box-header + .row, .row:first-child { border-top: 0; }
+  .row > .oi { margin-top: 2px; }
+  .row .body { min-width: 0; }
+  .row .body p { margin: 0; }
+  .row .body p + p, .row .body ul { margin-top: 4px; }
+  .row .body ul { padding-left: 1.5em; margin-bottom: 0; }
+  .row .key { font-family: var(--fontStack-monospace); font-size: 12px; font-weight: 600; }
+
+  .label {
+    display: inline-flex; align-items: center; height: 20px; padding: 0 6px;
+    font-size: 12px; font-weight: 500; line-height: 1;
+    border: 1px solid var(--borderColor-default); border-radius: var(--borderRadius-full);
+    color: var(--fgColor-muted); white-space: nowrap;
+  }
+  .label.attention { color: var(--fgColor-attention); border-color: var(--borderColor-attention); }
+  .label.danger { color: var(--fgColor-danger); border-color: var(--borderColor-danger); }
+  .label.success { color: var(--fgColor-success); border-color: var(--borderColor-success); }
+  .label.accent { color: var(--fgColor-accent); border-color: var(--borderColor-accent); }
+
+  .flash {
+    display: flex; gap: 12px; padding: 16px;
+    border: 1px solid; border-radius: var(--borderRadius-medium); margin: 0 0 16px;
+  }
+  .flash > .oi { margin-top: 2px; }
+  .flash p { margin: 0; }
+  .flash p + p { margin-top: 8px; }
+  .flash.danger { background: var(--bgColor-danger-muted); border-color: var(--borderColor-danger); color: var(--fgColor-default); }
+  .flash.danger > .oi { color: var(--fgColor-danger); }
+  .flash.attention { background: var(--bgColor-attention-muted); border-color: var(--borderColor-attention); color: var(--fgColor-default); }
+  .flash.attention > .oi { color: var(--fgColor-attention); }
+
+  pre {
+    margin: 0; padding: 16px; overflow-x: auto;
+    font: 12px/20px var(--fontStack-monospace);
+    background: var(--bgColor-muted);
+  }
+  pre code { padding: 0; background: none; font-size: inherit; }
+  .pl-s { color: var(--prettylights-string); }
+  .pl-c1 { color: var(--prettylights-constant); }
+
+  .diff { font: 12px/20px var(--fontStack-monospace); }
+  .diff-line { display: grid; grid-template-columns: 48px 24px 1fr; background: var(--diffBlob-addition-bgColor-line); }
+  .diff-line .num { background: var(--diffBlob-addition-bgColor-num); color: var(--fgColor-default); text-align: right; padding-right: 8px; }
+  .diff-line .mark { text-align: center; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 16px; border-top: 1px solid var(--borderColor-muted); }
+  thead th { border-top: 0; background: var(--bgColor-muted); font-weight: 600; border-bottom: 1px solid var(--borderColor-default); }
+  td:first-child { white-space: nowrap; }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .cols .box { margin: 0; }
+  ul.items { list-style: none; margin: 0; padding: 0; }
+  ul.items li { display: flex; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--borderColor-muted); }
+  ul.items li:first-child { border-top: 0; }
+  ul.items .oi { margin-top: 2px; }
+
+  .arch { padding: 24px 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+  .lane { display: flex; flex-direction: column; align-items: center; }
+  .lane-title { font-size: 12px; font-weight: 500; color: var(--fgColor-muted); margin-bottom: 8px; }
+  .node {
+    width: 100%; max-width: 300px; text-align: center;
+    padding: 8px 12px; border: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium); background: var(--bgColor-default);
+  }
+  .node strong { display: block; }
+  .node small { color: var(--fgColor-muted); font-size: 12px; }
+  .node.key { border-color: var(--fgColor-accent); background: var(--bgColor-accent-muted); }
+  .node.never { border-style: dashed; color: var(--fgColor-muted); }
+  .link { width: 2px; height: 24px; background: var(--borderColor-default); position: relative; }
+  .link::after {
+    content: ""; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+    border: 5px solid transparent; border-bottom: 0; border-top: 6px solid var(--borderColor-default);
+  }
+  .link.cut { background: none; border-left: 2px dashed var(--fgColor-danger); width: 0; }
+  .link.cut::after { display: none; }
+  .link.cut + .node { border-color: var(--borderColor-danger); }
+  .shared {
+    grid-column: 1 / -1; margin-top: 16px; text-align: center;
+    padding: 8px 12px; border: 1px solid var(--borderColor-default);
+    border-radius: var(--borderRadius-medium); background: var(--bgColor-muted);
+  }
+  .shared small { color: var(--fgColor-muted); font-size: 12px; }
+
+  .timeline { position: relative; margin: 0 0 16px; padding: 0 0 0 16px; list-style: none; }
+  .timeline::before { content: ""; position: absolute; top: 0; bottom: 0; left: 31px; width: 2px; background: var(--borderColor-muted); }
+  .timeline > li { position: relative; display: flex; gap: 12px; padding: 8px 0; }
+  .badge {
+    position: relative; z-index: 1; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--bgColor-muted); color: var(--fgColor-muted);
+    border: 2px solid var(--bgColor-default);
+  }
+  .badge.done { background: var(--bgColor-accent-emphasis); color: var(--fgColor-onEmphasis); }
+  .badge.pending {
+    width: 32px; height: 32px;
+    background: var(--bgColor-attention-muted); color: var(--fgColor-attention);
+    box-shadow: 0 0 0 1px var(--borderColor-attention);
+  }
+  .timeline .item { padding-top: 5px; min-width: 0; flex: 1; }
+  .timeline .item h3 { font-size: 1rem; font-weight: 600; margin: 0 0 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .timeline .item p { margin: 0; }
+  .timeline .item p + p, .timeline .item ul { margin-top: 4px; }
+  .timeline .item ul { padding-left: 1.5em; margin-bottom: 0; }
+  .timeline .when { color: var(--fgColor-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  footer {
+    margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--borderColor-muted);
+    color: var(--fgColor-muted); font-size: 12px;
+  }
+
+  @media (max-width: 768px) {
+    .app-header { padding: 16px; }
+    main { padding: 16px 16px 48px; }
+    h1 { font-size: 1.25rem; }
+    .cols, .arch { grid-template-columns: 1fr; }
+    .arch .lane + .lane { margin-top: 24px; }
+    td:first-child { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="oi-iterations" viewBox="0 0 16 16"><path d="M2.5 7.25a4.75 4.75 0 0 1 9.5 0 .75.75 0 0 0 1.5 0 6.25 6.25 0 1 0-6.25 6.25H12v2.146c0 .223.27.335.427.177l2.896-2.896a.25.25 0 0 0 0-.354l-2.896-2.896a.25.25 0 0 0-.427.177V12H7.25A4.75 4.75 0 0 1 2.5 7.25Z"/></symbol>
+  <symbol id="oi-people" viewBox="0 0 16 16"><path d="M2 5.5a3.5 3.5 0 1 1 5.898 2.549 5.508 5.508 0 0 1 3.034 4.084.75.75 0 1 1-1.482.235 4 4 0 0 0-7.9 0 .75.75 0 0 1-1.482-.236A5.507 5.507 0 0 1 3.102 8.05 3.493 3.493 0 0 1 2 5.5ZM11 4a3.001 3.001 0 0 1 2.22 5.018 5.01 5.01 0 0 1 2.56 3.012.749.749 0 0 1-.885.954.752.752 0 0 1-.549-.514 3.507 3.507 0 0 0-2.522-2.372.75.75 0 0 1-.574-.73v-.352a.75.75 0 0 1 .416-.672A1.5 1.5 0 0 0 11 5.5.75.75 0 0 1 11 4Zm-5.5-.5a2 2 0 1 0-.001 3.999A2 2 0 0 0 5.5 3.5Z"/></symbol>
+  <symbol id="oi-comment-discussion" viewBox="0 0 16 16"><path d="M1.75 1h8.5c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 10.25 10H7.061l-2.574 2.573A1.458 1.458 0 0 1 2 11.543V10h-.25A1.75 1.75 0 0 1 0 8.25v-5.5C0 1.784.784 1 1.75 1ZM1.5 2.75v5.5c0 .138.112.25.25.25h1a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h3.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25Zm13 2a.25.25 0 0 0-.25-.25h-.5a.75.75 0 0 1 0-1.5h.5c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 14.25 12H14v1.543a1.458 1.458 0 0 1-2.487 1.03L9.22 12.28a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215l2.22 2.22v-2.19a.75.75 0 0 1 .75-.75h1a.25.25 0 0 0 .25-.25Z"/></symbol>
+  <symbol id="oi-shield-lock" viewBox="0 0 16 16"><path d="m8.533.133 5.25 1.68A1.75 1.75 0 0 1 15 3.48V7c0 1.566-.32 3.182-1.303 4.682-.983 1.498-2.585 2.813-5.032 3.855a1.697 1.697 0 0 1-1.33 0c-2.447-1.042-4.049-2.357-5.032-3.855C1.32 10.182 1 8.566 1 7V3.48a1.75 1.75 0 0 1 1.217-1.667l5.25-1.68a1.748 1.748 0 0 1 1.066 0Zm-.61 1.429.001.001-5.25 1.68a.251.251 0 0 0-.174.237V7c0 1.36.275 2.666 1.057 3.859.784 1.194 2.121 2.342 4.366 3.298a.196.196 0 0 0 .154 0c2.245-.957 3.582-2.103 4.366-3.297C13.225 9.666 13.5 8.358 13.5 7V3.48a.25.25 0 0 0-.174-.238l-5.25-1.68a.25.25 0 0 0-.153 0ZM9.5 6.5c0 .536-.286 1.032-.75 1.3v2.45a.75.75 0 0 1-1.5 0V7.8A1.5 1.5 0 1 1 9.5 6.5Z"/></symbol>
+  <symbol id="oi-check" viewBox="0 0 16 16"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></symbol>
+  <symbol id="oi-alert" viewBox="0 0 16 16"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></symbol>
+  <symbol id="oi-globe" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM5.78 8.75a9.64 9.64 0 0 0 1.363 4.177c.255.426.542.832.857 1.215.245-.296.551-.705.857-1.215A9.64 9.64 0 0 0 10.22 8.75Zm4.44-1.5a9.64 9.64 0 0 0-1.363-4.177c-.307-.51-.612-.919-.857-1.215a9.927 9.927 0 0 0-.857 1.215A9.64 9.64 0 0 0 5.78 7.25Zm-5.944 1.5H1.543a6.507 6.507 0 0 0 4.666 5.5c-.123-.181-.24-.365-.352-.552-.715-1.192-1.437-2.874-1.581-4.948Zm-2.733-1.5h2.733c.144-2.074.866-3.756 1.58-4.948.12-.197.237-.381.353-.552a6.507 6.507 0 0 0-4.666 5.5Zm10.181 1.5c-.144 2.074-.866 3.756-1.58 4.948-.12.197-.237.381-.353.552a6.507 6.507 0 0 0 4.666-5.5Zm2.733-1.5a6.507 6.507 0 0 0-4.666-5.5c.123.181.24.365.353.552.714 1.192 1.436 2.874 1.58 4.948Z"/></symbol>
+  <symbol id="oi-key" viewBox="0 0 16 16"><path d="M10.5 0a5.499 5.499 0 1 1-1.288 10.848l-.932.932a.749.749 0 0 1-.53.22H7v.75a.749.749 0 0 1-.22.53l-.5.5a.749.749 0 0 1-.53.22H5v.75a.749.749 0 0 1-.22.53l-.5.5a.749.749 0 0 1-.53.22h-2A1.75 1.75 0 0 1 0 14.25v-2c0-.199.079-.389.22-.53l4.932-4.932A5.5 5.5 0 0 1 10.5 0Zm-4 5.5c-.001.431.069.86.205 1.269a.75.75 0 0 1-.181.768L1.5 12.56v1.69c0 .138.112.25.25.25h1.69l.06-.06v-1.19a.75.75 0 0 1 .75-.75h1.19l.06-.06v-1.19a.75.75 0 0 1 .75-.75h1.19l1.023-1.025a.75.75 0 0 1 .768-.18A4 4 0 1 0 6.5 5.5ZM11 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></symbol>
+  <symbol id="oi-person" viewBox="0 0 16 16"><path d="M10.561 8.073a6.005 6.005 0 0 1 3.432 5.142.75.75 0 1 1-1.498.07 4.5 4.5 0 0 0-8.99 0 .75.75 0 0 1-1.498-.07 6.004 6.004 0 0 1 3.431-5.142 3.999 3.999 0 1 1 5.123 0ZM10.5 5a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"/></symbol>
+  <symbol id="oi-lock" viewBox="0 0 16 16"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25ZM10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></symbol>
+  <symbol id="oi-gear" viewBox="0 0 16 16"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z"/></symbol>
+  <symbol id="oi-server" viewBox="0 0 16 16"><path d="M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v4c0 .372-.116.717-.314 1 .198.283.314.628.314 1v4a1.75 1.75 0 0 1-1.75 1.75H1.75A1.75 1.75 0 0 1 0 12.75v-4c0-.358.109-.707.314-1a1.739 1.739 0 0 1-.314-1v-4C0 1.784.784 1 1.75 1ZM1.5 2.75v4c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25v-4a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25Zm.25 5.75a.25.25 0 0 0-.25.25v4c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25v-4a.25.25 0 0 0-.25-.25ZM7 4.75A.75.75 0 0 1 7.75 4h4.5a.75.75 0 0 1 0 1.5h-4.5A.75.75 0 0 1 7 4.75ZM7.75 10h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM3 4.75A.75.75 0 0 1 3.75 4h.5a.75.75 0 0 1 0 1.5h-.5A.75.75 0 0 1 3 4.75ZM3.75 10h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1 0-1.5Z"/></symbol>
+  <symbol id="oi-database" viewBox="0 0 16 16"><path d="M1 3.5c0-.626.292-1.165.7-1.59.406-.422.956-.767 1.579-1.041C4.525.32 6.195 0 8 0c1.805 0 3.475.32 4.722.869.622.274 1.172.62 1.578 1.04.408.426.7.965.7 1.591v9c0 .626-.292 1.165-.7 1.59-.406.422-.956.767-1.579 1.041C11.476 15.68 9.806 16 8 16c-1.805 0-3.475-.32-4.721-.869-.623-.274-1.173-.62-1.579-1.04-.408-.426-.7-.965-.7-1.591Zm1.5 0c0 .133.058.318.282.551.227.237.591.483 1.101.707C4.898 5.205 6.353 5.5 8 5.5c1.646 0 3.101-.295 4.118-.742.508-.224.873-.471 1.1-.708.224-.232.282-.417.282-.55 0-.133-.058-.318-.282-.551-.227-.237-.591-.483-1.101-.707C11.102 1.795 9.647 1.5 8 1.5c-1.646 0-3.101.295-4.118.742-.508.224-.873.471-1.1.708-.224.232-.282.417-.282.55Zm0 4.5c0 .133.058.318.282.551.227.237.591.483 1.101.707C4.898 9.705 6.353 10 8 10c1.646 0 3.101-.295 4.118-.742.508-.224.873-.471 1.1-.708.224-.232.282-.417.282-.55V5.724c-.241.15-.503.286-.778.407C11.475 6.68 9.805 7 8 7c-1.805 0-3.475-.32-4.721-.869a6.15 6.15 0 0 1-.779-.407Zm0 2.225V12.5c0 .133.058.318.282.55.227.237.592.484 1.1.708 1.016.447 2.471.742 4.118.742 1.647 0 3.102-.295 4.117-.742.51-.224.874-.47 1.101-.707.224-.233.282-.418.282-.551v-2.275c-.241.15-.503.285-.778.406-1.247.549-2.917.869-4.722.869-1.805 0-3.475-.32-4.721-.869a6.327 6.327 0 0 1-.779-.406Z"/></symbol>
+  <symbol id="oi-question" viewBox="0 0 16 16"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.92 6.085h.001a.749.749 0 1 1-1.342-.67c.169-.339.436-.701.849-.977C6.845 4.16 7.369 4 8 4a2.756 2.756 0 0 1 1.637.525c.503.377.863.965.863 1.725 0 .448-.115.83-.329 1.15-.205.307-.47.513-.692.662-.109.072-.22.138-.313.195l-.006.004a6.24 6.24 0 0 0-.26.16.952.952 0 0 0-.276.245.75.75 0 0 1-1.248-.832c.184-.264.42-.489.692-.661.103-.067.207-.132.313-.195l.007-.004c.1-.061.182-.11.258-.161a.969.969 0 0 0 .277-.245C8.96 6.514 9 6.427 9 6.25a.612.612 0 0 0-.262-.525A1.27 1.27 0 0 0 8 5.5c-.369 0-.595.09-.74.187a1.01 1.01 0 0 0-.34.398ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"/></symbol>
+  <symbol id="oi-mark-github" viewBox="0 0 16 16"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></symbol>
+  <symbol id="oi-broadcast" viewBox="0 0 16 16"><path d="M8.75 8.582v5.668a.75.75 0 0 1-1.5 0V8.582a1.75 1.75 0 1 1 1.5 0Zm3.983-7.125a.75.75 0 0 1 1.06.026A7.976 7.976 0 0 1 16 7c0 2.139-.84 4.083-2.207 5.517a.75.75 0 1 1-1.086-1.034A6.474 6.474 0 0 0 14.5 7a6.474 6.474 0 0 0-1.793-4.483.75.75 0 0 1 .026-1.06Zm-9.466 0c.3.286.312.76.026 1.06A6.474 6.474 0 0 0 1.5 7a6.47 6.47 0 0 0 1.793 4.483.75.75 0 0 1-1.086 1.034A7.973 7.973 0 0 1 0 7c0-2.139.84-4.083 2.207-5.517a.75.75 0 0 1 1.06-.026Zm8.556 2.321A4.988 4.988 0 0 1 13 7a4.988 4.988 0 0 1-1.177 3.222.75.75 0 1 1-1.146-.967A3.487 3.487 0 0 0 11.5 7c0-.86-.309-1.645-.823-2.255a.75.75 0 0 1 1.146-.967Zm-6.492.958A3.48 3.48 0 0 0 4.5 7a3.48 3.48 0 0 0 .823 2.255.75.75 0 0 1-1.146.967A4.981 4.981 0 0 1 3 7a4.982 4.982 0 0 1 1.188-3.236.75.75 0 1 1 1.143.972Z"/></symbol>
+  <symbol id="oi-git-pull-request-draft" viewBox="0 0 16 16"><path d="M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z"/></symbol>
+  <symbol id="oi-file" viewBox="0 0 16 16"><path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"/></symbol>
+  <symbol id="oi-sign-in" viewBox="0 0 16 16"><path d="M2 2.75C2 1.784 2.784 1 3.75 1h2.5a.75.75 0 0 1 0 1.5h-2.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h2.5a.75.75 0 0 1 0 1.5h-2.5A1.75 1.75 0 0 1 2 13.25Zm6.56 4.5h5.69a.75.75 0 0 1 0 1.5H8.56l1.97 1.97a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L6.22 8.53a.75.75 0 0 1 0-1.06l3.25-3.25a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734Z"/></symbol>
+  <symbol id="oi-stack" viewBox="0 0 16 16"><path d="M7.122.392a1.75 1.75 0 0 1 1.756 0l5.003 2.902c.83.481.83 1.68 0 2.162L8.878 8.358a1.75 1.75 0 0 1-1.756 0L2.119 5.456a1.251 1.251 0 0 1 0-2.162ZM8.125 1.69a.248.248 0 0 0-.25 0l-4.63 2.685 4.63 2.685a.248.248 0 0 0 .25 0l4.63-2.685ZM1.601 7.789a.75.75 0 0 1 1.025-.273l5.249 3.044a.248.248 0 0 0 .25 0l5.249-3.044a.75.75 0 0 1 .752 1.298l-5.248 3.044a1.75 1.75 0 0 1-1.756 0L1.874 8.814A.75.75 0 0 1 1.6 7.789Zm0 3.5a.75.75 0 0 1 1.025-.273l5.249 3.044a.248.248 0 0 0 .25 0l5.249-3.044a.75.75 0 0 1 .752 1.298l-5.248 3.044a1.75 1.75 0 0 1-1.756 0l-5.248-3.044a.75.75 0 0 1-.273-1.025Z"/></symbol>
+  <symbol id="oi-link" viewBox="0 0 16 16"><path d="m7.775 3.275 1.25-1.25a3.5 3.5 0 1 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018 1.998 1.998 0 0 0 2.83 0l2.5-2.5a2.002 2.002 0 0 0-2.83-2.83l-1.25 1.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042Zm-4.69 9.64a1.998 1.998 0 0 0 2.83 0l1.25-1.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042l-1.25 1.25a3.5 3.5 0 1 1-4.95-4.95l2.5-2.5a3.5 3.5 0 0 1 4.95 0 .751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018 1.998 1.998 0 0 0-2.83 0l-2.5 2.5a1.998 1.998 0 0 0 0 2.83Z"/></symbol>
+</svg>
+
+<header class="app-header">
+  <svg class="app-mark" viewBox="0 0 96 96" fill="currentColor" aria-label="Kaizen"><path d="M32 93.25A48 48 0 1 1 64 93.25C61 90 58 86 58.5 83C59 81 62 80 64.32 77.73C69.76 75.49 73.28 71.01 73.47 65.89C73.6 62.69 72.45 60.13 71.68 56.29C71.04 51.17 71.17 46.05 72.19 42.21C74.37 39.65 76.16 35.81 75.52 30.05C75.01 24.93 76.48 17.89 73.6 12.9C72.96 11.62 71.17 11.49 70.08 12.64C67.2 15.97 62.72 24.29 57.92 31.01C54.72 33.57 51.2 35.3 48 35.3C44.8 35.3 41.28 33.57 38.08 31.01C33.28 24.29 28.8 15.97 25.92 12.64C24.83 11.49 23.04 11.62 22.4 12.9C19.52 17.89 20.99 24.93 20.48 30.05C19.84 35.81 21.63 39.65 23.81 42.21C24.83 46.05 24.96 51.17 24.32 56.29C23.55 60.13 22.4 62.69 22.53 65.89C22.72 71.01 26.24 75.49 31.68 77.73C34 80 37 81 37.5 83C38 86 35 90 32 93.25Z"/><path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M57.92 31.01C63.36 30.37 69.12 34.53 72.19 42.21 M38.08 31.01C32.64 30.37 26.88 34.53 23.81 42.21 M35.2 65.89C36.48 57.57 42.24 52.19 48 52.19C53.76 52.19 59.52 57.57 60.8 65.89 M48 62.05L48 72.29C50.56 75.49 53.76 78.37 56.96 79.65 M48 62.05L48 72.29C45.44 75.49 42.24 78.37 39.04 79.65"/><path d="M48 56.42C50.88 56.42 52.99 59.17 52.86 60.45L48 62.82L43.14 60.45C43.01 59.17 45.12 56.42 48 56.42Z"/><circle cx="62.21" cy="53.28" r="3.6"/><circle cx="33.79" cy="53.28" r="3.6"/></svg>
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <span class="crumb">Notes</span><span class="sep">/</span>
+    <span class="crumb">NexPB/kaizen</span><span class="sep">/</span>
+    <span class="crumb">collab</span>
+  </nav>
+</header>
+
+<main>
+  <h1>collab <span class="num">notes/collab.md</span></h1>
+  <div class="meta">
+    <span class="state"><svg class="oi"><use href="#oi-git-pull-request-draft"/></svg>Planned</span>
+    <span>Not started · on <span class="ref">collab-plan</span> · 2026-12-13</span>
+  </div>
+
+  <nav class="tabs" aria-label="Sections">
+    <a href="#goal"><span>Goal</span></a>
+    <a href="#constraint"><span>Constraint</span></a>
+    <a href="#config"><span>Config</span></a>
+    <a href="#architecture"><span>Architecture</span></a>
+    <a href="#session"><span>Session</span></a>
+    <a href="#permissions"><span>Permissions</span></a>
+    <a href="#data"><span>Data</span></a>
+    <a href="#risks"><span>Risks</span></a>
+    <a href="#oauth"><span>OAuth App</span></a>
+    <a href="#slices"><span>Slices</span></a>
+    <a href="#open"><span>Open</span></a>
+  </nav>
+
+  <section id="goal">
+    <div class="prose">
+      <p><strong>Goal:</strong> share a link to the local Kaizen instance so others join a PR live: they see who is on the PR and where, type chat bubbles anywhere on the screen, and collaborate on the review.</p>
+      <p><strong>Status:</strong> planned, not started.</p>
+    </div>
+
+    <h2 id="decisions"><svg class="oi"><use href="#oi-check"/></svg>Decisions</h2>
+    <ol class="timeline">
+      <li><span class="badge done"><svg class="oi"><use href="#oi-people"/></svg></span><div class="item"><p>Guests collaborate (comment, follow up, request rounds), not only watch <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+      <li><span class="badge done"><svg class="oi"><use href="#oi-globe"/></svg></span><div class="item"><p>Exposure = a cloudflared quick tunnel <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+      <li><span class="badge done"><svg class="oi"><use href="#oi-shield-lock"/></svg></span><div class="item"><p>The owner approves every request to join a session <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+      <li><span class="badge done"><svg class="oi"><use href="#oi-gear"/></svg></span><div class="item"><p>Opt-in: off by default in the config <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+      <li><span class="badge done"><svg class="oi"><use href="#oi-mark-github"/></svg></span><div class="item"><p>Guests sign in with their GitHub account <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+      <li><span class="badge done"><svg class="oi"><use href="#oi-key"/></svg></span><div class="item"><p>Sign-in uses Kaizen's own OAuth App by default; the config can name another <span class="label">user's choice</span> <span class="when">12-13</span></p></div></li>
+    </ol>
+  </section>
+
+  <section id="constraint">
+    <h2><svg class="oi"><use href="#oi-alert"/></svg>Constraint</h2>
+    <div class="flash danger">
+      <svg class="oi"><use href="#oi-alert"/></svg>
+      <div>
+        <p><strong>Never tunnel port 4101 or 4100.</strong> The Vite proxy adds <code>X-Kaizen-Token</code> to every <code>/api</code> request, so a tunnel to 4101 gives anyone the owner's powers: rounds, push, GitHub posts, approvals, the test command (free text run with <code>sh -c</code>), open in editor.</p>
+        <p><code>refuse</code> in <code>guard.ts</code> stays as it is.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="config">
+    <h2><svg class="oi"><use href="#oi-gear"/></svg>Config</h2>
+    <p class="prose"><code>$XDG_CONFIG_HOME/kaizen/config.json</code> (else <code>~/.config</code>), beside <code>agents.json</code>:</p>
+    <div class="box">
+      <div class="box-header"><svg class="oi muted"><use href="#oi-file"/></svg><span class="path">~/.config/kaizen/config.json</span></div>
+      <pre><code>{ <span class="pl-c1">"collab"</span>: { <span class="pl-c1">"enabled"</span>: <span class="pl-c1">true</span>, <span class="pl-c1">"allow"</span>: [<span class="pl-s">"alice"</span>, <span class="pl-s">"@my-org"</span>] } }</code></pre>
+    </div>
+    <div class="box">
+      <div class="row"><div class="body"><p><span class="key">enabled</span> <span class="label attention">default off</span></p><p>Missing or false: no 4102 listener, no cloudflared, no share or join routes, no presence socket. The server enforces it; the UI hides Share from <code>/api/me</code> <code>collab: false</code>.</p></div></div>
+      <div class="row"><div class="body"><p><span class="key">githubClientId</span> <span class="label">optional</span></p><p>Defaults to Kaizen's OAuth App, whose client ID ships in the source. Set it to use an OAuth App of your own with device flow on. A client ID is public and the device flow needs no secret, so the config never holds one.</p></div></div>
+      <div class="row"><div class="body"><p><span class="key">allow</span> <span class="label">optional</span></p><p>GitHub logins and <code>@org</code>s that may ask to join; others are refused before the owner sees them. The owner still approves each one.</p></div></div>
+    </div>
+    <p class="prose">Document it in <code>docs/configuration.md</code>.</p>
+  </section>
+
+  <section id="architecture">
+    <h2><svg class="oi"><use href="#oi-server"/></svg>Architecture</h2>
+    <div class="box">
+      <div class="box-header">Who reaches what</div>
+      <div class="arch">
+        <div class="lane">
+          <div class="lane-title">Guest</div>
+          <div class="node"><strong>Guest's browser</strong><small>signed in with GitHub, approved by the owner</small></div>
+          <div class="link"></div>
+          <div class="node"><strong>cloudflared quick tunnel</strong><small><code>https://&lt;words&gt;.trycloudflare.com</code></small></div>
+          <div class="link"></div>
+          <div class="node key"><strong>Guest listener</strong><small><code>127.0.0.1:4102</code> · allowlisted routes · <code>web/dist</code></small></div>
+        </div>
+        <div class="lane">
+          <div class="lane-title">Owner</div>
+          <div class="node"><strong>Owner's browser</strong><small>localhost only</small></div>
+          <div class="link"></div>
+          <div class="node"><strong>Vite dev server</strong><small><code>:4101</code> · adds <code>X-Kaizen-Token</code></small></div>
+          <div class="link"></div>
+          <div class="node"><strong>API</strong><small><code>127.0.0.1:4100</code> · <code>refuse</code> unchanged</small></div>
+        </div>
+        <div class="shared"><strong>One server process</strong><br /><small>both listeners share Bun's WebSocket pub/sub, topic <code>pr:&lt;id&gt;</code></small></div>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="row"><svg class="oi muted"><use href="#oi-server"/></svg><div class="body">
+        <p><strong>Guest listener</strong> <code>127.0.0.1:4102</code>, in the server's process so it shares pub/sub with 4100. cloudflared points only at it.</p>
+        <ul>
+          <li>Host must equal the tunnel hostname read at session start; Origin, <code>Sec-Fetch-Site</code> and JSON content-type checks as in <code>refuse</code>.</li>
+          <li>Routes are an allowlist, each bound to the session cookie and the one shared PR.</li>
+          <li>Serves the built <code>web/dist</code>. Never proxy to the Vite dev server: its <code>/@fs/</code> serves files from disk.</li>
+          <li>Sends the same CSP as 4101: move <code>policy()</code> out of <code>web/vite.config.ts</code> into a module both use.</li>
+        </ul>
+      </div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-database"/></svg><div class="body">
+        <p><strong>PR reads for guests</strong> query the DB only. <code>GET /api/prs/:id</code> runs <code>showPullRequest</code>, which starts triage (a <code>claude</code> call), so guests never reach it.</p>
+      </div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-people"/></svg><div class="body">
+        <p><strong>One app, two roles.</strong> <code>GET /api/me</code> → <code>{ collab, role: 'owner'|'guest', login, prId }</code>. The UI hides owner actions; the server refuses them.</p>
+      </div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-broadcast"/></svg><div class="body">
+        <p><strong>Realtime</strong> = Bun's built-in WebSocket pub/sub, topic <code>pr:&lt;id&gt;</code>, no dependency, nothing stored.</p>
+        <ul>
+          <li>Owner: <code>/api/live</code> on 4100 through the Vite proxy with <code>ws: true</code>. Guest: same path on 4102.</li>
+          <li><code>invalidate</code> replaces the six polling loops (<code>PullRequestView.tsx</code> 158, 179, 220; <code>Discussion.tsx</code> 75; <code>Rounds.tsx</code> 464; <code>TestCheck.tsx</code> 24).</li>
+          <li>WebSocket, not SSE: quick tunnels are said not to carry SSE <span class="label attention">unchecked</span></li>
+        </ul>
+      </div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-comment-discussion"/></svg><div class="body">
+        <p><strong>Cursors and bubbles</strong> anchor to the content, not the viewport: x as a fraction of the nearest <code>[data-file]</code> element's width, y in pixels from its top; outside the diff, relative to the page. <code>/</code> opens a bubble at the cursor (j, k, n, v are taken), text streams as typed, Esc closes, it fades after a few seconds. Bubbles render as plain text.</p>
+      </div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-person"/></svg><div class="body">
+        <p><strong>Presence UI:</strong> avatars in the PR header, and beside the file each person views in the file tree.</p>
+      </div></div>
+    </div>
+
+    <div class="box">
+      <div class="box-header">Messages on <code>pr:&lt;id&gt;</code></div>
+      <table>
+        <thead><tr><th>Message</th><th>Payload</th></tr></thead>
+        <tbody>
+          <tr><td><code>join</code></td><td><code>{login, avatar, color}</code></td></tr>
+          <tr><td><code>where</code></td><td><code>{view, file}</code></td></tr>
+          <tr><td><code>cursor</code></td><td><code>{file, x, y}</code></td></tr>
+          <tr><td><code>chat</code></td><td><code>{text, file, x, y}</code></td></tr>
+          <tr><td><code>leave</code></td><td></td></tr>
+          <tr><td><code>invalidate</code></td><td><code>{comments|runs|discussion|…}</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="session">
+    <h2><svg class="oi"><use href="#oi-link"/></svg>Session</h2>
+    <ol class="timeline">
+      <li><span class="badge"><svg class="oi"><use href="#oi-broadcast"/></svg></span><div class="item">
+        <h3>1. Start</h3>
+        <p>Share on the PR page spawns <code>cloudflared tunnel --no-autoupdate --url http://127.0.0.1:4102</code>, reads <code>https://&lt;words&gt;.trycloudflare.com</code> from stderr, and shows the link with a random path secret appended. Sessions live in memory: a server restart ends them.</p>
+      </div></li>
+      <li><span class="badge"><svg class="oi"><use href="#oi-mark-github"/></svg></span><div class="item">
+        <h3>2. Sign in</h3>
+        <p>The guest opens the link. The guest server starts GitHub's device flow; the guest enters the code at <code>github.com/login/device</code>. The server polls for the token, calls <code>GET /user</code> once for login, id and avatar, and drops the token. No scopes.</p>
+        <ul><li>Device flow, not the web flow: the web flow needs a registered callback URL, and a quick tunnel's hostname changes each start.</li></ul>
+      </div></li>
+      <li><span class="badge"><svg class="oi"><use href="#oi-sign-in"/></svg></span><div class="item">
+        <h3>3. Request</h3>
+        <p>The guest waits in a lobby with an <code>__Host-</code> cookie (HttpOnly, Secure, SameSite=Strict). One pending request per browser, a cap on the total; refused at once when <code>allow</code> is set and the login is not in it.</p>
+      </div></li>
+      <li><span class="badge"><svg class="oi"><use href="#oi-shield-lock"/></svg></span><div class="item">
+        <h3>4. Approve</h3>
+        <p>The owner gets a prompt and a desktop notification (<code>notify.ts</code>) with the login, avatar, the login's permission on the repo (<code>gh api</code> as the owner), and <code>CF-Connecting-IP</code> / <code>CF-IPCountry</code>. Admit or Deny.</p>
+      </div></li>
+      <li><span class="badge"><svg class="oi"><use href="#oi-people"/></svg></span><div class="item">
+        <h3>5. During</h3>
+        <p>The owner removes one guest, or ends the session: cloudflared stops and every guest cookie is void.</p>
+      </div></li>
+    </ol>
+  </section>
+
+  <section id="permissions">
+    <h2><svg class="oi"><use href="#oi-shield-lock"/></svg>Permissions</h2>
+    <div class="cols">
+      <div class="box">
+        <div class="box-header"><svg class="oi success"><use href="#oi-people"/></svg>Guest</div>
+        <ul class="items">
+          <li><svg class="oi success"><use href="#oi-check"/></svg>Read the PR, diff, rounds, discussion</li>
+          <li><svg class="oi success"><use href="#oi-check"/></svg>Presence, cursors, chat bubbles</li>
+          <li><svg class="oi success"><use href="#oi-check"/></svg>Add, edit, delete own comments, follow-ups, kinds</li>
+          <li><svg class="oi success"><use href="#oi-check"/></svg>Request a round (owner approves)</li>
+        </ul>
+      </div>
+      <div class="box">
+        <div class="box-header"><svg class="oi muted"><use href="#oi-lock"/></svg>Owner only</div>
+        <ul class="items">
+          <li><svg class="oi muted"><use href="#oi-lock"/></svg>Send a round, push, discard</li>
+          <li><svg class="oi muted"><use href="#oi-lock"/></svg>Approve gates (mise and others)</li>
+          <li><svg class="oi muted"><use href="#oi-lock"/></svg>Test check, code review, ask the agent, triage, grouping</li>
+          <li><svg class="oi muted"><use href="#oi-lock"/></svg>Post to GitHub, open in editor, set the test command or clone</li>
+        </ul>
+      </div>
+    </div>
+    <p class="prose" style="margin-top:16px">Viewed files stay the owner's; a guest keeps their own in localStorage.</p>
+  </section>
+
+  <section id="data">
+    <h2><svg class="oi"><use href="#oi-database"/></svg>Data</h2>
+    <div class="box">
+      <div class="box-header"><svg class="oi muted"><use href="#oi-database"/></svg><span class="path">review_comments</span></div>
+      <div class="diff"><div class="diff-line"><span class="num"></span><span class="mark">+</span><span>author TEXT</span></div></div>
+      <div class="row"><div class="body"><p>GitHub login, null = owner. The agent prompt names the author; the agent already writes replies to the comment's author.</p></div></div>
+    </div>
+    <p class="prose">The pending round marks guest comments with their author, so the owner sees who wrote what before Send.</p>
+  </section>
+
+  <section id="risks">
+    <h2><svg class="oi"><use href="#oi-alert"/></svg>Risks</h2>
+    <div class="box">
+      <div class="row"><svg class="oi danger"><use href="#oi-alert"/></svg><div class="body"><p><strong>Prompt injection.</strong> Guest comments reach the agent, which runs as the owner. Trust an admitted guest like a PR author.</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-alert"/></svg><div class="body"><p><strong>Device-code phishing.</strong> Someone holding the link can send the device code to another person, who then signs in with their account for the sender's session. The owner's approval, the repo-permission line and the IP/country line limit it.</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-alert"/></svg><div class="body"><p><strong>Private code.</strong> Anyone admitted reads the PR's diff. The repo-permission line shows whether the guest can already read it on GitHub.</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-alert"/></svg><div class="body"><p><strong>Quick tunnels:</strong> new URL each start, no uptime guarantee, <code>cloudflared</code> must be installed (mise can install it). A named tunnel with Cloudflare Access is a later option.</p></div></div>
+    </div>
+  </section>
+
+  <section id="oauth">
+    <h2><svg class="oi"><use href="#oi-key"/></svg>Kaizen OAuth App</h2>
+    <div class="box">
+      <div class="row"><svg class="oi muted"><use href="#oi-mark-github"/></svg><div class="body"><p>Registered by the maintainer on NexPB as an OAuth App: device flow on, no scopes asked; the callback URL is required by the form but unused.</p></div></div>
+      <div class="row"><svg class="oi muted"><use href="#oi-person"/></svg><div class="body"><p>The guest's GitHub authorize page names "Kaizen" and NexPB, not the owner; the grant stays in the guest's GitHub settings under Authorized OAuth Apps until they revoke it.</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-alert"/></svg><div class="body"><p>If GitHub suspends the app or the maintainer deletes it, every instance on the default loses sign-in; <code>githubClientId</code> is the way out.</p></div></div>
+    </div>
+  </section>
+
+  <section id="slices">
+    <h2><svg class="oi"><use href="#oi-stack"/></svg>Slices</h2>
+    <ol class="timeline">
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 0 <span class="label attention">Pending</span></h3><p>Register the Kaizen OAuth App. Config file and the opt-in, enforced on the server.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 1 <span class="label attention">Pending</span></h3><p>Presence and chat bubbles between the owner's own tabs (<code>/api/live</code> on 4100).</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 2 <span class="label attention">Pending</span></h3><p>Guest listener on 4102: <code>web/dist</code>, shared CSP, <code>/api/me</code>, DB-only PR reads. Test without a tunnel.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 3 <span class="label attention">Pending</span></h3><p>GitHub device-flow sign-in, lobby, approve/deny, remove guest, end session.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 4 <span class="label attention">Pending</span></h3><p>Spawn cloudflared, read its URL, pin Host to it.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 5 <span class="label attention">Pending</span></h3><p>Guest comments with <code>author</code>, plus the <code>invalidate</code> broadcast.</p></div></li>
+      <li><span class="badge pending"><svg class="oi"><use href="#oi-iterations"/></svg></span><div class="item"><h3>Slice 6 <span class="label attention">Pending</span></h3><p>Request a round.</p></div></li>
+    </ol>
+    <div class="flash attention">
+      <svg class="oi"><use href="#oi-alert"/></svg>
+      <div><p>Each slice is user-visible: get the user's OK before it lands on master. Update <code>SECURITY.md</code> ("The API listens on 127.0.0.1 only") and <code>PRODUCT.md</code> (one owner) in the slice that ships guests.</p></div>
+    </div>
+  </section>
+
+  <section id="open">
+    <h2><svg class="oi"><use href="#oi-question"/></svg>Open</h2>
+    <div class="box">
+      <div class="row"><svg class="oi attention"><use href="#oi-question"/></svg><div class="body"><p>Does <code>GET /repos/{owner}/{repo}/collaborators/{user}/permission</code> need push access from the owner? If so, the permission line only shows on repos the owner can push to.</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-question"/></svg><div class="body"><p>Do guests see the run log and the discussion live, or only finished results?</p></div></div>
+      <div class="row"><svg class="oi attention"><use href="#oi-question"/></svg><div class="body"><p>GitHub's rate limits on the device flow apply per app, so every instance on the default client ID shares them. Check the limits before shipping the default.</p></div></div>
+    </div>
+  </section>
+
+  <footer>Plan · 2026-12-13 · NexPB/kaizen · source: <code>notes/collab.md</code></footer>
+</main>
+
+<script>
+  const tabs = [...document.querySelectorAll('.tabs a')];
+  const sections = tabs.map((a) => document.querySelector(a.getAttribute('href')));
+  const mark = () => {
+    let current = 0;
+    sections.forEach((s, i) => { if (s.getBoundingClientRect().top <= 80) current = i; });
+    tabs.forEach((a, i) => a.setAttribute('aria-current', String(i === current)));
+  };
+  addEventListener('scroll', mark, { passive: true });
+  mark();
+</script>
+</body>
+</html>
