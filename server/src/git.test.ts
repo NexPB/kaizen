@@ -9,7 +9,9 @@ import {
   copyCommand,
   git,
   headSha,
+  lineHunks,
   listCommits,
+  moveLine,
   prepareWorktree,
   seedIgnored,
   withoutGitHooks,
@@ -191,4 +193,38 @@ test("a fork PR is checked out from GitHub's pull ref, never from origin's branc
   await expect(checkoutDetached(clone, check, stale)).rejects.toThrow(
     `GitHub's head of pull request #3 is ${head.slice(0, 7)}, not ${stale.headSha.slice(0, 7)} as Kaizen last fetched it.`,
   );
+});
+
+test("a line moves past the lines added and removed above it, and onto what replaced it when it changed", () => {
+  // Line 3 changed into two lines, two lines added under line 5, lines 8 and 9 removed.
+  const hunks = [
+    { start: 3, count: 1, newStart: 3, newCount: 2 },
+    { start: 5, count: 0, newStart: 7, newCount: 2 },
+    { start: 8, count: 2, newStart: 10, newCount: 0 },
+  ];
+  expect([1, 3, 4, 5, 6, 8, 9, 10].map((line) => moveLine(hunks, line))).toEqual([1, 3, 5, 6, 9, 10, 10, 11]);
+  expect(moveLine([{ start: 0, count: 0, newStart: 1, newCount: 2 }], 1)).toBe(3);
+  expect(moveLine([{ start: 1, count: 2, newStart: 0, newCount: 0 }], 2)).toBe(1);
+  expect(moveLine([{ start: 2, count: 3, newStart: 2, newCount: 1 }], 4)).toBe(2);
+});
+
+test("a file's hunks between two commits are read from git, and a deleted file has none", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "kaizen-git-"));
+  await git(repo, ["init", "-q", "-b", "main"]);
+  writeFileSync(join(repo, "a.txt"), "1\n2\n3\n4\n5\n");
+  writeFileSync(join(repo, "b.txt"), "b\n");
+  await git(repo, ["add", "."]);
+  await git(repo, ["commit", "-q", "-m", "first"]);
+  const first = await headSha(repo);
+  writeFileSync(join(repo, "a.txt"), "1\nnew\n2\n3!\n4\n5\n");
+  await git(repo, ["rm", "-q", "b.txt"]);
+  await git(repo, ["commit", "-q", "-am", "second"]);
+  const second = await headSha(repo);
+
+  expect(await lineHunks(repo, first, second, "a.txt")).toEqual([
+    { start: 1, count: 0, newStart: 2, newCount: 1 },
+    { start: 3, count: 1, newStart: 4, newCount: 1 },
+  ]);
+  expect(await lineHunks(repo, first, second, "b.txt")).toBeNull();
+  await expect(lineHunks(repo, "0".repeat(40), second, "a.txt")).rejects.toThrow();
 });

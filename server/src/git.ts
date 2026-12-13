@@ -215,6 +215,50 @@ export function diffRange(cwd: string, from: string, to: string): Promise<string
   return git(cwd, ["diff", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", from, to]);
 }
 
+/** A hunk of `git diff -U0`: `count` lines from `start` became `newCount` lines from `newStart`. */
+export type LineHunk = { start: number; count: number; newStart: number; newCount: number };
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm;
+
+/**
+ * Where `line` is once `hunks` are applied: an unchanged line's new number, a changed line's replacement at the same
+ * offset (the last one when fewer replace it), or the line above a removed block (1 at the top).
+ */
+export function moveLine(hunks: LineHunk[], line: number): number {
+  let shift = 0;
+  for (const h of hunks) {
+    // A hunk that only adds lines (`count` 0) adds them under line `start`.
+    const end = h.count === 0 ? h.start : h.start + h.count - 1;
+    if (line > end) {
+      shift += h.newCount - h.count;
+      continue;
+    }
+    if (h.count === 0 || line < h.start) break;
+    return h.newCount > 0 ? h.newStart + Math.min(line - h.start, h.newCount - 1) : Math.max(h.newStart, 1);
+  }
+  return line + shift;
+}
+
+/**
+ * The hunks that change `path` from commit `from` to commit `to`, for `moveLine`; null when `to` no longer has `path`.
+ * Throws when the clone lacks either commit.
+ */
+export async function lineHunks(cwd: string, from: string, to: string, path: string): Promise<LineHunk[] | null> {
+  const diff = await git(cwd, ["diff", "-U0", "--no-color", "--no-ext-diff", from, to, "--", path]);
+  if (/^deleted file mode/m.test(diff)) return null;
+  return [...diff.matchAll(HUNK)].map(([, start, count, newStart, newCount]) => ({
+    start: Number(start),
+    count: count === undefined ? 1 : Number(count),
+    newStart: Number(newStart),
+    newCount: newCount === undefined ? 1 : Number(newCount),
+  }));
+}
+
+/** Fetches commits `shas` from origin by their full SHAs. */
+export async function fetchCommits(cwd: string, shas: string[]): Promise<void> {
+  await git(cwd, ["fetch", "--no-tags", "--no-write-fetch-head", "origin", ...shas]);
+}
+
 /**
  * Lists the paths in `worktreePath` whose changes no commit holds; empty when it does not exist.
  * An untracked folder is one path, ending in `/`.

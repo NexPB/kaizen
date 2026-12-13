@@ -38,6 +38,7 @@ import {
   fetchPullRequestDiff,
   fetchPullRequestMeta,
   fetchReviewThreads,
+  followOutdated,
 } from "./github.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
@@ -247,7 +248,9 @@ const server = Bun.serve({
         const pr = getPullRequest(Number(req.params.id));
         if (!pr) return error(404, "Pull request not found");
         try {
-          return Response.json(await fetchReviewThreads(pr));
+          const threads = await fetchReviewThreads(pr);
+          const repo = getRepo(pr.owner, pr.repo);
+          return Response.json(repo ? await followOutdated(repo.clonePath, pr.headSha, threads) : threads);
         } catch (e) {
           return error(502, (e as Error).message);
         }

@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { toPullRequestMeta, toSection, toThreads } from "./github.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { git, headSha } from "./git.ts";
+import { followOutdated, toPullRequestMeta, toSection, toThreads } from "./github.ts";
 
 const comment = {
   databaseId: 7,
@@ -37,6 +41,7 @@ test("maps sides and comments", () => {
       outdated: false,
       resolved: false,
       comments: [{ id: 7, author: "octo", body: "Hi", createdAt: "2026-12-09 23:24:46", url: "u" }],
+      head: { line: 60, startLine: null },
     },
   ]);
 });
@@ -56,6 +61,43 @@ test("anchors an outdated thread to its lines on the commit it was left on", () 
     { ...node, isOutdated: true, line: null, originalStartLine: 52, startDiffSide: "RIGHT" },
   ]);
   expect([thread!.startLine, thread!.line, thread!.commitSha, thread!.outdated]).toEqual([52, 70, "first", true]);
+  expect(thread!.head).toBeNull();
+});
+
+test("an outdated thread's lines are followed to the head, and stay unknown where git cannot follow them", async () => {
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  const repo = mkdtempSync(join(tmpdir(), "kaizen-github-"));
+  await git(repo, ["init", "-q", "-b", "main"]);
+  await git(repo, ["config", "user.name", "t"]);
+  await git(repo, ["config", "user.email", "t@example.com"]);
+  writeFileSync(join(repo, "a.txt"), "1\n2\n3\n4\n5\n6\n");
+  writeFileSync(join(repo, "b.txt"), "b\n");
+  await git(repo, ["add", "."]);
+  await git(repo, ["commit", "-q", "-m", "first"]);
+  const first = await headSha(repo);
+  writeFileSync(join(repo, "a.txt"), "0\n1\n2\n3!\n3!!\n4\n5\n6\n");
+  await git(repo, ["rm", "-q", "b.txt"]);
+  await git(repo, ["commit", "-q", "-am", "second"]);
+  const head = await headSha(repo);
+  const [outdated] = toThreads([{ ...node, isOutdated: true, line: null, originalLine: 5 }]);
+  const thread = { ...outdated!, path: "a.txt", commitSha: first };
+
+  const threads = await followOutdated(repo, head, [
+    thread,
+    { ...thread, line: 2, startSide: "new", startLine: 1 },
+    { ...thread, line: 4, startSide: "new", startLine: 2 },
+    { ...thread, side: "old" },
+    { ...thread, path: "b.txt", line: 1 },
+    { ...thread, commitSha: "0".repeat(40) },
+  ]);
+  expect(threads.map((t) => t.head)).toEqual([
+    { line: 7, startLine: null },
+    { line: 3, startLine: 2 },
+    { line: 6, startLine: null },
+    null,
+    null,
+    null,
+  ]);
 });
 
 test("names a deleted author ghost", () => {

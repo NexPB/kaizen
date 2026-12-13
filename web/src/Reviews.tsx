@@ -58,7 +58,7 @@ export function Reviews({ prId, threads, comments, roundOf, sendBlocker, onAdd, 
         thread={t}
         showPath
         // An outdated thread's lines are not in the PR's diff, so it links nowhere.
-        pathHref={!t.outdated && !t.resolved ? `#/prs/${prId}/files?thread=${t.id}` : undefined}
+        pathHref={`#/prs/${prId}/files?thread=${t.id}`}
         added={added.get(t.id)}
         roundOf={roundOf}
         onAdd={!t.resolved && composing !== t.id ? () => setComposing(t.id) : undefined}

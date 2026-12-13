@@ -1,4 +1,5 @@
 import { exec } from "./exec.ts";
+import { fetchCommits, lineHunks, moveLine, type LineHunk } from "./git.ts";
 import { canonicalUrl, type PullRequestRef } from "./prurl.ts";
 import type {
   ChecksState,
@@ -132,6 +133,7 @@ export function toThreads(nodes: ThreadNode[]): GitHubThread[] {
       commitSha: (outdated ? first?.originalCommit : first?.commit)?.oid ?? null,
       outdated,
       resolved: n.isResolved,
+      head: outdated || line === null ? null : { line, startLine: single ? null : start },
       comments: n.comments.nodes.map((c) => ({
         id: c.databaseId,
         author: c.author?.login ?? "ghost",
@@ -151,6 +153,41 @@ export async function fetchReviewThreads({ owner, repo, number }: PullRequestRef
     "-f", `owner=${owner}`, "-f", `repo=${repo}`, "-F", `number=${number}`,
   ]);
   return toThreads(JSON.parse(json).data.repository.pullRequest.reviewThreads.nodes);
+}
+
+/**
+ * Returns `threads` with the `head` of each outdated new-side thread filled from its lines on `commitSha`, followed to
+ * `headSha` in the clone at `cwd`. Fetches the commits the clone lacks; a thread whose commits it still lacks keeps null.
+ */
+export async function followOutdated(cwd: string, headSha: string, threads: GitHubThread[]): Promise<GitHubThread[]> {
+  const follows = (t: GitHubThread) =>
+    t.outdated && t.line !== null && t.commitSha !== null && t.side === "new" && (t.startSide ?? "new") === "new";
+  const followed = threads.filter(follows);
+  let fetched = false;
+  const read = async (commit: string, path: string): Promise<LineHunk[] | null> => {
+    try {
+      return await lineHunks(cwd, commit, headSha, path);
+    } catch {
+      if (fetched) return null;
+      fetched = true;
+      await fetchCommits(cwd, [...new Set([headSha, ...followed.map((t) => t.commitSha!)])]).catch(() => {});
+      return lineHunks(cwd, commit, headSha, path).catch(() => null);
+    }
+  };
+  const hunks = new Map<string, LineHunk[] | null>();
+  for (const t of followed) {
+    const key = `${t.commitSha}\0${t.path}`;
+    if (!hunks.has(key)) hunks.set(key, await read(t.commitSha!, t.path));
+  }
+  return threads.map((t) => {
+    const moves = follows(t) && hunks.get(`${t.commitSha}\0${t.path}`);
+    if (!moves) return t;
+    const line = moveLine(moves, t.line!);
+    const start = t.startLine === null ? null : moveLine(moves, t.startLine);
+    // A range whose lines changed in between keeps only its last line, which the thread hangs under.
+    const intact = start !== null && line - start === t.line! - t.startLine!;
+    return { ...t, head: { line, startLine: intact ? start : null } };
+  });
 }
 
 const REPLY_MUTATION = `

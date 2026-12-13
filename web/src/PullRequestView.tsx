@@ -241,8 +241,6 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     api.getGitHubThreads(id).then(setGitHubThreads, toastThreadsError)
   }, [id])
 
-  // Resolved threads need no work, and outdated ones have no line in the diff.
-  const openThreads = useMemo(() => (githubThreads ?? []).filter((t) => !t.resolved && !t.outdated), [githubThreads])
   const unresolvedThreads = useMemo(
     () => new Set((githubThreads ?? []).filter((t) => !t.resolved).map((t) => t.id)),
     [githubThreads],
@@ -523,7 +521,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         <FilesChanged
           files={files}
           comments={comments.filter((c) => c.baseSha === null)}
-          githubThreads={openThreads}
+          githubThreads={githubThreads ?? undefined}
           roundOf={roundOf}
           focusComment={focusComment}
           focusThread={focusThread}

@@ -15,7 +15,7 @@ export function toAnnotationSide(side: Side): AnnotationSide {
   return side === 'old' ? 'deletions' : 'additions'
 }
 
-type LineIndex = {
+export type LineIndex = {
   /** The row of each `side:line` in the unified view. */
   rows: Map<string, number>
   /** The new line number of each unchanged line, by its old number. */

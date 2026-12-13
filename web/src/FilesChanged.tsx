@@ -7,6 +7,7 @@ import type {
   HunkCheck,
   NewReviewComment,
   ReviewComment,
+  Side,
   Triage,
   ViewedChange,
 } from '@kaizen/server/types'
@@ -46,6 +47,7 @@ import {
   selectedLines,
   toAnnotationSide,
   toSelectedLineRange,
+  type LineIndex,
   type Lines,
 } from './lines.ts'
 import { useChangedFilesTree, usePreparedPaths } from './tree.ts'
@@ -70,6 +72,15 @@ const NO_CHECKS: HunkCheck[] = []
 
 const onLine = <T extends { line: number | null }>(x: T): x is T & { line: number } => x.line !== null
 
+/** The thread on its head lines when the diff shows them, else on the whole file. */
+function anchorThread(thread: GitHubThread, index: LineIndex | null): GitHubThread {
+  const { head, side, startSide } = thread
+  const shown = (s: Side | null, line: number | null) => s !== null && !!index?.rows.has(`${s}:${line}`)
+  if (!head || !shown(side, head.line)) return { ...thread, line: null, startSide: null, startLine: null }
+  const ranged = shown(startSide, head.startLine)
+  return { ...thread, line: head.line, startSide: ranged ? startSide : null, startLine: ranged ? head.startLine : null }
+}
+
 function useDiffStyle(): [DiffStyle, (style: DiffStyle) => void] {
   const [style, setStyle] = useState<DiffStyle>(() =>
     localStorage.getItem(DIFF_STYLE_KEY) === 'split' ? 'split' : 'unified',
@@ -91,8 +102,8 @@ type Selection = { path: string; lines: Lines | null; githubThreadId?: string }
  * `runId` is the round these files are the diff of, null for the PR's diff. `focusComment` or `focusThread` is
  * scrolled into view and highlighted. A file is viewed when `viewed` holds its digest, and changed since viewed when `viewed` holds
  * another digest of its path from the same view. `triage` is the triage agent's work, null where it does not run.
- * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their lines,
- * which must be lines of `files`, or above the diff of their file. `githubReplyOf` and `onFollowUp` act on the agent's
+ * Without `onViewed`, files have no Viewed checkbox and no progress. `githubThreads` are shown on their `head` lines
+ * where the diff shows them, else above the diff of their file. `githubReplyOf` and `onFollowUp` act on the agent's
  * reply to a comment, as in the Rounds tab. `testCheck` shows the test check's control and, under each hunk it checked,
  * which tests fail without it; its hunks must be of `files`. `grouping` is the grouping agent's work, shown as a list of
  * groups that narrows the files to one; `onGroup` starts the agent. Both are absent where it does not run.
@@ -538,19 +549,25 @@ function FileView(props: FileViewProps) {
   const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
   const { viewed, changed, skipReason, hunkChecks, coverage, onOpen } = props
   const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed, githubReplyOf, onFollowUp } = props
-  const [open, setOpen] = useState(
-    () => !viewed || comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread),
-  )
+  const holdsFocus = comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread)
+  const [open, setOpen] = useState(!viewed || holdsFocus)
   const [wasViewed, setWasViewed] = useState(viewed)
   if (viewed !== wasViewed) {
     setWasViewed(viewed)
-    setOpen(!viewed)
+    setOpen(!viewed || holdsFocus)
+  }
+  // GitHub's threads arrive after the files.
+  const [heldFocus, setHeldFocus] = useState(holdsFocus)
+  if (holdsFocus !== heldFocus) {
+    setHeldFocus(holdsFocus)
+    if (holdsFocus) setOpen(true)
   }
   const article = useRef<HTMLElement>(null)
   const instance = useRef<VirtualizedFileDiff<Thread> | null>(null)
   const pendingScroll = useRef<number | null>(null)
   const diff = useMemo(() => (file.binary ? null : (processFile(file.patch) ?? null)), [file.binary, file.patch])
   const index = useMemo(() => diff && indexLines(diff), [diff])
+  const anchored = useMemo(() => githubThreads.map((t) => anchorThread(t, index)), [githubThreads, index])
   const added = diff?.hunks.reduce((sum, h) => sum + h.additionLines, 0) ?? 0
   const removed = diff?.hunks.reduce((sum, h) => sum + h.deletionLines, 0) ?? 0
 
@@ -559,19 +576,25 @@ function FileView(props: FileViewProps) {
   })
 
   // Lines far from the viewport are not rendered, so a linked comment is reached through Pierre's scroll.
-  const focused = comments.find((c) => c.id === focusComment) ?? githubThreads.find((t) => t.id === focusThread)
+  const focused = comments.find((c) => c.id === focusComment) ?? anchored.find((t) => t.id === focusThread)
   const focusLine = focused && onLine(focused) && index ? scrollTarget(focused, index) : null
   const focusFile = focused?.line === null
   useEffect(() => {
     if (focusFile) article.current?.scrollIntoView({ block: 'start' })
   }, [focusFile])
+  // A collapsed file's diff is unmounted, and so is the instance it rendered with.
+  useEffect(() => {
+    if (!open) instance.current = null
+  }, [open])
   useEffect(() => {
     if (focusLine === null) return
-    if (instance.current) instance.current.scrollToLine(focusLine, 'center', () => {})
-    else {
+    const later = () => {
       pendingScroll.current = focusLine
       article.current?.scrollIntoView({ block: 'start' })
     }
+    // Pierre cancels the scroll in a diff that has not laid out yet.
+    if (instance.current) instance.current.scrollToLine(focusLine, 'center', (r) => r === 'cancelled' && later())
+    else later()
   }, [focusLine])
   const css = useMemo(
     () => PRIMER_CSS + (coverage && diff ? coverageCSS(coverage, diff.hunks, diffStyle) : ''),
@@ -627,15 +650,16 @@ function FileView(props: FileViewProps) {
         if (hunk) at(hunkAnchor(hunk)).checks.push(check)
       }
     }
-    for (const thread of githubThreads.filter(onLine)) at(thread).github.push(thread)
+    for (const thread of anchored.filter(onLine)) at(thread).github.push(thread)
     for (const comment of comments.filter(onLine)) at(comment).comments.push(comment)
     if (selection?.lines) at(selection.lines).composing = true
     return [...threads.values()]
-  }, [wholeFileChange, hunkChecks, diff, githubThreads, comments, selection])
+  }, [wholeFileChange, hunkChecks, diff, anchored, comments, selection])
 
   // Pierre reads undefined as an uncontrolled selection: it then keeps a stale highlight and re-renders the whole file.
   const selected = useMemo(() => (selection?.lines ? toSelectedLineRange(selection.lines) : null), [selection])
-  const fileThreads = githubThreads.filter((t) => t.line === null)
+  const fileThreads = anchored.filter((t) => t.line === null)
+  const unanchored = useMemo(() => new Map(githubThreads.map((t) => [t.id, t])), [githubThreads])
   const fileComments = comments.filter((c) => c.line === null)
   const composingFile = selection !== null && selection.lines === null
   const fromThread = useMemo(
@@ -643,16 +667,23 @@ function FileView(props: FileViewProps) {
     [comments],
   )
 
-  const threadBox = (t: GitHubThread) => (
-    <GitHubThreadBox
-      key={t.id}
-      thread={t}
-      focused={t.id === focusThread}
-      added={fromThread.get(t.id)}
-      roundOf={roundOf}
-      onAdd={selection?.githubThreadId === t.id ? undefined : () => onAddThread(t)}
-    />
-  )
+  // A thread the diff cannot show on its lines names them on the commit it was left on.
+  const threadBox = (t: GitHubThread) => {
+    const left = unanchored.get(t.id)!
+    const offDiff = t.line === null && left.line !== null
+    return (
+      <GitHubThreadBox
+        key={t.id}
+        thread={offDiff ? left : t}
+        showCommit={offDiff}
+        focused={t.id === focusThread}
+        fold
+        added={fromThread.get(t.id)}
+        roundOf={roundOf}
+        onAdd={t.resolved || selection?.githubThreadId === t.id ? undefined : () => onAddThread(t)}
+      />
+    )
+  }
   const commentBox = (c: ReviewComment) => (
     <CommentBox
       key={c.id}

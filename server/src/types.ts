@@ -177,6 +177,11 @@ export type GitHubThread = {
   outdated: boolean;
   resolved: boolean;
   comments: GitHubComment[];
+  /**
+   * The thread's lines on the PR's head, on the sides `side` and `startSide` name. An outdated new-side thread's lines are
+   * followed from `commitSha` to the head; null when they cannot be, or for a whole-file thread.
+   */
+  head: { line: number; startLine: number | null } | null;
 };
 
 export type NewReviewComment = Pick<ReviewComment, "path" | "side" | "line" | "startSide" | "startLine" | "body"> &

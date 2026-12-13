@@ -118,13 +118,16 @@ function KindBadge({ kind }: { kind: string }) {
 /**
  * A review thread from GitHub, read-only: its first comment heads the box and the replies follow.
  * `added` is the comment made from the thread; without it, `onAdd` offers to make one and `onPick` shows a checkbox.
- * `showPath` names the file, linked to `pathHref` when given.
+ * `showPath` names the file, linked to `pathHref` when given; `showCommit` names the lines and the commit they are on.
+ * `fold` shows a resolved thread as its header alone until the reviewer opens it, unless it is `focused`.
  */
 type GitHubThreadBoxProps = {
   thread: GitHubThread
   showPath?: boolean
+  showCommit?: boolean
   pathHref?: string
   focused?: boolean
+  fold?: boolean
   added: ReviewComment | undefined
   roundOf: (runId: number) => number
   onAdd: (() => void) | undefined
@@ -133,7 +136,9 @@ type GitHubThreadBoxProps = {
 }
 
 export function GitHubThreadBox(props: GitHubThreadBoxProps) {
-  const { thread, showPath, pathHref, focused, added, roundOf, onAdd, picked = false, onPick } = props
+  const { thread, showPath, showCommit, pathHref, focused, fold = false, added, roundOf, onAdd, picked = false, onPick } = props
+  const foldable = fold && thread.resolved
+  const [folded, setFolded] = useState(foldable && !focused)
   const [first, ...replies] = thread.comments
   if (!first) return null
   const range = thread.line === null ? null : lineRange({ ...thread, line: thread.line })
@@ -144,7 +149,7 @@ export function GitHubThreadBox(props: GitHubThreadBoxProps) {
     </code>
   )
   return (
-    <article className={`comment comment-github ${focused ? 'comment-focused' : ''}`}>
+    <article className={`comment comment-github ${focused ? 'comment-focused' : ''} ${folded ? 'comment-folded' : ''}`}>
       <header className="comment-header">
         <div className="comment-meta">
           {onPick && !added && (
@@ -165,11 +170,17 @@ export function GitHubThreadBox(props: GitHubThreadBoxProps) {
                 {' on '}
                 {pathHref ? <a href={pathHref} title={`Show ${thread.path} in the diff`}>{place}</a> : place}
               </>
+            ) : showCommit && thread.line !== null ? (
+              <>
+                {` on ${range ? `lines ${range}` : `line ${thread.line}`}`}
+                {thread.commitSha && <> at <code>{thread.commitSha.slice(0, 7)}</code></>}
+              </>
             ) : (
               range && ` on lines ${range}`
             )}
           </span>
           {thread.outdated && <span className="label">Outdated</span>}
+          {thread.resolved && <span className="label label-done">Resolved</span>}
           {added &&
             (added.runId === null ? (
               <span className="label label-attention">Pending</span>
@@ -177,21 +188,32 @@ export function GitHubThreadBox(props: GitHubThreadBoxProps) {
               <span className="label">Round {roundOf(added.runId)}</span>
             ))}
         </div>
-        <a className="comment-github-link" href={first.url} target="_blank" rel="noreferrer">
-          View on GitHub
-        </a>
-      </header>
-      <div className="comment-body markdown"><Markdown>{first.body}</Markdown></div>
-      {replies.map((reply) => (
-        <div key={reply.id} className="comment-reply">
-          <div className="comment-meta">
-            <strong>{reply.author}</strong>
-            <span>replied {timeAgo(reply.createdAt)}</span>
-          </div>
-          <div className="markdown"><Markdown>{reply.body}</Markdown></div>
+        <div className="comment-header-end">
+          {foldable && (
+            <button className="btn btn-invisible btn-sm" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+              {folded ? 'Show' : 'Hide'}
+            </button>
+          )}
+          <a className="comment-github-link" href={first.url} target="_blank" rel="noreferrer">
+            View on GitHub
+          </a>
         </div>
-      ))}
-      {!added && onAdd && (
+      </header>
+      {!folded && (
+        <>
+          <div className="comment-body markdown"><Markdown>{first.body}</Markdown></div>
+          {replies.map((reply) => (
+            <div key={reply.id} className="comment-reply">
+              <div className="comment-meta">
+                <strong>{reply.author}</strong>
+                <span>replied {timeAgo(reply.createdAt)}</span>
+              </div>
+              <div className="markdown"><Markdown>{reply.body}</Markdown></div>
+            </div>
+          ))}
+        </>
+      )}
+      {!folded && !added && onAdd && (
         <footer className="comment-actions">
           <button className="btn btn-sm" onClick={onAdd}>
             <HubotIcon size={16} />
