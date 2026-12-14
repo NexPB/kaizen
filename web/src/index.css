@@ -457,6 +457,33 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .pr-menu { margin-left: auto; }
 .pr-meta strong { color: var(--fgColor-default); font-weight: var(--base-text-weight-semibold); }
+.pr-description { margin-left: auto; }
+.pr-description ~ .pr-menu { margin-left: 0; }
+
+.readme-dialog {
+  width: min(960px, calc(100vw - var(--base-size-32)));
+  max-height: calc(100vh - var(--base-size-64));
+  margin: var(--base-size-32) auto auto;
+  padding: 0;
+  color: var(--fgColor-default);
+  background: var(--overlay-bgColor);
+  border: var(--borderWidth-thin) solid var(--overlay-borderColor);
+  border-radius: var(--borderRadius-large);
+  box-shadow: var(--shadow-floating-large);
+}
+.readme-dialog[open] { display: flex; }
+.readme-dialog::backdrop { background: var(--overlay-backdrop-bgColor); }
+.readme { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.readme-head {
+  display: flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  padding: var(--base-size-8) var(--base-size-8) var(--base-size-8) var(--base-size-16);
+  color: var(--fgColor-muted);
+  border-bottom: var(--borderWidth-thin) solid var(--borderColor-default);
+}
+.readme-head h2 { flex: 1; font-size: var(--text-body-size-medium); font-weight: var(--base-text-weight-semibold); color: var(--fgColor-default); }
+.readme-body { padding: var(--base-size-32); overflow: auto; overflow-wrap: break-word; }
 
 .tabs {
   display: flex;

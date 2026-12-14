@@ -23,6 +23,8 @@ export type PullRequestMeta = {
   /** `owner/name` of the repo that holds `headRef`; null when GitHub has none, as for a deleted fork. */
   headRepo: string | null;
   maintainerCanModify: boolean;
+  /** The PR's description as Markdown; empty when it has none. */
+  body: string;
 };
 
 function gh(args: string[]): Promise<string> {
@@ -33,7 +35,7 @@ export async function fetchPullRequestMeta(ref: PullRequestRef): Promise<PullReq
   const json = await gh([
     "pr", "view", canonicalUrl(ref),
     "--json",
-    "title,author,state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,headRepository,maintainerCanModify",
+    "title,body,author,state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,headRepository,maintainerCanModify",
   ]);
   return toPullRequestMeta(JSON.parse(json));
 }
@@ -49,6 +51,7 @@ type PullRequestJson = {
   isCrossRepository: boolean;
   headRepository: { nameWithOwner: string } | null;
   maintainerCanModify: boolean;
+  body: string;
 };
 
 /** Maps `gh pr view --json` output. */
@@ -64,6 +67,7 @@ export function toPullRequestMeta(data: PullRequestJson): PullRequestMeta {
     isCrossRepository: data.isCrossRepository,
     headRepo: data.headRepository?.nameWithOwner || null,
     maintainerCanModify: data.maintainerCanModify,
+    body: data.body,
   };
 }
 

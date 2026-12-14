@@ -51,6 +51,7 @@ async function repo(base: Record<string, string>, head: Record<string, string>, 
       isCrossRepository: false,
       headRepo: "o/author",
       maintainerCanModify: false,
+      body: "",
     },
   );
   const commit = async (files: Record<string, string>, name = by) => {

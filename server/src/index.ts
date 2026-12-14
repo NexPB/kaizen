@@ -8,6 +8,7 @@ import {
   deleteComment,
   getApproval,
   getPullRequest,
+  getPullRequestBody,
   getPullRequestDiff,
   getRepo,
   getRun,
@@ -154,6 +155,7 @@ async function showPullRequest(id: number, refresh: boolean): Promise<Response> 
   const repo = getRepo(pr.owner, pr.repo);
   return Response.json({
     pr,
+    description: getPullRequestBody(id),
     files,
     comments: listComments(id),
     repo,

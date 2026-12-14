@@ -121,6 +121,7 @@ export function pullRequest(size: FixtureSize): PullRequestDetail {
       updatedAt: '2026-12-09T10:00:00Z',
       archivedAt: null,
     },
+    description: '## Why\n\nCheckout was slow on large carts.\n\n## What\n\n- Cache the totals\n- Batch the price lookups',
     files,
     comments,
     repo: { owner: 'acme', repo: 'shop', clonePath: '/tmp/shop', testCommand: null },

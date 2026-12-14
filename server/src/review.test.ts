@@ -50,6 +50,7 @@ const meta = {
   isCrossRepository: false,
   headRepo: "o/r",
   maintainerCanModify: false,
+  body: "",
 };
 
 /** Points `refs/pull/<number>/head` of `base` at `sha`, as GitHub does when the PR's branch moves. */

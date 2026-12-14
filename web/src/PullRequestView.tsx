@@ -27,6 +27,7 @@ import {
 } from '@primer/octicons-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ActionMenu } from './ActionMenu.tsx'
+import { Description } from './Description.tsx'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import type { GitHubReply } from './Comment.tsx'
@@ -400,6 +401,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
             <strong>{pr.author}</strong> wants to merge into <span className="ref">{pr.baseRef}</span> from{' '}
             <span className="ref">{pr.headRef}</span>
           </span>
+          <Description markdown={detail.description} />
           <ActionMenu
             label="Pull request actions"
             className="pr-menu"

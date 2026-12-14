@@ -162,7 +162,7 @@ Under 768px the primary action moves above the tabs at full width, the title row
 
 ## Elevation & Depth
 
-Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The only shadows are Primer's own button and inset shadows (`--button-default-shadow-resting`, `--shadow-inset`), which read as pressable edges rather than elevation, and `--shadow-floating-small` on toasts and menus, the only layers that float over the page.
+Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The only shadows are Primer's own button and inset shadows (`--button-default-shadow-resting`, `--shadow-inset`), which read as pressable edges rather than elevation, `--shadow-floating-small` on toasts and menus, and `--shadow-floating-large` on the description dialog, the only layers that float over the page.
 
 ## Shapes
 
@@ -178,6 +178,9 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Action menu:** an invisible square `kebab-horizontal` button opens a popover menu under its right edge: 12px radius on the overlay canvas, 32px items with a muted leading Octicon. It holds rare actions that would otherwise crowd a header, such as Archive on the PR page.
 - **Danger:** default button with danger text that fills red on hover; Discard only, behind an inline confirm.
 - **Disabled:** Primer's disabled tokens plus a `title` that says why ("Add comments in Files changed first").
+
+### Description
+- A small default button with the `book` Octicon and "Description", at the right end of the PR's meta row, just before the action menu; hidden when the description is blank. It opens the description in a modal `<dialog>`, as GitHub shows a README: a header with `book`, "Description" and a close button over a 1px border, the Markdown in 32px padding, at most 960px wide, scrolling inside. Escape or a click on the backdrop closes it.
 
 ### Labels, counters and state
 - **Label:** 20px pill, 1px border, 12px medium. Variants: attention (Pending, Not pushed), success (Done, Pushed), danger (Failed, Important finding), accent (Running), done (Pre-existing finding), neutral (Discarded, Nit).

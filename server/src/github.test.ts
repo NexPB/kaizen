@@ -189,6 +189,7 @@ test("reads a fork PR's head repo and whether its maintainers can push to it", (
     isCrossRepository: true,
     headRepository: { id: "R_kgDOVRrTiA", name: "TypeScript", nameWithOwner: "shahinsamiur/TypeScript" },
     maintainerCanModify: true,
+    body: "",
   };
   expect(toPullRequestMeta(view)).toMatchObject({
     headRef: "main",

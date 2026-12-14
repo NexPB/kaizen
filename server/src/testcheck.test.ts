@@ -99,6 +99,7 @@ async function pullRequest(main: Record<string, string>, feat: Record<string, st
     isCrossRepository: false,
     headRepo: "o/check",
     maintainerCanModify: false,
+    body: "",
   });
   savePullRequestDiff(pr.id, await diffRange(clone, base, sha));
   return { pr, repo: { owner: "o", repo: "check", clonePath: clone, testCommand } };

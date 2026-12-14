@@ -129,6 +129,8 @@ addColumn("pull_requests", "archived_at", "TEXT");
 addColumn("pull_requests", "is_cross_repository", "INTEGER");
 addColumn("pull_requests", "head_repo", "TEXT");
 addColumn("pull_requests", "maintainer_can_modify", "INTEGER");
+// The PR's description as GitHub last served it; null on rows last fetched before this column existed.
+addColumn("pull_requests", "body", "TEXT");
 db.run("CREATE INDEX IF NOT EXISTS pull_requests_by_archive ON pull_requests (archived_at IS NULL, updated_at)");
 
 // Every run a comment was sent to; review_comments.run_id holds only the current one and is cleared on release.
@@ -346,11 +348,11 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
     .query<PullRequestRow, Params>(`
       INSERT INTO pull_requests (
         url, owner, repo, number, title, author, state, is_draft, base_ref, head_ref, head_sha,
-        is_cross_repository, head_repo, maintainer_can_modify
+        is_cross_repository, head_repo, maintainer_can_modify, body
       )
       VALUES (
         $url, $owner, $repo, $number, $title, $author, $state, $isDraft, $baseRef, $headRef, $headSha,
-        $isCrossRepository, $headRepo, $maintainerCanModify
+        $isCrossRepository, $headRepo, $maintainerCanModify, $body
       )
       ON CONFLICT (url) DO UPDATE SET
         title = excluded.title,
@@ -363,6 +365,7 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
         is_cross_repository = excluded.is_cross_repository,
         head_repo = excluded.head_repo,
         maintainer_can_modify = excluded.maintainer_can_modify,
+        body = excluded.body,
         diff = CASE WHEN head_sha = excluded.head_sha AND base_ref = excluded.base_ref THEN diff END,
         updated_at = datetime('now')
       RETURNING ${PR_COLUMNS}
@@ -382,6 +385,7 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
       isCrossRepository: meta.isCrossRepository ? 1 : 0,
       headRepo: meta.headRepo,
       maintainerCanModify: meta.maintainerCanModify ? 1 : 0,
+      body: meta.body,
     });
   return toPullRequest(row!);
 }
@@ -389,6 +393,11 @@ export function upsertPullRequest(url: string, ref: PullRequestRef, meta: PullRe
 /** The diff stored for the PR's current head and base, or null when none is. */
 export function getPullRequestDiff(id: number): string | null {
   return db.query<{ diff: string | null }, [number]>("SELECT diff FROM pull_requests WHERE id = ?").get(id)?.diff ?? null;
+}
+
+/** The PR's description from its last fetch; empty when it has none or was not fetched since Kaizen kept it. */
+export function getPullRequestBody(id: number): string {
+  return db.query<{ body: string | null }, [number]>("SELECT body FROM pull_requests WHERE id = ?").get(id)?.body ?? "";
 }
 
 export function savePullRequestDiff(id: number, diff: string): void {

@@ -35,6 +35,7 @@ const meta = {
   isCrossRepository: false,
   headRepo: "o/r",
   maintainerCanModify: false,
+  body: "",
 };
 
 test("keeps a discussion's events in order and shows the PR's latest", () => {

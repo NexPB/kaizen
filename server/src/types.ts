@@ -326,6 +326,8 @@ export type Worktree = { uncommitted: string[] };
 /** `cached` is true when `pr` and `files` come from the last fetch, without asking GitHub; `?refresh` asks. */
 export type PullRequestDetail = {
   pr: PullRequest;
+  /** The PR's description as Markdown; empty when it has none. */
+  description: string;
   files: FileDiff[];
   comments: ReviewComment[];
   repo: Repo | null;

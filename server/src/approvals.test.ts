@@ -13,6 +13,7 @@ const meta = {
   isCrossRepository: false,
   headRepo: "o/r",
   maintainerCanModify: false,
+  body: "",
 };
 
 const need = (digest: string): ApprovalNeed => ({

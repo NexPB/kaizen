@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   finishRun,
   getPullRequest,
+  getPullRequestBody,
   getPullRequestDiff,
   insertComment,
   listPullRequests,
@@ -33,6 +34,7 @@ const meta = {
   isCrossRepository: false,
   headRepo: "o/r",
   maintainerCanModify: false,
+  body: "",
 };
 
 test("keeps the stored diff until the head or the base changes", () => {
@@ -50,6 +52,15 @@ test("keeps the stored diff until the head or the base changes", () => {
   savePullRequestDiff(id, "diff at bbb");
   upsertPullRequest(url, ref, { ...meta, headSha: "bbb", baseRef: "release" });
   expect(getPullRequestDiff(id)).toBeNull();
+});
+
+test("serves the description from the last fetch, apart from the PR list", () => {
+  const { id } = upsertPullRequest(url, ref, { ...meta, body: "## Why\n\nIt was slow." });
+  expect(getPullRequestBody(id)).toBe("## Why\n\nIt was slow.");
+  expect(listPullRequests(false, 1).prs.find((pr) => pr.id === id)).not.toHaveProperty("body");
+
+  upsertPullRequest(url, ref, meta);
+  expect(getPullRequestBody(id)).toBe("");
 });
 
 test("stores whether the PR comes from a fork, the fork, and whether its maintainers can push to it", () => {

@@ -298,6 +298,7 @@ async function openPullRequest(clone: string, repo: string, number: number, auth
     isCrossRepository: false,
     headRepo: `o/${repo}`,
     maintainerCanModify: false,
+    body: "",
   });
 }
 
@@ -327,6 +328,7 @@ async function send(files: Record<string, string>, opened = true) {
         isCrossRepository: false,
         headRepo: "o/setup",
         maintainerCanModify: false,
+        body: "",
       });
   insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
   const repo = { owner: "o", repo: "setup", clonePath: clone, testCommand: null };
