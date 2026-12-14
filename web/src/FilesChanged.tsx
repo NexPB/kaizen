@@ -37,7 +37,7 @@ import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comme
 import { ChangedFilesTree } from './FileTree.tsx'
 import { currentGroups, groupedBeforeChanges } from './groups.ts'
 import { Markdown } from './Markdown.tsx'
-import { coverageCSS, coverageTitle, HunkCheckNote, hunkAnchor, TestCheckApproval, TestCheckControl, type TestCheckProps } from './TestCheck.tsx'
+import { coverageCSS, coverageTitle, HunkCheckNote, hunkAnchor, TestCheckApproval, TestCheckControl, TestCheckError, type TestCheckProps } from './TestCheck.tsx'
 import { quoteThread } from './thread.ts'
 import { toast } from './toast.ts'
 import {
@@ -240,6 +240,7 @@ export function FilesChanged(props: Props) {
         </div>
       </div>
       {testCheck && <TestCheckApproval {...testCheck} />}
+      {testCheck && <TestCheckError {...testCheck} />}
       <div className="files-layout">
         <div className="files-side">
           <div className="files-side-sticky">

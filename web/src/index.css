@@ -1169,6 +1169,19 @@ main:has(.files-side) {
 .test-check-error { max-width: 320px; overflow: hidden; color: var(--fgColor-danger); text-overflow: ellipsis; white-space: nowrap; }
 .test-check-approval { color: var(--fgColor-attention); }
 .files-approval { margin-bottom: var(--base-size-16); }
+.test-check-output {
+  flex-basis: 100%;
+  max-height: 320px;
+  margin: 0;
+  padding: var(--base-size-8);
+  overflow: auto;
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-body-size-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bgColor-default);
+  border-radius: var(--borderRadius-medium);
+}
 
 /* Approval request: content an action needs the reviewer to trust first */
 .approval { max-width: 760px; color: var(--fgColor-default); }

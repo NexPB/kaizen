@@ -67,6 +67,20 @@ export function TestCheckApproval({ check, onStart, onReload }: Pick<TestCheckPr
   )
 }
 
+/** The output under the first line of the error that ended the last check, such as the tail of a failed command. */
+export function TestCheckError({ check }: Pick<TestCheckProps, 'check'>) {
+  if (!check.error || check.approval || check.running) return null
+  const [message, ...detail] = check.error.split('\n')
+  if (detail.join('').trim() === '') return null
+  return (
+    <div className="flash flash-danger">
+      <XCircleIcon size={16} />
+      <span className="flash-message">{message}</span>
+      <pre className="test-check-output">{detail.join('\n').trim()}</pre>
+    </div>
+  )
+}
+
 /** The toolbar's view of the test check: its command, its progress or its tally, and the button that runs it. */
 export function TestCheckControl({ check, onStart, onStop, onCommand }: TestCheckProps) {
   const [editing, setEditing] = useState(false)
