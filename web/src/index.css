@@ -95,9 +95,10 @@ main {
   box-shadow: var(--button-primary-shadow-selected);
 }
 .btn-primary svg { color: inherit; }
-.btn-primary:hover:not(:disabled) { background: var(--button-primary-bgColor-hover); }
-.btn-primary:active:not(:disabled) { background: var(--button-primary-bgColor-active); }
-.btn-primary:disabled {
+/* aria-disabled = Primer's inactive button: it looks disabled but stays clickable, to say why it cannot act. */
+.btn-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--button-primary-bgColor-hover); }
+.btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--button-primary-bgColor-active); }
+.btn-primary:is(:disabled, [aria-disabled="true"]) {
   color: var(--button-primary-fgColor-disabled);
   background: var(--button-primary-bgColor-disabled);
   border-color: var(--button-primary-borderColor-disabled);

@@ -453,7 +453,13 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           <CodeReviewIcon size={16} /> Discussion
         </a>
         <div className="tabs-actions">
-          <button className="btn btn-primary" disabled={!!sendBlocker} title={sendBlocker} onClick={send}>
+          <button
+            className="btn btn-primary"
+            disabled={running || checking}
+            aria-disabled={!!sendBlocker}
+            title={sendBlocker}
+            onClick={() => (sendBlocker ? toast(sendBlocker, 'attention') : send())}
+          >
             <HubotIcon size={16} />
             {running ? 'Agent working…' : checking ? 'Checking approvals…' : pending > 0 ? `Send ${pending} pending to agent` : 'Send to agent'}
           </button>
