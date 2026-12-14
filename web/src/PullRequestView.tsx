@@ -385,6 +385,11 @@ export function PullRequestView(props: Props) {
     }
   }
 
+  async function editComment(commentId: number, body: string) {
+    const saved = await api.editComment(commentId, body)
+    setComments((cs) => cs.map((c) => (c.id === commentId ? saved : c)))
+  }
+
   async function deleteComment(commentId: number) {
     await api.deleteComment(commentId)
     setComments((cs) => cs.filter((c) => c.id !== commentId))
@@ -479,6 +484,7 @@ export function PullRequestView(props: Props) {
           unresolvedThreads={unresolvedThreads}
           roundOf={roundOf}
           onDelete={deleteComment}
+          onEdit={editComment}
           onRunFinished={refresh}
           onReviewed={reload}
           onRepliedOnGitHub={repliedOnGitHub}
@@ -520,6 +526,7 @@ export function PullRequestView(props: Props) {
           focusComment={focusComment}
           onAdd={addCommitComment}
           onDelete={deleteComment}
+          onEdit={editComment}
           githubReplyOf={githubReplyOf}
           onFollowUp={followUp}
         />
@@ -545,6 +552,7 @@ export function PullRequestView(props: Props) {
           viewed={viewed}
           onAdd={addRoundComment}
           onDelete={deleteComment}
+          onEdit={editComment}
           onViewed={markViewed}
           onRepliedOnGitHub={repliedOnGitHub}
           githubReplyOf={githubReplyOf}
@@ -565,6 +573,7 @@ export function PullRequestView(props: Props) {
           onGroup={group}
           onAdd={addComment}
           onDelete={deleteComment}
+          onEdit={editComment}
           onViewed={markViewed}
           onOpen={openInEditor}
           githubReplyOf={githubReplyOf}
@@ -596,6 +605,7 @@ type RoundFilesChangedProps = {
   viewed: ViewedChange[]
   onAdd: (runId: number, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   onViewed: (change: ViewedChange, viewed: boolean) => void
   onRepliedOnGitHub: (reply: CommentReply) => void
   githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
@@ -603,7 +613,7 @@ type RoundFilesChangedProps = {
 }
 
 function RoundFilesChanged(props: RoundFilesChangedProps) {
-  const { prId, run, review, unresolvedThreads, comments, roundOf, focusComment, viewed, onAdd, onDelete, onViewed } = props
+  const { prId, run, review, unresolvedThreads, comments, roundOf, focusComment, viewed, onAdd, onDelete, onEdit, onViewed } = props
   const { onRepliedOnGitHub, githubReplyOf, onFollowUp } = props
   const [files, setFiles] = useState<FileDiff[] | null>(null)
   const [detail, setDetail] = useState<AgentRunDetail | null>(null)
@@ -664,6 +674,7 @@ function RoundFilesChanged(props: RoundFilesChangedProps) {
           viewed={viewed}
           onAdd={(comment) => onAdd(run.id, comment)}
           onDelete={onDelete}
+          onEdit={onEdit}
           onViewed={onViewed}
           onOpen={(path, line) => api.openInEditor(prId, path, line)}
           githubReplyOf={githubReplyOf}
@@ -682,12 +693,13 @@ type CommitFilesChangedProps = {
   focusComment: number | null
   onAdd: (sha: string, comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
 }
 
 function CommitFilesChanged(props: CommitFilesChangedProps) {
-  const { prId, sha, comments, roundOf, focusComment, onAdd, onDelete, githubReplyOf, onFollowUp } = props
+  const { prId, sha, comments, roundOf, focusComment, onAdd, onDelete, onEdit, githubReplyOf, onFollowUp } = props
   const [detail, setDetail] = useState<CommitDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -727,6 +739,7 @@ function CommitFilesChanged(props: CommitFilesChangedProps) {
         viewed={NO_VIEWED}
         onAdd={(comment) => onAdd(commit.sha, comment)}
         onDelete={onDelete}
+        onEdit={onEdit}
         onOpen={(path, line) => api.openInEditor(prId, path, line)}
         githubReplyOf={githubReplyOf}
         onFollowUp={onFollowUp}

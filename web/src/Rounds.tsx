@@ -53,6 +53,7 @@ type Props = {
   unresolvedThreads: Set<string>
   roundOf: (runId: number) => number
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   onRunFinished: () => void
   onReviewed: () => void
   onRepliedOnGitHub: (reply: CommentReply) => void
@@ -65,7 +66,7 @@ type Props = {
 }
 
 export function Rounds(props: Props) {
-  const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
+  const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onEdit, onRunFinished, onReviewed } = props
   const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved, asked, onDecided, focusRound } = props
   const [showOlder, setShowOlder] = useState(false)
   const running = runs.some((r) => r.status === 'running')
@@ -95,6 +96,7 @@ export function Rounds(props: Props) {
           comments={pending}
           hrefOf={hrefOf}
           onDelete={onDelete}
+          onEdit={onEdit}
           asked={asked}
           onDecided={onDecided}
         />
@@ -519,11 +521,12 @@ type PendingRoundProps = {
   comments: ReviewComment[]
   hrefOf: (comment: ReviewComment) => string
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   asked: ApprovalAsked[]
   onDecided: (approval: Approval) => void
 }
 
-function PendingRound({ prId, number, comments, hrefOf, onDelete, asked, onDecided }: PendingRoundProps) {
+function PendingRound({ prId, number, comments, hrefOf, onDelete, onEdit, asked, onDecided }: PendingRoundProps) {
   const open = asked.filter((a) => a.approval.status === 'pending')
   return (
     <div className="round round-pending">
@@ -548,7 +551,7 @@ function PendingRound({ prId, number, comments, hrefOf, onDelete, asked, onDecid
         ))}
         {comments.map((c) => (
           <TimelineItem key={c.id} icon={<CommentIcon size={16} />}>
-            <CommentBox comment={c} locationHref={hrefOf(c)} onDelete={onDelete} />
+            <CommentBox comment={c} locationHref={hrefOf(c)} onDelete={onDelete} onEdit={onEdit} />
           </TimelineItem>
         ))}
         {comments.length === 0 && (

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  editComment,
   finishRun,
   getPullRequest,
   getPullRequestBody,
@@ -91,6 +92,15 @@ test("links a comment to the GitHub thread it was made from", () => {
   const line = { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" } as const;
   expect(insertComment(pr, { ...line, githubThreadId: "PRRT_1" }).githubThreadId).toBe("PRRT_1");
   expect(insertComment(pr, line).githubThreadId).toBeNull();
+});
+
+test("edits a comment until it is sent", () => {
+  const pr = upsertPullRequest("https://github.com/o/edit/pull/1", { ...ref, repo: "edit" }, meta);
+  const saved = insertComment(pr, { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" });
+  expect(editComment(saved.id, "shorter")).toMatchObject({ id: saved.id, body: "shorter", line: 1, runId: null });
+  startRun(pr.id, "/nowhere");
+  expect(editComment(saved.id, "after")).toBeNull();
+  expect(editComment(-1, "none")).toBeNull();
 });
 
 test("keeps a whole-file comment's line null", () => {

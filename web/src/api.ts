@@ -59,6 +59,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...comment, commitSha }),
     }),
+  editComment: (id: number, body: string) =>
+    request<ReviewComment>(`/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) }),
   deleteComment: (id: number) => request<void>(`/comments/${id}`, { method: 'DELETE' }),
   listComments: (prId: number) => request<ReviewComment[]>(`/prs/${prId}/comments`),
   /** Asks GitHub for the PR's review threads, on every call. */

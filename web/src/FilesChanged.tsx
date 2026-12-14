@@ -120,6 +120,7 @@ type Props = {
   triage?: Triage | null
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   onViewed?: (change: ViewedChange, viewed: boolean) => void
   onOpen: (path: string, line?: number) => Promise<void>
   githubReplyOf?: (comment: ReviewComment) => GitHubReply | undefined
@@ -131,7 +132,7 @@ type Props = {
 
 export function FilesChanged(props: Props) {
   const { files, runId, comments, githubThreads = NO_THREADS, roundOf, focusComment, focusThread = null, viewed } = props
-  const { triage = null, onAdd, onDelete, onViewed, onOpen, githubReplyOf, onFollowUp, testCheck = null } = props
+  const { triage = null, onAdd, onDelete, onEdit, onViewed, onOpen, githubReplyOf, onFollowUp, testCheck = null } = props
   const { grouping = null, onGroup } = props
   const [selection, setSelection] = useState<Selection | null>(null)
   // Held outside state so typing re-renders only the composer.
@@ -290,6 +291,7 @@ export function FilesChanged(props: Props) {
               onAddThread={addThread}
               onAdd={add}
               onDelete={onDelete}
+              onEdit={onEdit}
               githubReplyOf={githubReplyOf}
               onFollowUp={onFollowUp}
               onViewed={onViewed && ((next) => onViewed({ path: file.path, digest: file.digest, runId }, next))}
@@ -562,6 +564,7 @@ type FileViewProps = {
   onAddThread: (thread: GitHubThread) => void
   onAdd: (comment: NewReviewComment) => Promise<void>
   onDelete: (id: number) => void
+  onEdit: (id: number, body: string) => Promise<void>
   githubReplyOf: ((comment: ReviewComment) => GitHubReply | undefined) | undefined
   onFollowUp: ((comment: ReviewComment, body: string) => Promise<void>) | undefined
   onViewed: ((viewed: boolean) => void) | undefined
@@ -570,7 +573,7 @@ type FileViewProps = {
 function FileView(props: FileViewProps) {
   const { file, diffStyle, comments, githubThreads, selection, draft, roundOf, focusComment, focusThread } = props
   const { viewed, changed, skipReason, hunkChecks, coverage, onOpen } = props
-  const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onViewed, githubReplyOf, onFollowUp } = props
+  const { onDraft, onSelect, onSelectFile, onAddThread, onAdd, onDelete, onEdit, onViewed, githubReplyOf, onFollowUp } = props
   const holdsFocus = comments.some((c) => c.id === focusComment) || githubThreads.some((t) => t.id === focusThread)
   const [open, setOpen] = useState(!viewed || holdsFocus)
   const [wasViewed, setWasViewed] = useState(viewed)
@@ -715,6 +718,7 @@ function FileView(props: FileViewProps) {
       githubReply={githubReplyOf?.(c)}
       onFollowUp={onFollowUp && ((body) => onFollowUp(c, body))}
       onDelete={onDelete}
+      onEdit={onEdit}
     />
   )
   const wholeFile = { side: file.status === 'deleted' ? 'old' : 'new', line: null, startSide: null, startLine: null } as const

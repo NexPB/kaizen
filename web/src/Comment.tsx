@@ -27,6 +27,7 @@ import { toast } from './toast.ts'
  * The agent's reply to the comment shows under it in the same box.
  * `githubReply` lets the reviewer post that reply to the GitHub thread the comment was made from.
  * `onFollowUp` saves a new pending comment on the same lines, to answer the reply in the next round.
+ * `onDelete` and `onEdit` show on a comment not sent yet.
  */
 type CommentBoxProps = {
   comment: ReviewComment
@@ -36,10 +37,12 @@ type CommentBoxProps = {
   githubReply?: GitHubReply
   onFollowUp?: (body: string) => Promise<void>
   onDelete?: (id: number) => void
+  onEdit?: (id: number, body: string) => Promise<void>
 }
 
 export function CommentBox(props: CommentBoxProps) {
-  const { comment, roundOf, locationHref, focused, githubReply, onFollowUp, onDelete } = props
+  const { comment, roundOf, locationHref, focused, githubReply, onFollowUp, onDelete, onEdit } = props
+  const [editing, setEditing] = useState(false)
   const { reply } = comment
   const file = comment.path.split('/').pop()
   const range = lineRange(comment)
@@ -76,6 +79,11 @@ export function CommentBox(props: CommentBoxProps) {
         <div className="comment-header-end">
           {kind && <KindBadge kind={kind} />}
           <span className="comment-time">{timeAgo(comment.createdAt)}</span>
+          {onEdit && comment.runId === null && !editing && (
+            <button className="btn btn-invisible btn-sm" onClick={() => setEditing(true)} aria-label="Edit comment">
+              <PencilIcon size={16} />
+            </button>
+          )}
           {onDelete && comment.runId === null && (
             <button
               className="btn btn-invisible btn-sm btn-danger-invisible"
@@ -87,13 +95,33 @@ export function CommentBox(props: CommentBoxProps) {
           )}
         </div>
       </header>
-      <div className="comment-body markdown"><Markdown>{rest}</Markdown></div>
+      {editing && onEdit ? (
+        <div className="comment-body">
+          <Composer
+            range={null}
+            initialBody={comment.body}
+            onBody={ignore}
+            onSubmit={async (body) => {
+              await onEdit(comment.id, body)
+              setEditing(false)
+            }}
+            onCancel={() => setEditing(false)}
+            submitLabel="Update comment"
+            submittingLabel="Updating…"
+            kinds
+          />
+        </div>
+      ) : (
+        <div className="comment-body markdown"><Markdown>{rest}</Markdown></div>
+      )}
       {reply && (
         <AgentReply reply={reply} github={comment.githubThreadId ? githubReply : undefined} onFollowUp={onFollowUp} />
       )}
     </article>
   )
 }
+
+const ignore = () => {}
 
 // `codestyle` is the tag typed by hand before the kind buttons existed.
 const KIND_ICONS: Record<string, { Icon: Icon; name: string }> = {

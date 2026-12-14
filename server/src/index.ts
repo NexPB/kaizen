@@ -6,6 +6,7 @@ import { decide, trustAuthorOf } from "./approvals.ts";
 import {
   dataDir,
   deleteComment,
+  editComment,
   getApproval,
   getPullRequest,
   getPullRequestBody,
@@ -399,6 +400,12 @@ const server = Bun.serve({
       },
     },
     "/api/comments/:id": {
+      PATCH: async (req) => {
+        const { body } = (await req.json()) as Record<string, unknown>;
+        if (typeof body !== "string" || !body.trim()) return error(400, "body must be a non-empty string");
+        const comment = editComment(Number(req.params.id), body.trim());
+        return comment ? Response.json(comment) : error(404, "No unsent comment with that id");
+      },
       DELETE: (req) =>
         deleteComment(Number(req.params.id))
           ? new Response(null, { status: 204 })

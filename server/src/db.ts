@@ -644,6 +644,12 @@ export function deleteComment(id: number): boolean {
   return db.run("DELETE FROM review_comments WHERE id = ? AND run_id IS NULL", [id]).changes > 0;
 }
 
+/** Replaces the body of unsent comment `id` and returns the comment; null when no unsent comment has that id. */
+export function editComment(id: number, body: string): ReviewComment | null {
+  const changed = db.run("UPDATE review_comments SET body = ? WHERE id = ? AND run_id IS NULL", [body, id]).changes > 0;
+  return changed ? getComment(id) : null;
+}
+
 export function listViewed(prId: number): ViewedChange[] {
   return db
     .query<ViewedChange, [number]>(
