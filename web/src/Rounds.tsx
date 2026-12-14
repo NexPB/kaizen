@@ -16,7 +16,7 @@ import {
   UnfoldIcon,
   XCircleFillIcon,
 } from '@primer/octicons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from './api.ts'
 import { ApprovalRequest } from './Approval.tsx'
 import { CommentBox, type GitHubReply } from './Comment.tsx'
@@ -41,6 +41,7 @@ const SHOWN_ROUNDS = 3
  * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
  * `onApproved` sends the pending comments again after the reviewer approves what stopped the latest round.
  * `asked` lists the approvals Send found the next round needs; `onDecided` gets each decision on them.
+ * `focusRound` is the run whose round shows, hidden or not, and scrolls into view.
  */
 type Props = {
   prId: number
@@ -60,15 +61,18 @@ type Props = {
   onApproved: () => void
   asked: ApprovalAsked[]
   onDecided: (approval: Approval) => void
+  focusRound: number | null
 }
 
 export function Rounds(props: Props) {
   const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved, asked, onDecided } = props
+  const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved, asked, onDecided, focusRound } = props
   const [showOlder, setShowOlder] = useState(false)
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
-  const shown = runs.map((r, i) => showOlder || i < SHOWN_ROUNDS || r.id === tipId || r.status === 'running')
+  const shown = runs.map(
+    (r, i) => showOlder || i < SHOWN_ROUNDS || r.id === tipId || r.id === focusRound || r.status === 'running',
+  )
   const firstHidden = shown.indexOf(false)
   const hidden = shown.filter((s) => !s).length
   const byRun = Map.groupBy(comments, (c) => c.runId ?? 0)
@@ -120,6 +124,7 @@ export function Rounds(props: Props) {
             githubReplyOf={githubReplyOf}
             onFollowUp={onFollowUp}
             onApproved={run.id === runs[0]?.id ? onApproved : null}
+            focused={run.id === focusRound}
           />
         ) : (
           i === firstHidden && (
@@ -171,12 +176,18 @@ type RoundProps = {
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
   /** Set on the latest round only, which alone shows the request that stopped it. */
   onApproved: (() => void) | null
+  focused: boolean
 }
 
 function Round(props: RoundProps) {
   const { prId, number, run, comments, unresolvedThreads, hrefOf, review, onFinished, onRepliedOnGitHub } = props
-  const { githubReplyOf, onFollowUp, onApproved } = props
+  const { githubReplyOf, onFollowUp, onApproved, focused } = props
   const detail = useRunDetail(run, onFinished)
+  const head = useRef<HTMLDivElement>(null)
+  const loaded = detail !== null
+  useEffect(() => {
+    if (focused && loaded) head.current?.scrollIntoView({ block: 'start' })
+  }, [focused, loaded])
   const [decided, setDecided] = useState<Approval | null>(null)
   const fetched = detail ? { ...detail, outcome: run.outcome } : { ...run, events: [], commits: [], replies: [], approval: null }
   const shown = decided && decided.id === fetched.approval?.id ? { ...fetched, approval: decided } : fetched
@@ -189,7 +200,7 @@ function Round(props: RoundProps) {
 
   return (
     <div className="round">
-      <div className="round-head">
+      <div className="round-head" ref={head}>
         <span className="round-badge"><IterationsIcon size={16} /></span>
         <h2 className="round-title">Round {number}</h2>
         <span className="round-summary">

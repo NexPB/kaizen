@@ -50,7 +50,7 @@ export type Tab = 'rounds' | 'files' | 'reviews' | 'discussion'
 
 /**
  * `roundRunId` scopes Files changed to the diff of that run's round, `commitSha` to the diff of that round commit.
- * Files changed scrolls to `focusComment` or the GitHub thread `focusThread`.
+ * Files changed scrolls to `focusComment` or the GitHub thread `focusThread`, Rounds to the round of run `focusRound`.
  */
 type Props = {
   id: number
@@ -59,10 +59,12 @@ type Props = {
   commitSha: string | null
   focusComment: number | null
   focusThread: string | null
+  focusRound: number | null
   onCrumbs: (crumbs: Crumb[]) => void
 }
 
-export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, focusThread, onCrumbs }: Props) {
+export function PullRequestView(props: Props) {
+  const { id, tab, roundRunId, commitSha, focusComment, focusThread, focusRound, onCrumbs } = props
   const [detail, setDetail] = useState<PullRequestDetail | null>(null)
   const [comments, setComments] = useState<ReviewComment[]>([])
   const [repo, setRepo] = useState<Repo | null>(null)
@@ -485,6 +487,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           onApproved={send}
           asked={asked}
           onDecided={decided}
+          focusRound={focusRound}
         />
       ) : tab === 'discussion' ? (
         <Discussion
@@ -753,7 +756,7 @@ function RoundReviewBox({ prId, run, comments, review, unresolvedThreads, onPost
             <strong>Agent</strong> added {count} commit{count === 1 ? '' : 's'}
           </span>
           <OutcomeLabel outcome={run.outcome} />
-          <a href={`#/prs/${prId}`}>
+          <a href={`#/prs/${prId}?round=${run.id}`}>
             {answered > 0 ? `${answered} comment${answered === 1 ? '' : 's'} answered` : 'Show the round'}
           </a>
           <div className="round-review-actions">

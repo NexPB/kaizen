@@ -39,6 +39,7 @@ export default function App() {
   const params = new URLSearchParams(query)
   const focusComment = Number(params.get('comment')) || null
   const focusThread = params.get('thread')
+  const focusRound = Number(params.get('round')) || null
   const homeTabs: Record<string, HomeTab> = { '#/created': 'created', '#/review-requests': 'review-requests', '#/kaizen': 'kaizen' }
   const homeTab = homeTabs[path] ?? 'needs-you'
 
@@ -69,7 +70,7 @@ export default function App() {
       </header>
       <main>
         {prId !== null ? (
-          <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} onCrumbs={setCrumbs} />
+          <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
         ) : path === '#/open' && params.get('url') ? (
           <OpenPullRequest key={params.get('url')} url={params.get('url')!} />
         ) : (
