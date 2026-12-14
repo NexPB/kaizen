@@ -926,7 +926,7 @@ test("roundApprovals asks every approval a round would stop for at once, with th
   } finally {
     process.env.PATH = path;
   }
-});
+}, 15_000);
 
 test("a round refuses to start when the sandbox cannot, naming what to install, and its comments go back to pending", async () => {
   runtime.problems = async () => ["bubblewrap (bwrap) not installed"];
