@@ -1,0 +1,19 @@
+server/src/agent.test.ts
+  s_2bc84e5abffc54::t_2021010ebfcb22 929
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "531db7bd667deecff092613943e70626ae63f542",
+  "prompts": {},
+  "sessions": {
+    "s_2bc84e5abffc54": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d7ac4f3c-b088-48a2-bc6e-952f2f270acb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}

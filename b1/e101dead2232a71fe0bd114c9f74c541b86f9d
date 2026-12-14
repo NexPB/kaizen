@@ -1,0 +1,21 @@
+server/src/testcheck.ts
+  s_4642d2d290d663::t_823c6c978db9a4 163-165
+server/src/testcheck.test.ts
+  s_4642d2d290d663::t_64057749076c51 201-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1e101dead2232a71fe0bd114c9f74c541b86f9d",
+  "prompts": {},
+  "sessions": {
+    "s_4642d2d290d663": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59427425-cfeb-4c8c-ab88-dd50063c084e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}

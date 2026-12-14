@@ -1,0 +1,19 @@
+web/src/NeedsYou.tsx
+  s_2bc84e5abffc54::t_63e426b836dd50 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d24d312f618f56d267b1128dc939da40e6cf9c0a",
+  "prompts": {},
+  "sessions": {
+    "s_2bc84e5abffc54": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d7ac4f3c-b088-48a2-bc6e-952f2f270acb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}

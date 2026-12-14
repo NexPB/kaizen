@@ -1,0 +1,21 @@
+web/src/Steps.tsx
+  s_2bc84e5abffc54::t_0be1ddc2101cf7 18
+  s_2bc84e5abffc54::t_c9d29e355ee770 140,144,159,176
+  s_2bc84e5abffc54::t_3b56d0225671c7 160-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45d84bc516ed8c0f23a7783882bfc874ff8ffbf4",
+  "prompts": {},
+  "sessions": {
+    "s_2bc84e5abffc54": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d7ac4f3c-b088-48a2-bc6e-952f2f270acb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}

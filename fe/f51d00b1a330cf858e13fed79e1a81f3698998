@@ -1,0 +1,24 @@
+web/src/index.css
+  s_4642d2d290d663::t_4bbe06c4d6d65c 1172-1184
+web/src/TestCheck.tsx
+  s_4642d2d290d663::t_47d09799f72d1f 70-83
+web/src/FilesChanged.tsx
+  s_4642d2d290d663::t_5ba60662cd1e43 40
+  s_4642d2d290d663::t_e9ee18f77b9fb7 243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fef51d00b1a330cf858e13fed79e1a81f3698998",
+  "prompts": {},
+  "sessions": {
+    "s_4642d2d290d663": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59427425-cfeb-4c8c-ab88-dd50063c084e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
