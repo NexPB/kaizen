@@ -1,0 +1,39 @@
+server/src/approvals.test.ts
+  s_9323466f39262a::t_f6bfa4aabd8ed1 2-3,71-89
+server/src/db.ts
+  s_9323466f39262a::t_4d37fdb480edb8 275-276,280-283
+  s_9323466f39262a::t_7ce97e8d3e3867 273-274,277-279,868,870,873,880
+  s_9323466f39262a::t_3a335df47bf99c 869,871-872,874-879,881-883
+web/src/api.ts
+  s_9323466f39262a::t_5d82805fcd2087 116-117
+server/src/approvals.ts
+  s_9323466f39262a::t_7df41ec5cecef1 1,36-47
+web/src/Approval.tsx
+  s_9323466f39262a::t_936ac230d25cad 27,30,56,59-68,73
+server/src/index.ts
+  s_9323466f39262a::t_5d82805fcd2087 5,180-188,539-540
+  s_9323466f39262a::t_7f7f9736837ffe 541
+server/src/author.ts
+  s_9323466f39262a::t_7df41ec5cecef1 2,40-42,46,51
+docs/configuration.md
+  s_9323466f39262a::t_d9c5952dff4ac5 22
+server/src/author.test.ts
+  s_9323466f39262a::t_f6bfa4aabd8ed1 7,120-132
+  s_9323466f39262a::t_ce386297780669 133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "46ba4c40ee16b423709d22f51ee17b5635c5a463",
+  "prompts": {},
+  "sessions": {
+    "s_9323466f39262a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "60b1e050-0f37-457b-b150-ab7f0deeb9ed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
