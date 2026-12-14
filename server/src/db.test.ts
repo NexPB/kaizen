@@ -1,15 +1,21 @@
 import { expect, test } from "bun:test";
 import {
+  appendDiscussionEvent,
+  db,
   editComment,
   finishRun,
   getPullRequest,
   getPullRequestBody,
   getPullRequestDiff,
   insertComment,
+  insertDiscussion,
   listPullRequests,
+  listUnseenDiscussions,
+  listUnsentComments,
   listViewed,
   listWaitingRounds,
   markDiscarded,
+  markDiscussionSeen,
   markPushed,
   PULL_REQUEST_PAGE_SIZE,
   pullRequestIdsByUrl,
@@ -180,3 +186,38 @@ test("lists the last round of each open, active PR when it waits for the reviewe
     stoppedWithCommits.run.id,
   ]);
 });
+
+test("lists the PRs with comments not sent yet, and those whose latest discussion has a reply the reviewer has not seen", () => {
+  const open = (repo: string) => upsertPullRequest(`https://github.com/u/${repo}/pull/1`, { owner: "u", repo, number: 1 }, meta);
+  const comment = { path: "a.ts", side: "new", line: 1, startSide: null, startLine: null, body: "b" } as const;
+  const unsent = open("unsent");
+  insertComment(unsent, comment);
+  insertComment(unsent, comment);
+  const sent = open("sent");
+  insertComment(sent, comment);
+  startRun(sent.id, "/nowhere");
+  const archived = open("archived-unsent");
+  insertComment(archived, comment);
+  setPullRequestArchived(archived.id, true);
+
+  const asked = insertDiscussion(open("asked").id, "s1", "h");
+  appendDiscussionEvent(asked.id, "user", "/code-review 1");
+  const replied = insertDiscussion(open("replied").id, "s2", "h");
+  appendDiscussionEvent(replied.id, "user", "/code-review 1");
+  appendDiscussionEvent(replied.id, "text", "1 finding");
+  const seen = insertDiscussion(open("seen").id, "s3", "h");
+  appendDiscussionEvent(seen.id, "text", "1 finding");
+  markDiscussionSeen(seen.id);
+  const older = insertDiscussion(open("newer").id, "s4", "h");
+  appendDiscussionEvent(older.id, "text", "old review");
+  insertDiscussion(older.prId, "s5", "h");
+
+  const scope = { workspace: "personal", login: "u" } as const;
+  expect(listUnsentComments(scope).map((u) => [u.pr.repo, u.count])).toEqual([["unsent", 2]]);
+  expect(listUnseenDiscussions(scope).map((d) => [d.pr.repo, d.discussionId])).toEqual([["replied", replied.id]]);
+  expect(listUnsentComments({ workspace: "work", login: "u" }).filter((u) => u.pr.owner === "u")).toEqual([]);
+
+  db.run("UPDATE discussions SET seen_at = datetime('now', '-1 minute') WHERE id = ?", [seen.id]);
+  expect(listUnseenDiscussions(scope).map((d) => d.pr.repo)).toEqual(["replied", "seen"]);
+});
+

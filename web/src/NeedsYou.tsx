@@ -55,7 +55,10 @@ export function NeedsYou({ needs, waiting, loading }: { needs: Need[]; waiting: 
           <div className="box-empty">
             <CheckCircleIcon size={24} />
             <h2>Nothing needs you</h2>
-            <p className="muted">Finished rounds, review requests and feedback on your pull requests show here.</p>
+            <p className="muted">
+              Finished rounds, code reviews, comments to send, review requests and feedback on your pull requests
+              show here.
+            </p>
           </div>
         </div>
       )}

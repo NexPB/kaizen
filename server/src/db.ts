@@ -35,6 +35,8 @@ import type {
   SkippedFile,
   ViewedChange,
   ViewedFile,
+  UnseenDiscussion,
+  UnsentComments,
   WaitingRound,
   Workspace,
 } from "./types.ts";
@@ -285,6 +287,8 @@ db.run(`
 `);
 addColumn("agent_runs", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 addColumn("discussions", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
+// When the reviewer last saw the discussion's newest reply; null before they first did.
+addColumn("discussions", "seen_at", "TEXT");
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -769,8 +773,60 @@ export function listRuns(prId: number): AgentRun[] {
 export const STOPPED = "You stopped the round";
 
 /** The rounds that wait for the reviewer (see `WaitingRound`), the longest waiting first. With `scope`, only its workspace's. */
-export function listWaitingRounds(scope?: { workspace: Workspace; login: string }): WaitingRound[] {
-  const owner = scope ? `AND p.owner ${scope.workspace === "personal" ? "=" : "<>"} $login COLLATE NOCASE` : "";
+type Scope = { workspace: Workspace; login: string };
+
+/** The SQL that keeps the PRs `p` of `scope`'s workspace, with its parameters; nothing without a scope. */
+function inScope(scope?: Scope): { sql: string; params: Params } {
+  if (!scope) return { sql: "", params: {} };
+  return { sql: `AND p.owner ${scope.workspace === "personal" ? "=" : "<>"} $login COLLATE NOCASE`, params: { login: scope.login } };
+}
+
+/** For each open, active PR of `scope` that holds comments not sent yet: how many, and when the last was added. */
+export function listUnsentComments(scope?: Scope): UnsentComments[] {
+  const owner = inScope(scope);
+  const prColumns = PR_COLUMNS.split(", ").map((c) => `p.${c}`).join(", ");
+  return db
+    .query<PullRequestRow & { count: number; last_at: string }, Params>(`
+      SELECT ${prColumns}, count(*) AS count, max(c.created_at) AS last_at
+      FROM review_comments c JOIN pull_requests p ON p.id = c.pr_id
+      WHERE c.run_id IS NULL AND p.state = 'OPEN' AND p.archived_at IS NULL ${owner.sql}
+      GROUP BY p.id
+      ORDER BY last_at
+    `)
+    .all(owner.params)
+    .map((row) => ({ pr: toPullRequest(row), count: row.count, lastAt: row.last_at }));
+}
+
+/**
+ * For each open, active PR of `scope`: its latest discussion when it holds a reply newer than the reviewer last saw.
+ * A reply still being written counts too; the caller knows which are.
+ */
+export function listUnseenDiscussions(scope?: Scope): UnseenDiscussion[] {
+  const owner = inScope(scope);
+  const prColumns = PR_COLUMNS.split(", ").map((c) => `p.${c}`).join(", ");
+  return db
+    .query<PullRequestRow & { discussion_id: number; replied_at: string }, Params>(`
+      SELECT ${prColumns}, d.id AS discussion_id, e.at AS replied_at
+      FROM discussions d
+      JOIN pull_requests p ON p.id = d.pr_id
+      JOIN discussion_events e ON e.discussion_id = d.id
+        AND e.seq = (SELECT max(seq) FROM discussion_events WHERE discussion_id = d.id)
+      WHERE d.id IN (SELECT max(id) FROM discussions GROUP BY pr_id)
+        AND e.kind <> 'user' AND e.at > coalesce(d.seen_at, '')
+        AND p.state = 'OPEN' AND p.archived_at IS NULL ${owner.sql}
+      ORDER BY e.at
+    `)
+    .all(owner.params)
+    .map((row) => ({ pr: toPullRequest(row), discussionId: row.discussion_id, repliedAt: row.replied_at }));
+}
+
+/** Records that the reviewer saw every reply of discussion `id` so far. */
+export function markDiscussionSeen(id: number): void {
+  db.run("UPDATE discussions SET seen_at = datetime('now') WHERE id = ?", [id]);
+}
+
+export function listWaitingRounds(scope?: Scope): WaitingRound[] {
+  const owner = inScope(scope);
   const prColumns = PR_COLUMNS.split(", ").map((c) => `p.${c}`).join(", ");
   const rows = db
     .query<
@@ -783,10 +839,10 @@ export function listWaitingRounds(scope?: { workspace: Workspace; login: string 
       WHERE r.id IN (SELECT max(id) FROM agent_runs GROUP BY pr_id)
         AND r.status <> 'running' AND r.outcome IS NULL
         AND (r.end_sha <> r.start_sha OR (r.status = 'failed' AND coalesce(r.error, '') <> $stopped))
-        AND p.state = 'OPEN' AND p.archived_at IS NULL ${owner}
+        AND p.state = 'OPEN' AND p.archived_at IS NULL ${owner.sql}
       ORDER BY r.finished_at, r.id
     `)
-    .all({ stopped: STOPPED, ...(scope ? { login: scope.login } : {}) });
+    .all({ stopped: STOPPED, ...owner.params });
   return rows.map((row) => ({
     pr: toPullRequest(row),
     runId: row.run_id,

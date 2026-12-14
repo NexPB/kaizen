@@ -57,6 +57,11 @@ function withState(d: StoredDiscussion): Discussion {
   return { ...discussion, events, running: replying.get(d.prId) === d.id };
 }
 
+/** Returns whether the agent is writing a reply in discussion `id`. */
+export function isReplying(id: number): boolean {
+  return [...replying.values()].includes(id);
+}
+
 export function showDiscussion(id: number): Discussion | null {
   const d = getDiscussion(id);
   return d && withState(d);

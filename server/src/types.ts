@@ -74,6 +74,15 @@ export type WaitingRound = {
   finishedAt: string;
 };
 
+/** Comments on `pr` not sent to the agent yet: `count` of them, the last added at `lastAt`. */
+export type UnsentComments = { pr: PullRequest; count: number; lastAt: string };
+
+/** The latest discussion of `pr`, whose newest reply, from `repliedAt`, the reviewer has not seen. */
+export type UnseenDiscussion = { pr: PullRequest; discussionId: number; repliedAt: string };
+
+/** What waits for the reviewer in Kaizen itself, in the order each began to wait. */
+export type KaizenWaiting = { rounds: WaitingRound[]; unsent: UnsentComments[]; discussions: UnseenDiscussion[] };
+
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
 export type PullRequestPage = {
   prs: PullRequest[];

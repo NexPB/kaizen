@@ -10,6 +10,7 @@ import type {
   FileDiff,
   GitHubThread,
   GroupingState,
+  KaizenWaiting,
   NewReviewComment,
   PullRequest,
   PullRequestDetail,
@@ -19,7 +20,6 @@ import type {
   TestCheck,
   TriageStatus,
   ViewedChange,
-  WaitingRound,
   Workspace,
   Worktree,
 } from '@kaizen/server/types'
@@ -39,7 +39,7 @@ export const api = {
   /** Asks GitHub for the signed-in user's open PRs in `workspace`, on every call. */
   getDashboard: (workspace: Workspace) => request<Dashboard>(`/dashboard?workspace=${workspace}`),
   /** The rounds of the PRs in `workspace` that wait for the reviewer, from Kaizen's own state. */
-  listWaitingRounds: (workspace: Workspace) => request<WaitingRound[]>(`/waiting-rounds?workspace=${workspace}`),
+  listWaiting: (workspace: Workspace) => request<KaizenWaiting>(`/waiting?workspace=${workspace}`),
   /** `page` counts from 1; `search` takes qualifiers such as `repo:owner/name` and `is:open`. */
   listPullRequests: (archived: boolean, page: number, search: string, workspace: Workspace) =>
     request<PullRequestPage>(
@@ -98,6 +98,8 @@ export const api = {
   startCodeReview: (prId: number) => request<Discussion>(`/prs/${prId}/discussions`, { method: 'POST' }),
   /** The PR's last discussion, null before its first. */
   getLatestDiscussion: (prId: number) => request<Discussion | null>(`/prs/${prId}/discussions/latest`),
+  /** Records that the reviewer saw the replies of discussion `id` so far, so Needs you stops listing it. */
+  markDiscussionSeen: (id: number) => request<void>(`/discussions/${id}/seen`, { method: 'POST' }),
   getDiscussion: (id: number) => request<Discussion>(`/discussions/${id}`),
   /** Sends `body` to the agent in discussion `id`; the reply runs on after this returns. */
   ask: (id: number, body: string) =>

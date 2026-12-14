@@ -19,7 +19,10 @@ import {
   listPullRequests,
   listRuns,
   listViewed,
+  listUnseenDiscussions,
+  listUnsentComments,
   listWaitingRounds,
+  markDiscussionSeen,
   pullRequestIdsByUrl,
   savePullRequestDiff,
   saveRepo,
@@ -29,7 +32,7 @@ import {
   upsertPullRequest,
 } from "./db.ts";
 import { parseUnifiedDiff } from "./diff.ts";
-import { ask, commentOnGitHub, DiscussionError, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
+import { ask, commentOnGitHub, DiscussionError, isReplying, showDiscussion, showLatestDiscussion, startCodeReview } from "./discussion.ts";
 import { EditorError, openInEditor } from "./editor.ts";
 import { diffRange, isCloneOf, listCommits, uncommittedPaths } from "./git.ts";
 import { groupingState, startGrouping } from "./grouping.ts";
@@ -58,6 +61,7 @@ import type {
   AgentRun,
   AgentRunDetail,
   CommitDetail,
+  KaizenWaiting,
   NewReviewComment,
   PullRequestDetail,
   RunCommit,
@@ -219,12 +223,17 @@ const server = Bun.serve({
         }
       },
     },
-    "/api/waiting-rounds": {
+    "/api/waiting": {
       GET: async (req) => {
         const workspace = new URL(req.url).searchParams.get("workspace");
         if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
         try {
-          return Response.json(listWaitingRounds({ workspace, login: await fetchLogin() }));
+          const scope = { workspace, login: await fetchLogin() };
+          return Response.json({
+            rounds: listWaitingRounds(scope),
+            unsent: listUnsentComments(scope),
+            discussions: listUnseenDiscussions(scope).filter((d) => !isReplying(d.discussionId)),
+          } satisfies KaizenWaiting);
         } catch (e) {
           return error(502, (e as Error).message);
         }
@@ -286,6 +295,12 @@ const server = Bun.serve({
       GET: (req) => {
         const discussion = showDiscussion(Number(req.params.id));
         return discussion ? Response.json(discussion) : error(404, "Discussion not found");
+      },
+    },
+    "/api/discussions/:id/seen": {
+      POST: (req) => {
+        markDiscussionSeen(Number(req.params.id));
+        return new Response(null, { status: 204 });
       },
     },
     "/api/discussions/:id/messages": {

@@ -87,6 +87,11 @@ export function Discussion(props: Props) {
     }
   }, [discussionId, running, onReplyEnded])
 
+  const replies = discussion?.events.length ?? 0
+  useEffect(() => {
+    if (discussionId !== undefined && !running && replies > 0) api.markDiscussionSeen(discussionId).catch(() => {})
+  }, [discussionId, running, replies])
+
   async function askQuestion(body: string) {
     askToNotify()
     setDiscussion(await api.ask(discussion!.id, body))

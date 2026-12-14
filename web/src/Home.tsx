@@ -1,5 +1,5 @@
 import { parsePullRequestUrl } from '@kaizen/server/prurl'
-import type { Dashboard, DashboardSection, WaitingRound, Workspace } from '@kaizen/server/types'
+import type { Dashboard, DashboardSection, KaizenWaiting, Workspace } from '@kaizen/server/types'
 import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
@@ -94,13 +94,13 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
   )
   const [dashboard, setDashboard] = useState(() => lastDashboard(workspace))
   const [error, setError] = useState<string | null>(null)
-  const [rounds, setRounds] = useState<WaitingRound[] | null>(null)
+  const [waiting, setWaiting] = useState<KaizenWaiting | null>(null)
 
   function changeWorkspace(next: Workspace) {
     localStorage.setItem(WORKSPACE_KEY, next)
     setWorkspace(next)
     setDashboard(lastDashboard(next))
-    setRounds(null)
+    setWaiting(null)
     setError(null)
   }
 
@@ -118,8 +118,8 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
         else setError(e.message)
       },
     )
-    api.listWaitingRounds(workspace).then(
-      (next) => current && setRounds(next),
+    api.listWaiting(workspace).then(
+      (next) => current && setWaiting(next),
       (e: Error) => current && setError(e.message),
     )
     return () => {
@@ -128,7 +128,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
   }, [workspace])
 
   const section = tab === 'created' ? dashboard?.created : dashboard?.reviewRequested
-  const needs = rounds && needsYou(dashboard, rounds)
+  const needs = waiting && needsYou(dashboard, waiting)
 
   return (
     <section>

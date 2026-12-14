@@ -1,12 +1,23 @@
-import type { Dashboard, GitHubPullRequest, WaitingRound } from '@kaizen/server/types'
-import { CommentDiscussionIcon, EyeIcon, GitMergeIcon, IterationsIcon, XCircleIcon, type Icon } from '@primer/octicons-react'
+import type { Dashboard, GitHubPullRequest, KaizenWaiting, UnseenDiscussion, UnsentComments, WaitingRound } from '@kaizen/server/types'
+import {
+  CodeReviewIcon,
+  CommentDiscussionIcon,
+  CommentIcon,
+  EyeIcon,
+  GitMergeIcon,
+  IterationsIcon,
+  XCircleIcon,
+  type Icon,
+} from '@primer/octicons-react'
 import { timeAgo } from './time.ts'
 
-export type Bucket = 'round' | 'failed' | 'review' | 'feedback' | 'checks' | 'merge'
+export type Bucket = 'round' | 'failed' | 'discussion' | 'unsent' | 'review' | 'feedback' | 'checks' | 'merge'
 
 export const buckets: { key: Bucket; title: string; Icon: Icon; className: string }[] = [
   { key: 'round', title: 'Rounds to review', Icon: IterationsIcon, className: 'icon-accent' },
   { key: 'failed', title: 'Rounds that failed', Icon: XCircleIcon, className: 'icon-danger' },
+  { key: 'discussion', title: 'Code reviews to read', Icon: CodeReviewIcon, className: 'icon-accent' },
+  { key: 'unsent', title: 'Comments to send', Icon: CommentIcon, className: 'icon-attention' },
   { key: 'review', title: 'Reviews requested', Icon: EyeIcon, className: 'icon-attention' },
   { key: 'feedback', title: 'Feedback on your pull requests', Icon: CommentDiscussionIcon, className: 'icon-attention' },
   { key: 'checks', title: 'Failing checks', Icon: XCircleIcon, className: 'icon-danger' },
@@ -40,6 +51,19 @@ function fromRound(w: WaitingRound): Need {
     reasons: w.hasCommits
       ? [`Round ${ended}`, 'commits to push or discard']
       : [`Round ${ended}`, firstLine.length > 120 ? `${firstLine.slice(0, 120)}…` : firstLine],
+  }
+}
+
+function fromDiscussion(d: UnseenDiscussion): Need {
+  return { ...d.pr, bucket: 'discussion', href: `#/prs/${d.pr.id}/discussion`, reasons: [`Replied ${timeAgo(d.repliedAt)}`] }
+}
+
+function fromUnsent(u: UnsentComments): Need {
+  return {
+    ...u.pr,
+    bucket: 'unsent',
+    href: `#/prs/${u.pr.id}`,
+    reasons: [`${u.count} ${u.count === 1 ? 'comment' : 'comments'} not sent`, `last added ${timeAgo(u.lastAt)}`],
   }
 }
 
@@ -82,17 +106,20 @@ const byLeastRecent = (a: GitHubPullRequest, b: GitHubPullRequest) => a.updatedA
  * What waits for the reviewer, one entry per PR in its first bucket, and how many of the reviewer's own open PRs
  * wait on someone else. Drafts on GitHub wait on their author, so only their Kaizen rounds count.
  */
-export function needsYou(dashboard: Dashboard | null, rounds: WaitingRound[]): { needs: Need[]; waiting: number } {
-  const needs = rounds.map(fromRound)
-  if (!dashboard) return { needs, waiting: 0 }
-  const created = dashboard.created.prs.filter((pr) => !pr.isDraft).sort(byLeastRecent)
-  const fromGitHub = [
-    ...dashboard.reviewRequested.prs.toSorted(byLeastRecent).map(fromReviewRequest),
+export function needsYou(dashboard: Dashboard | null, kaizen: KaizenWaiting): { needs: Need[]; waiting: number } {
+  const created = dashboard?.created.prs.filter((pr) => !pr.isDraft).sort(byLeastRecent) ?? []
+  const all = [
+    ...kaizen.rounds.map(fromRound),
+    ...kaizen.discussions.map(fromDiscussion),
+    ...kaizen.unsent.map(fromUnsent),
+    ...(dashboard?.reviewRequested.prs.toSorted(byLeastRecent).map(fromReviewRequest) ?? []),
     ...created.map(fromCreated).filter((n) => n !== null),
   ]
   const order = buckets.map((b) => b.key)
-  const seen = new Set(needs.map((n) => n.url))
-  for (const need of fromGitHub.sort((a, b) => order.indexOf(a.bucket) - order.indexOf(b.bucket))) {
+  const seen = new Set<string>()
+  const needs: Need[] = []
+  // A stable sort keeps each bucket in the order its source gave.
+  for (const need of all.sort((a, b) => order.indexOf(a.bucket) - order.indexOf(b.bucket))) {
     if (!seen.has(need.url)) needs.push(need)
     seen.add(need.url)
   }
