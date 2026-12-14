@@ -1,5 +1,7 @@
 :root {
   color-scheme: light;
+  /* With classic scrollbars, a short page would otherwise sit wider than a long one. */
+  scrollbar-gutter: stable;
 }
 
 * { box-sizing: border-box; }
