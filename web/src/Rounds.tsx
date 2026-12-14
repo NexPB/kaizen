@@ -13,6 +13,7 @@ import {
   StopIcon,
   ToolsIcon,
   TrashIcon,
+  UnfoldIcon,
   XCircleFillIcon,
 } from '@primer/octicons-react'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -27,8 +28,11 @@ import { Text } from './Text.tsx'
 import { toast } from './toast.ts'
 import { duration, timeAgo } from './time.ts'
 
+const SHOWN_ROUNDS = 3
+
 /**
- * `showPending` shows the next round, empty or not, after the sent ones.
+ * Rounds show newest first: the latest 3, the pushable and the running one, the rest behind "Show older rounds".
+ * `showPending` shows the next round, empty or not, above the sent ones.
  * `onReviewed` fires after the reviewer pushes or discards a round's commits.
  * `pushTarget` names the branch Push updates, `<owner>:<branch>` for a fork PR.
  * `pushRefusal` says why Kaizen cannot push to the PR's head branch; null when it can.
@@ -58,9 +62,12 @@ type Props = {
 export function Rounds(props: Props) {
   const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
   const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
-  const ascending = [...runs].reverse()
+  const [showOlder, setShowOlder] = useState(false)
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
+  const shown = runs.map((r, i) => showOlder || i < SHOWN_ROUNDS || r.id === tipId || r.status === 'running')
+  const firstHidden = shown.indexOf(false)
+  const hidden = shown.filter((s) => !s).length
   const byRun = Map.groupBy(comments, (c) => c.runId ?? 0)
   const pending = byRun.get(0) ?? []
 
@@ -74,40 +81,51 @@ export function Rounds(props: Props) {
 
   return (
     <section className="rounds">
-      {ascending.map((run) => (
-        <Round
-          key={run.id}
-          prId={prId}
-          number={roundOf(run.id)}
-          run={run}
-          comments={byRun.get(run.id) ?? []}
-          unresolvedThreads={unresolvedThreads}
-          hrefOf={hrefOf}
-          review={
-            run.id === tipId
-              ? {
-                  pushTarget,
-                  blocker: running ? 'Wait for the agent to finish' : undefined,
-                  pushBlocker: pushRefusal ?? undefined,
-                  onReviewed,
-                }
-              : null
-          }
-          onFinished={onRunFinished}
-          onRepliedOnGitHub={onRepliedOnGitHub}
-          githubReplyOf={githubReplyOf}
-          onFollowUp={onFollowUp}
-          onApproved={run.id === runs[0]?.id ? onApproved : null}
-        />
-      ))}
       {showPending && (
         <PendingRound
           prId={prId}
-          number={ascending.length + 1}
+          number={runs.length + 1}
           comments={pending}
           hrefOf={hrefOf}
           onDelete={onDelete}
         />
+      )}
+      {runs.map((run, i) =>
+        shown[i] ? (
+          <Round
+            key={run.id}
+            prId={prId}
+            number={roundOf(run.id)}
+            run={run}
+            comments={byRun.get(run.id) ?? []}
+            unresolvedThreads={unresolvedThreads}
+            hrefOf={hrefOf}
+            review={
+              run.id === tipId
+                ? {
+                    pushTarget,
+                    blocker: running ? 'Wait for the agent to finish' : undefined,
+                    pushBlocker: pushRefusal ?? undefined,
+                    onReviewed,
+                  }
+                : null
+            }
+            onFinished={onRunFinished}
+            onRepliedOnGitHub={onRepliedOnGitHub}
+            githubReplyOf={githubReplyOf}
+            onFollowUp={onFollowUp}
+            onApproved={run.id === runs[0]?.id ? onApproved : null}
+          />
+        ) : (
+          i === firstHidden && (
+            <div key="older" className="round-head round-older">
+              <span className="round-badge"><UnfoldIcon size={16} /></span>
+              <button type="button" className="btn btn-sm btn-invisible" onClick={() => setShowOlder(true)}>
+                Show {plural(hidden, 'older round')}
+              </button>
+            </div>
+          )
+        ),
       )}
     </section>
   )

@@ -524,6 +524,13 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   background: var(--bgColor-attention-muted);
   box-shadow: inset 0 0 0 1px var(--borderColor-attention-emphasis);
 }
+.round-older { margin-top: var(--base-size-8); }
+.round-older .round-badge {
+  color: var(--fgColor-muted);
+  background: var(--bgColor-muted);
+  box-shadow: inset 0 0 0 1px var(--borderColor-default);
+}
+.round-older .btn { color: var(--fgColor-accent); }
 .round-title { font: var(--text-title-shorthand-small); white-space: nowrap; }
 .round-summary { color: var(--fgColor-muted); }
 .round-changes, .round-stop { margin-left: auto; }
