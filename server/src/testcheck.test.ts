@@ -198,6 +198,30 @@ test("with the sandbox off in agents.json, a check runs mise and the tests outsi
   }
 }, 30_000);
 
+test("a Mix project fetches its deps only when the clone's seeded deps do not match the lock", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  const log = join(bin, "mix.log");
+  writeFileSync(join(bin, "mix"), `#!/bin/sh\necho "$MIX_ENV $*" >> ${log}\n[ "$1" != deps.loadpaths ] || [ -e deps/ok ]\n`);
+  chmodSync(join(bin, "mix"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    for (const [seeded, calls] of [
+      [{ "deps/ok": "" }, ["test deps.loadpaths --no-compile"]],
+      [{}, ["test deps.loadpaths --no-compile", " deps.get"]],
+    ] as const) {
+      rmSync(log, { force: true });
+      const { pr, repo } = await pullRequest({ ".gitignore": "deps/\n", "mix.exs": "", ...seeded }, { "a.sh": "b\n" }, "true");
+      startTestCheck(pr, repo);
+
+      expect((await settled(pr)).error).toBeNull();
+      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([...calls]);
+    }
+  } finally {
+    process.env.PATH = path;
+  }
+}, 30_000);
+
 test("a hunk whose undoing stops the tests from running broke the run; tests that fail on the head do not count", async () => {
   const runner = [
     ". ./added.sh",

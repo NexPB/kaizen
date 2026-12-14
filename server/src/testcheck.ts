@@ -160,8 +160,9 @@ async function checkIn(
   signal: AbortSignal,
 ): Promise<void> {
   const { cwd } = place;
-  // A PR that adds a dependency needs it fetched, since the clone's seeded `deps` lack it.
-  if (existsSync(join(cwd, "mix.exs"))) {
+  // A PR that adds or bumps a dependency needs it fetched, since the clone's seeded `deps` lack it. `deps.get` runs
+  // only then: it asks every Hex repo in the lock, and the sandbox knows none of the user's private ones.
+  if (existsSync(join(cwd, "mix.exs")) && (await runTests(place, "MIX_ENV=test mix deps.loadpaths --no-compile", signal)).code !== 0) {
     const deps = await runTests(place, "mix deps.get", signal);
     if (deps.code !== 0) throw new Error(`mix deps.get failed on the PR's head:\n${tail(deps.output)}`);
   }
