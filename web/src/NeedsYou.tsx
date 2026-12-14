@@ -46,7 +46,7 @@ export function NeedsYou({ needs, waiting, loading }: { needs: Need[]; waiting: 
       {loading && (
         <div className="box needs-box" aria-busy="true">
           <div className="box-row">
-            <div className="skeleton skeleton-row" />
+            <span className="muted">Asking GitHub for review requests and the state of your pull requests…</span>
           </div>
         </div>
       )}
