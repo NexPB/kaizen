@@ -34,7 +34,7 @@ import {
 } from '@primer/octicons-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { CommentBox, Composer, GitHubThreadBox, type GitHubReply } from './Comment.tsx'
-import { ChangedFilesTree } from './FileTree.tsx'
+import { ChangedFilesTree, TreeResizer } from './FileTree.tsx'
 import { currentGroups, groupedBeforeChanges } from './groups.ts'
 import { Markdown } from './Markdown.tsx'
 import { coverageCSS, coverageTitle, HunkCheckNote, hunkAnchor, TestCheckApproval, TestCheckControl, TestCheckError, type TestCheckProps } from './TestCheck.tsx'
@@ -243,6 +243,7 @@ export function FilesChanged(props: Props) {
       {testCheck && <TestCheckError {...testCheck} />}
       <div className="files-layout">
         <div className="files-side">
+          <TreeResizer />
           <div className="files-side-sticky">
             {grouping && onGroup && <GroupHeader state={grouping} onGroup={onGroup} />}
             {groups && (

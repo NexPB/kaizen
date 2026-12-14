@@ -1,6 +1,6 @@
 import type { FileTree as Model } from '@pierre/trees'
 import { FileTree } from '@pierre/trees/react'
-import type { MouseEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 
 /**
  * The changed files as a tree beside the diffs. Clicking a file calls `onPick` with its path, also when it is
@@ -38,4 +38,55 @@ function filePath(e: MouseEvent): string | null {
     .composedPath()
     .find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.itemType === 'file')
   return row?.dataset.itemPath ?? null
+}
+
+const WIDTH_KEY = 'kaizen.treeWidth'
+const MIN_WIDTH = 200
+const MAX_WIDTH = 560
+const STEP = 16
+
+const clamp = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)))
+
+/** A handle on the file tree's right edge: drag it, or press the arrow keys, to set the tree's width, which persists. */
+export function TreeResizer() {
+  const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || 256))
+  const drag = useRef<{ x: number; width: number } | null>(null)
+
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--files-tree-width', `${width}px`)
+  }, [width])
+
+  const save = (next: number) => {
+    localStorage.setItem(WIDTH_KEY, String(clamp(next)))
+    setWidth(clamp(next))
+  }
+
+  return (
+    <div
+      className="files-side-resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize file tree"
+      aria-valuemin={MIN_WIDTH}
+      aria-valuemax={MAX_WIDTH}
+      aria-valuenow={width}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') save(width - STEP)
+        else if (e.key === 'ArrowRight') save(width + STEP)
+      }}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, width }
+      }}
+      onPointerMove={(e) => {
+        if (drag.current) setWidth(clamp(drag.current.width + e.clientX - drag.current.x))
+      }}
+      onPointerUp={() => {
+        drag.current = null
+        save(width)
+      }}
+      onDoubleClick={() => save(256)}
+    />
+  )
 }

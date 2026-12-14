@@ -959,7 +959,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .files-triage { display: flex; align-items: center; gap: var(--base-size-8); margin-right: auto; color: var(--fgColor-muted); }
 /* The file tree is a sidebar in the window's left margin; main moves right only when that margin is too narrow for it. */
 main:has(.files-side) {
-  --files-panel: calc(var(--base-size-16) + 256px + var(--base-size-16));
+  --files-panel: calc(var(--base-size-16) + var(--files-tree-width, 256px) + var(--base-size-16));
   --files-gutter: max(calc(var(--files-panel) + var(--base-size-24)), calc((100vw - 1280px) / 2 + var(--base-size-32)));
   position: relative;
   margin-left: calc(var(--files-gutter) - var(--base-size-32));
@@ -983,9 +983,9 @@ main:has(.files-side) {
   padding: var(--base-size-16);
 }
 .files-side-sticky .tree { flex: 1; min-height: 0; height: auto; }
-.file-groups-start { display: flex; flex-direction: column; gap: var(--base-size-4); flex-shrink: 0; width: 256px; }
+.file-groups-start { display: flex; flex-direction: column; gap: var(--base-size-4); flex-shrink: 0; width: var(--files-tree-width, 256px); }
 .file-groups-start .btn { justify-content: center; }
-.file-groups-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); flex-shrink: 0; width: 256px; padding-left: var(--base-size-8); }
+.file-groups-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); flex-shrink: 0; width: var(--files-tree-width, 256px); padding-left: var(--base-size-8); }
 .file-groups-head h2 { margin: 0 auto 0 0; font-size: var(--text-body-size-small); font-weight: var(--base-text-weight-semibold); color: var(--fgColor-muted); }
 .file-groups-running { font-size: var(--text-body-size-small); color: var(--fgColor-muted); }
 .file-groups-error { flex-basis: 100%; margin: 0; font-size: var(--text-body-size-small); color: var(--fgColor-danger); }
@@ -993,7 +993,7 @@ main:has(.files-side) {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  width: 256px;
+  width: var(--files-tree-width, 256px);
   max-height: 40vh;
   overflow-y: auto;
   padding-bottom: var(--base-size-8);
@@ -1048,7 +1048,7 @@ main:has(.files-side) {
   /* Pierre's host asks for `light dark`, which paints the tree dark under a dark OS. */
   color-scheme: light;
   display: block;
-  width: 256px;
+  width: var(--files-tree-width, 256px);
   height: calc(100vh - var(--base-size-32));
   --trees-font-family-override: var(--fontStack-sansSerif);
   --trees-font-size-override: var(--text-body-size-medium);
