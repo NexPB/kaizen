@@ -24,10 +24,10 @@ export function ApprovalRequest({ approval, reason, onDecided }: Props) {
   if (shown.id !== approval.id || (shown.status === 'pending' && approval.status !== 'pending')) setShown(approval)
   const renderer = RENDERERS[shown.kind] as Renderer<typeof shown.kind>
 
-  async function decide(approved: boolean) {
+  async function decide(call: (id: number) => Promise<Approval>) {
     setBusy(true)
     try {
-      const decided = await (approved ? api.approve(shown.id) : api.decline(shown.id))
+      const decided = await call(shown.id)
       setShown(decided)
       onDecided(decided)
     } catch (e) {
@@ -53,14 +53,24 @@ export function ApprovalRequest({ approval, reason, onDecided }: Props) {
       <renderer.Details details={shown.details} />
       {pending ? (
         <div className="approval-actions">
-          <button className="btn btn-sm" disabled={busy} onClick={() => decide(false)}>
+          <button className="btn btn-sm" disabled={busy} onClick={() => decide(api.decline)}>
             Decline
           </button>
+          {shown.kind === 'author' && (
+            <button
+              className="btn btn-sm"
+              disabled={busy}
+              title={`Run every pull request ${shown.details.author} opens in this repository without asking, and run again`}
+              onClick={() => decide(api.trust)}
+            >
+              Trust {shown.details.author} and run
+            </button>
+          )}
           <button
             className="btn btn-sm"
             disabled={busy}
             title="Trust exactly this content on this pull request, and run again"
-            onClick={() => decide(true)}
+            onClick={() => decide(api.approve)}
           >
             <ShieldCheckIcon size={16} />
             Approve and run

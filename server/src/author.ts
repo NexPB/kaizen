@@ -1,5 +1,5 @@
 import type { ApprovalNeed } from "./approvals.ts";
-import { lastApprovedDigest } from "./db.ts";
+import { isTrustedAuthor, lastApprovedDigest } from "./db.ts";
 import { git } from "./git.ts";
 import { fetchLogin } from "./github.ts";
 import { isMiseConfig } from "./mise.ts";
@@ -37,17 +37,18 @@ export function isRunInput(path: string): boolean {
 }
 
 /**
- * Returns null when the reviewer's `gh` login wrote `pr`; else what they must approve before Kaizen runs head commit
- * `head`, checked out in `cwd`, whose digest is `head`; when `gh` cannot read the login, no PR is the reviewer's.
- * `baseRef` is a fetched ref of the PR's base branch.
+ * Returns null when the reviewer's `gh` login wrote `pr` or the reviewer trusts its author in its repo; else what they
+ * must approve before Kaizen runs head commit `head`, checked out in `cwd`, whose digest is `head`; when `gh` cannot
+ * read the login, no PR is the reviewer's. `baseRef` is a fetched ref of the PR's base branch.
  */
 export async function authorChange(
   cwd: string,
-  pr: Pick<PullRequest, "id" | "author" | "baseRef">,
+  pr: Pick<PullRequest, "id" | "owner" | "repo" | "author" | "baseRef">,
   head: string,
   baseRef: string,
   signal?: AbortSignal,
 ): Promise<Extract<ApprovalNeed, { kind: "author" }> | null> {
+  if (isTrustedAuthor(pr.owner, pr.repo, pr.author)) return null;
   const login = await fetchLogin().catch(() => null);
   if (login !== null && login.toLowerCase() === pr.author.toLowerCase()) return null;
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decide, NeedsApprovalError, requireApproval } from "./approvals.ts";
 import { authorChange, isRunInput } from "./author.ts";
-import { requestApproval, upsertPullRequest } from "./db.ts";
+import { requestApproval, trustAuthor, upsertPullRequest } from "./db.ts";
 import { git, headSha } from "./git.ts";
 import { viewer } from "./test-preload.ts";
 
@@ -115,6 +115,20 @@ test("knows the files that make Kaizen or the tools it runs execute code", () =>
 test("a PR the reviewer wrote needs no approval, whatever the login's case", async () => {
   const { change } = await repo({}, { "package.json": "{}" }, "A");
   expect(await change()).toBeNull();
+});
+
+test("a trusted author's PR needs no approval, whatever the case, even when the login cannot be read", async () => {
+  trustAuthor("O", "Author", "Teammate");
+  const { change } = await repo({}, { "package.json": "{}" }, "teammate");
+  expect(await change()).toBeNull();
+  viewer.login = null;
+  expect(await change()).toBeNull();
+});
+
+test("an author trusted in another repo still needs approval", async () => {
+  trustAuthor("o", "elsewhere", "outsider");
+  const { change } = await repo({}, { "package.json": "{}" }, "outsider");
+  expect((await change())?.kind).toBe("author");
 });
 
 test("another author's head needs approval, with the changes to run inputs since the base", async () => {

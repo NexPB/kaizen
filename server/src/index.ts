@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
-import { decide } from "./approvals.ts";
+import { decide, trustAuthorOf } from "./approvals.ts";
 import {
   dataDir,
   deleteComment,
@@ -175,6 +175,15 @@ function decideRoute(id: number, approved: boolean): Response {
   const approval = decide(id, approved);
   if (approval) return Response.json(approval);
   return getApproval(id) ? error(409, "This request is already decided") : error(404, "Approval request not found");
+}
+
+function trustRoute(id: number): Response {
+  const approval = trustAuthorOf(id);
+  if (approval) return Response.json(approval);
+  const asked = getApproval(id);
+  if (!asked) return error(404, "Approval request not found");
+  if (asked.kind !== "author") return error(400, "Only a head-commit request names an author to trust");
+  return error(409, "This request is already decided");
 }
 
 const server = Bun.serve({
@@ -526,6 +535,9 @@ const server = Bun.serve({
     },
     "/api/approvals/:id/decline": {
       POST: (req) => decideRoute(Number(req.params.id), false),
+    },
+    "/api/approvals/:id/trust": {
+      POST: (req) => trustRoute(Number(req.params.id)),
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {

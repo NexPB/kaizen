@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { decide, NeedsApprovalError, requireApproval, type ApprovalNeed } from "./approvals.ts";
-import { getApproval, upsertPullRequest } from "./db.ts";
+import { decide, NeedsApprovalError, requireApproval, trustAuthorOf, type ApprovalNeed } from "./approvals.ts";
+import { getApproval, isTrustedAuthor, requestApproval, upsertPullRequest } from "./db.ts";
 
 const meta = {
   title: "t",
@@ -67,4 +67,23 @@ test("approvals are per pull request", () => {
   const b = upsertPullRequest("https://github.com/o/gate/pull/4", { owner: "o", repo: "gate", number: 4 }, meta);
   decide(stopped(a.id, need("same"))!.approval.id, true);
   expect(stopped(b.id, need("same"))?.approval.status).toBe("pending");
+});
+
+test("trusting a head's author approves it and trusts the author in the PR's repo only", () => {
+  const pr = upsertPullRequest("https://github.com/o/trust/pull/1", { owner: "o", repo: "trust", number: 1 }, meta);
+  const details = { author: "Mate", login: "a", head: "h1", baseRef: "main", since: null, commits: 1, committers: [], files: [] };
+  const head = requestApproval(pr.id, "author", "h1", details);
+
+  expect(trustAuthorOf(head.id)).toMatchObject({ id: head.id, status: "approved" });
+  expect(isTrustedAuthor("o", "trust", "mate")).toBe(true);
+  expect(isTrustedAuthor("o", "other", "mate")).toBe(false);
+  expect(trustAuthorOf(head.id)).toBeNull();
+});
+
+test("only a pending head-commit request trusts an author", () => {
+  const pr = upsertPullRequest("https://github.com/o/trust/pull/2", { owner: "o", repo: "trust", number: 2 }, meta);
+  const mise = stopped(pr.id, need("m"))!.approval;
+  expect(trustAuthorOf(mise.id)).toBeNull();
+  expect(getApproval(mise.id)?.status).toBe("pending");
+  expect(isTrustedAuthor("o", "trust", "a")).toBe(false);
 });

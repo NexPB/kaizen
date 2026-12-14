@@ -1,4 +1,4 @@
-import { decideApproval, requestApproval } from "./db.ts";
+import { db, decideApproval, getApproval, getPullRequest, requestApproval, trustAuthor } from "./db.ts";
 import type { Approval, ApprovalDetails, ApprovalKind } from "./types.ts";
 
 /**
@@ -33,3 +33,15 @@ export function requireApproval(prId: number, need: ApprovalNeed | null): void {
 export function decide(id: number, approved: boolean): Approval | null {
   return decideApproval(id, approved ? "approved" : "declined");
 }
+
+/**
+ * Approves pending `author` request `id` and trusts its PR's author in the PR's repo from then on.
+ * Null when no `author` request with `id` is pending.
+ */
+export const trustAuthorOf = db.transaction((id: number): Approval | null => {
+  const approval = getApproval(id);
+  if (approval?.kind !== "author" || approval.status !== "pending") return null;
+  const pr = getPullRequest(approval.prId)!;
+  trustAuthor(pr.owner, pr.repo, approval.details.author);
+  return decideApproval(id, "approved");
+});

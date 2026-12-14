@@ -270,6 +270,17 @@ db.run(`
     UNIQUE (pr_id, kind, digest)
   )
 `);
+// GitHub logins whose PRs in the repo Kaizen runs without asking to approve their head commit. GitHub ignores the case
+// of all three names.
+db.run(`
+  CREATE TABLE IF NOT EXISTS trusted_authors (
+    owner TEXT NOT NULL COLLATE NOCASE,
+    repo TEXT NOT NULL COLLATE NOCASE,
+    login TEXT NOT NULL COLLATE NOCASE,
+    trusted_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (owner, repo, login)
+  )
+`);
 addColumn("agent_runs", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 addColumn("discussions", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 
@@ -852,6 +863,22 @@ export function lastApprovedDigest(prId: number, kind: ApprovalKind): string | n
     )
     .get(prId, kind);
   return row?.digest ?? null;
+}
+
+/** Trusts GitHub login `login` as the author of PRs in `owner/repo`; case is ignored. */
+export function trustAuthor(owner: string, repo: string, login: string): void {
+  db.run("INSERT INTO trusted_authors (owner, repo, login) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", [owner, repo, login]);
+}
+
+/** Returns whether the reviewer trusts GitHub login `login` as the author of PRs in `owner/repo`; case is ignored. */
+export function isTrustedAuthor(owner: string, repo: string, login: string): boolean {
+  return (
+    db
+      .query<{ n: number }, [string, string, string]>(
+        "SELECT 1 AS n FROM trusted_authors WHERE owner = ? AND repo = ? AND login = ?",
+      )
+      .get(owner, repo, login) !== null
+  );
 }
 
 /** Approves or declines a pending request; null when no request with `id` is pending. */
