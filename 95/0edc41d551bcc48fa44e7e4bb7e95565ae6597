@@ -1,0 +1,29 @@
+web/src/index.css
+  s_b03273762edd15::t_9949f87732459a 527-533
+notes/kaizen.md
+  s_b03273762edd15::t_06b147b99aa3b3 67
+web/src/Rounds.tsx
+  s_b03273762edd15::t_62dd03572de31c 65,68-70
+  s_b03273762edd15::t_4b43e3d6ccadd4 16
+  s_b03273762edd15::t_1605b9cd3ec4de 31-32,34-35
+  s_b03273762edd15::t_963cb3f2d3bfb5 94-119
+  s_b03273762edd15::t_b1f1685d1f2966 128-129
+  s_b03273762edd15::t_30c60fc7d13c5d 87
+  s_b03273762edd15::t_1e5ea1bee02579 93,120-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "950edc41d551bcc48fa44e7e4bb7e95565ae6597",
+  "prompts": {},
+  "sessions": {
+    "s_b03273762edd15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "60939b2b-ebd4-47ff-805e-394f6056b476",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
