@@ -1,0 +1,23 @@
+server/src/sandbox.ts
+  s_4642d2d290d663::t_6fe0f076656753 207-210,213-215
+  s_4642d2d290d663::t_2c2a3bcca64d80 188-189
+server/src/sandbox.test.ts
+  s_4642d2d290d663::t_941db9988ff1bd 60,62
+  s_4642d2d290d663::t_0afa44b4870e13 137-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "47680e139c56ddd14f26a4d4fca607e696a105b1",
+  "prompts": {},
+  "sessions": {
+    "s_4642d2d290d663": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59427425-cfeb-4c8c-ab88-dd50063c084e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "NexPB <1289189+NexPB@users.noreply.github.com>"
+    }
+  }
+}
