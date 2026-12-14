@@ -262,7 +262,8 @@ function dashboardSearches(workspace: Workspace) {
   };
 }
 
-const SEARCH_FIELDS = `
+/** The search's fields, with `more` fields of each PR. */
+const searchFields = (more = "") => `
   issueCount
   nodes {
     ... on PullRequest {
@@ -271,15 +272,23 @@ const SEARCH_FIELDS = `
       repository { name owner { login } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } }
+      ${more}
     }
   }
 `;
 
+// When the viewer was asked to review, directly or through a team.
+const REQUEST_FIELDS = `
+  timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) {
+    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } } }
+  }
+`;
+
 // One search a call: both in one query take over GitHub's 10 s limit and fail with a 502.
-const DASHBOARD_QUERY = `
+const dashboardQuery = (fields: string) => `
   query($search: String!) {
     viewer { login }
-    search(query: $search, type: ISSUE, first: 100) { ${SEARCH_FIELDS} }
+    search(query: $search, type: ISSUE, first: 100) { ${fields} }
   }
 `;
 
@@ -302,8 +311,19 @@ type SearchResult = {
     reviewThreads: {
       nodes: { isResolved: boolean; comments: { nodes: { author: { login: string } | null }[] } }[];
     };
+    timelineItems?: { nodes: { createdAt: string; requestedReviewer: { __typename: string; login?: string } | null }[] };
   }[];
 };
+
+/** When `login` was last asked to review, by name or else through a team; null without such a request. */
+function requestedAt(events: NonNullable<SearchResult["nodes"][number]["timelineItems"]>["nodes"], login: string) {
+  const byName = events.findLast((e) => e.requestedReviewer?.login?.toLowerCase() === login.toLowerCase());
+  const byTeam = events.findLast((e) => e.requestedReviewer?.__typename === "Team");
+  const at = (byName ?? byTeam)?.createdAt;
+  return at ? gitHubTime(at) : null;
+}
+
+const gitHubTime = (iso: string) => iso.replace("T", " ").replace("Z", "");
 
 // GitHub's StatusState also has ERROR and EXPECTED; Kaizen shows them as failing and pending.
 function toChecks(state: string | undefined): ChecksState | null {
@@ -332,7 +352,8 @@ export function toSection(
       state: n.state,
       isDraft: n.isDraft,
       headRef: n.headRefName,
-      updatedAt: n.updatedAt.replace("T", " ").replace("Z", ""),
+      updatedAt: gitHubTime(n.updatedAt),
+      requestedAt: n.timelineItems ? requestedAt(n.timelineItems.nodes, login) : null,
       kaizenId: kaizenIds.get(n.url) ?? null,
       reviewDecision: n.reviewDecision,
       checks: toChecks(n.commits.nodes[0]?.commit.statusCheckRollup?.state),
@@ -351,11 +372,14 @@ export async function fetchDashboard(
   kaizenIdsOf: (urls: string[]) => Map<string, number>,
 ): Promise<Dashboard> {
   const searches = dashboardSearches(workspace);
-  const search = async (query: string) => {
-    const json = await gh(["api", "graphql", "-f", `query=${DASHBOARD_QUERY}`, "-f", `search=${query}`]);
+  const search = async (query: string, fields: string) => {
+    const json = await gh(["api", "graphql", "-f", `query=${dashboardQuery(fields)}`, "-f", `search=${query}`]);
     return JSON.parse(json).data as { viewer: { login: string }; search: SearchResult };
   };
-  const [created, reviewRequested] = await Promise.all([search(searches.created), search(searches.reviewRequested)]);
+  const [created, reviewRequested] = await Promise.all([
+    search(searches.created, searchFields()),
+    search(searches.reviewRequested, searchFields(REQUEST_FIELDS)),
+  ]);
   const ids = kaizenIdsOf([...created.search.nodes, ...reviewRequested.search.nodes].map((n) => n.url));
   const login = created.viewer.login;
   return {

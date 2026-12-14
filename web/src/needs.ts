@@ -96,11 +96,19 @@ function fromReviewRequest(pr: GitHubPullRequest): Need {
     ...pr,
     bucket: 'review',
     href: openHref(pr),
-    reasons: [`by ${pr.author}`, `+${pr.additions} −${pr.deletions}`, `updated ${timeAgo(pr.updatedAt)}`],
+    reasons: [
+      `by ${pr.author}`,
+      `+${pr.additions} −${pr.deletions}`,
+      pr.requestedAt ? `asked ${timeAgo(pr.requestedAt)}` : `updated ${timeAgo(pr.updatedAt)}`,
+    ],
   }
 }
 
 const byLeastRecent = (a: GitHubPullRequest, b: GitHubPullRequest) => a.updatedAt.localeCompare(b.updatedAt)
+
+// Fresh requests first: a request left for weeks would otherwise sit above the one made today.
+const byLastAsked = (a: GitHubPullRequest, b: GitHubPullRequest) =>
+  (b.requestedAt ?? b.updatedAt).localeCompare(a.requestedAt ?? a.updatedAt)
 
 /**
  * What waits for the reviewer, one entry per PR in its first bucket, and how many of the reviewer's own open PRs
@@ -112,7 +120,7 @@ export function needsYou(dashboard: Dashboard | null, kaizen: KaizenWaiting): { 
     ...kaizen.rounds.map(fromRound),
     ...kaizen.discussions.map(fromDiscussion),
     ...kaizen.unsent.map(fromUnsent),
-    ...(dashboard?.reviewRequested.prs.toSorted(byLeastRecent).map(fromReviewRequest) ?? []),
+    ...(dashboard?.reviewRequested.prs.toSorted(byLastAsked).map(fromReviewRequest) ?? []),
     ...created.map(fromCreated).filter((n) => n !== null),
   ]
   const order = buckets.map((b) => b.key)

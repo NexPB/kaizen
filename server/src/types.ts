@@ -44,6 +44,8 @@ export type GitHubPullRequest = {
   isDraft: boolean;
   headRef: string;
   updatedAt: string;
+  /** When the reviewer was last asked to review, by name or else through a team; null outside review requests. */
+  requestedAt: string | null;
   kaizenId: number | null;
   reviewDecision: ReviewDecision | null;
   checks: ChecksState | null;

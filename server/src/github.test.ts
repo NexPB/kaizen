@@ -145,6 +145,7 @@ test("maps a search, with the Kaizen id of each PR opened here and its review st
         isDraft: true,
         headRef: "fix",
         updatedAt: "2026-12-10 03:01:57",
+        requestedAt: null,
         kaizenId: 9,
         reviewDecision: "CHANGES_REQUESTED",
         checks: "FAILURE",
@@ -175,6 +176,36 @@ test("reads a PR without checks as having none", () => {
   };
   const [mapped] = toSection("q", { issueCount: 1, nodes: [pr] }, new Map(), "o").prs;
   expect(mapped).toMatchObject({ checks: null, reviewDecision: null, threadsAwaitingYou: 0 });
+});
+
+test("reads when the viewer was last asked to review, by name before through a team", () => {
+  const pr = {
+    number: 5,
+    title: "Ask",
+    url: "https://github.com/o/r/pull/5",
+    isDraft: false,
+    state: "OPEN",
+    updatedAt: "2026-12-10T03:01:57Z",
+    headRefName: "ask",
+    reviewDecision: null,
+    additions: 1,
+    deletions: 0,
+    author: { login: "o" },
+    repository: { name: "r", owner: { login: "o" } },
+    commits: { nodes: [] },
+    reviewThreads: { nodes: [] },
+  };
+  const asked = (...events: { createdAt: string; requestedReviewer: { __typename: string; login?: string } | null }[]) =>
+    toSection("q", { issueCount: 1, nodes: [{ ...pr, timelineItems: { nodes: events } }] }, new Map(), "Me").prs[0]!.requestedAt;
+  const user = (login: string, createdAt: string) => ({ createdAt, requestedReviewer: { __typename: "User", login } });
+  const team = (createdAt: string) => ({ createdAt, requestedReviewer: { __typename: "Team" } });
+
+  expect(asked(user("me", "2026-10-01T00:00:00Z"), user("me", "2026-12-01T00:00:00Z"), user("bob", "2026-12-05T00:00:00Z"))).toBe(
+    "2026-12-01 00:00:00",
+  );
+  expect(asked(team("2026-11-01T00:00:00Z"), user("bob", "2026-12-05T00:00:00Z"))).toBe("2026-11-01 00:00:00");
+  expect(asked(user("bob", "2026-12-05T00:00:00Z"), { createdAt: "2026-12-06T00:00:00Z", requestedReviewer: null })).toBeNull();
+  expect(toSection("q", { issueCount: 1, nodes: [pr] }, new Map(), "me").prs[0]!.requestedAt).toBeNull();
 });
 
 test("reads a fork PR's head repo and whether its maintainers can push to it", () => {
