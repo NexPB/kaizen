@@ -15,7 +15,7 @@ import {
   ToolsIcon,
   type Icon,
 } from '@primer/octicons-react'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { Markdown } from './Markdown.tsx'
 
 /** `tally` groups calls in the summary; `distinct` counts distinct arguments instead of calls. */
@@ -137,10 +137,11 @@ export function Steps({ events, refused, live }: StepsProps) {
     if (live && el && following.current) el.scrollTop = el.scrollHeight
   }, [events.length, live])
 
+  const [opened, setOpened] = useState(live)
   const refusedCalls = events.filter((e) => e.kind === 'tool' && refused.has(e.text)).length
 
   return (
-    <details className="steps" open={live}>
+    <details className="steps" open={live} onToggle={(e) => setOpened(e.currentTarget.open)}>
       <summary>
         <ChevronRightIcon size={16} className="steps-chevron" />
         <span>
@@ -155,22 +156,24 @@ export function Steps({ events, refused, live }: StepsProps) {
           )}
         </span>
       </summary>
-      <ol
-        ref={list}
-        className="step-list"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          following.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 8
-        }}
-      >
-        {events.map((e) =>
-          e.kind === 'text' ? (
-            <Message key={e.seq} text={e.text} />
-          ) : (
-            <ToolCall key={e.seq} text={e.text} refused={refused.has(e.text)} />
-          ),
-        )}
-      </ol>
+      {(opened || live) && (
+        <ol
+          ref={list}
+          className="step-list"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            following.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 8
+          }}
+        >
+          {events.map((e) =>
+            e.kind === 'text' ? (
+              <Message key={e.seq} text={e.text} />
+            ) : (
+              <ToolCall key={e.seq} text={e.text} refused={refused.has(e.text)} />
+            ),
+          )}
+        </ol>
+      )}
     </details>
   )
 }
