@@ -57,9 +57,9 @@ test("claude's sandbox has no unsandboxed retry, asks no one, reaches the defaul
   expect(claudeSandbox(on, gitDir, ["gh pr view:*"]).excludedCommands).toEqual(["gh pr view:*"]);
 });
 
-test("srt may write only the given paths and reach the default and configured hosts", () => {
+test("srt may write only the given paths, reach the default and configured hosts, and bind localhost", () => {
   expect(srtSettings(on, ["/w", "/t"])).toMatchObject({
-    network: { allowedDomains: [...DEFAULT_DOMAINS, "pkgs.example"], deniedDomains: [] },
+    network: { allowedDomains: [...DEFAULT_DOMAINS, "pkgs.example"], deniedDomains: [], allowLocalBinding: true },
     filesystem: { denyRead: secretPaths(), allowWrite: ["/w", "/t"], denyWrite: [] },
   });
 });
@@ -132,5 +132,22 @@ test.skipIf(missing.length > 0)("a test command in srt cannot read a secret, wri
   } finally {
     await confined.dispose();
     await exec(["rm", "-rf", root, secret]);
+  }
+}, 60_000);
+
+test.skipIf(missing.length > 0)("a test command in srt can listen on and connect to localhost, as Mix's lock does", async () => {
+  const work = mkdtempSync(join(homedir(), ".kaizen-sandbox-test-"));
+  const confined = await confine(on, work);
+  const script = [
+    "const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });",
+    "const client = await Bun.connect({ hostname: '127.0.0.1', port: server.port, socket: { data() {} } });",
+    "client.end(); server.stop(true); console.log('localhost-ok');",
+  ].join(" ");
+  try {
+    const out = await exec(confined.wrap([process.execPath, "-e", script]), { cwd: work, env: confined.env(process.env) });
+    expect(out.trim()).toBe("localhost-ok");
+  } finally {
+    await confined.dispose();
+    await exec(["rm", "-rf", work]);
   }
 }, 60_000);

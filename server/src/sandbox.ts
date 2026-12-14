@@ -185,7 +185,8 @@ export type Confinement = {
 
 /**
  * Prepares to run commands in `cwd` in the sandbox, where they may write only `cwd`, a temp folder of their own,
- * `cacheDir` and `writable`, and reach only `config`'s hosts; they run as given when `config` turns the sandbox off.
+ * `cacheDir` and `writable`, and reach only `config`'s hosts and localhost; they run as given when `config` turns the
+ * sandbox off.
  * Call `dispose` once they are done.
  */
 export async function confine(config: SandboxConfig, cwd: string, writable: string[] = []): Promise<Confinement> {
@@ -203,10 +204,15 @@ export async function confine(config: SandboxConfig, cwd: string, writable: stri
   };
 }
 
-/** The `srt` settings that let commands write only `writable` and reach only `config`'s hosts. */
+/**
+ * The `srt` settings that let commands write only `writable`, reach only `config`'s hosts, and listen on and connect to
+ * localhost.
+ */
 export function srtSettings(config: SandboxConfig, writable: string[]): Record<string, unknown> {
   return {
-    network: { allowedDomains: domains(config), deniedDomains: [] },
+    // Mix locks `deps` and `_build` with a loopback listener, and test suites reach databases on localhost.
+    // On macOS srt then also lets commands listen on every interface.
+    network: { allowedDomains: domains(config), deniedDomains: [], allowLocalBinding: true },
     filesystem: { denyRead: secretPaths(), allowWrite: writable, denyWrite: [] },
     ...linuxTools(),
   };
