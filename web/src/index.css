@@ -973,6 +973,18 @@ main:has(.files-side) {
   background: var(--bgColor-muted);
   border-right: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
+.files-side-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 1;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.files-side-resize:hover,
+.files-side-resize:focus-visible { outline: none; background: var(--borderColor-accent-emphasis); background-clip: content-box; padding: 0 2px; }
 .files-side-sticky {
   position: sticky;
   top: 0;
