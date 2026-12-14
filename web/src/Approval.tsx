@@ -12,13 +12,14 @@ const RENDERERS: { [K in ApprovalKind]: Renderer<K> } = {
   author: { subject: 'head commit', Details: AuthorDetails },
 }
 
-type Props = { approval: Approval; reason: string | null; onDecided: (approval: Approval) => void }
+type Props = { approval: Approval; reason: string | null; runs?: boolean; onDecided: (approval: Approval) => void }
 
 /**
  * A request to approve content an action needs, with Approve and run and Decline while it is pending.
  * `reason` is the action's own message; `onDecided` gets the decided request, and runs the action again on approval.
+ * With `runs` false, approving leaves the action to wait on other requests, and the buttons drop "and run".
  */
-export function ApprovalRequest({ approval, reason, onDecided }: Props) {
+export function ApprovalRequest({ approval, reason, runs = true, onDecided }: Props) {
   const [shown, setShown] = useState(approval)
   const [busy, setBusy] = useState(false)
   if (shown.id !== approval.id || (shown.status === 'pending' && approval.status !== 'pending')) setShown(approval)
@@ -60,20 +61,21 @@ export function ApprovalRequest({ approval, reason, onDecided }: Props) {
             <button
               className="btn btn-sm"
               disabled={busy}
-              title={`Run every pull request ${shown.details.author} opens in this repository without asking, and run again`}
+              title={`Run every pull request ${shown.details.author} opens in this repository without asking${runs ? ', and run again' : ''}`}
               onClick={() => decide(api.trust)}
             >
-              Trust {shown.details.author} and run
+              Trust {shown.details.author}
+              {runs && ' and run'}
             </button>
           )}
           <button
             className="btn btn-sm"
             disabled={busy}
-            title="Trust exactly this content on this pull request, and run again"
+            title={`Trust exactly this content on this pull request${runs ? ', and run again' : ''}`}
             onClick={() => decide(api.approve)}
           >
             <ShieldCheckIcon size={16} />
-            Approve and run
+            {runs ? 'Approve and run' : 'Approve'}
           </button>
         </div>
       ) : (

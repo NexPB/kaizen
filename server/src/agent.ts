@@ -1,7 +1,8 @@
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import { type AgentConfig, loadAgentConfig, mcpConfigArgs, type SandboxConfig } from "./agentconfig.ts";
-import { NeedsApprovalError, requireApproval } from "./approvals.ts";
+import { askApprovals, NeedsApprovalError, requireApproval } from "./approvals.ts";
 import { authorChange } from "./author.ts";
 import {
   appendRunEvent,
@@ -20,6 +21,8 @@ import {
   basePermissions,
   DivergedError,
   fetchBase,
+  fetchHead,
+  git,
   gitCommonDir,
   headSha,
   listCommits,
@@ -29,12 +32,13 @@ import {
   seedIgnored,
   withoutGitHooks,
 } from "./git.ts";
-import { miseConfigChange, miseDirs } from "./mise.ts";
+import { committedMiseConfigChange, miseConfigChange, miseDirs } from "./mise.ts";
 import { basePlugin } from "./plugin.ts";
 import { cacheEnv, claudeSandbox, confine, sandboxNote } from "./sandbox.ts";
 import type {
   AgentReport,
   AgentRun,
+  ApprovalAsked,
   PullRequest,
   ReplyAction,
   Repo,
@@ -161,6 +165,27 @@ export function sendToAgent(pr: PullRequest, repo: Repo): AgentRun | null {
   stops.set(started.run.id, stop);
   void execute(started.run, started.comments, pr, repo, stop.signal).finally(() => stops.delete(started.run.id));
   return started.run;
+}
+
+/**
+ * Asks, as pending requests, every approval a round on `pr` would stop for, and returns those not approved yet, so the
+ * reviewer decides them all before sending. The round checks again before it runs anything.
+ */
+export async function roundApprovals(pr: PullRequest, repo: Repo, signal?: AbortSignal): Promise<ApprovalAsked[]> {
+  const head = await fetchHead(repo.clonePath, pr, signal);
+  const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
+  return askApprovals(pr.id, [
+    await authorChange(repo.clonePath, pr, pr.headSha, base, signal),
+    await committedMiseConfigChange(repo.clonePath, await roundStart(worktreePathFor(pr), head, signal), base, signal),
+  ]);
+}
+
+/** The commit a round starts from: the worktree's when its unpushed commits build on `head`, else `head`. */
+async function roundStart(worktreePath: string, head: string, signal?: AbortSignal): Promise<string> {
+  if (!existsSync(worktreePath)) return head;
+  const tip = await headSha(worktreePath);
+  const builds = await git(worktreePath, ["merge-base", "--is-ancestor", head, tip], signal).then(() => true, () => false);
+  return builds ? tip : head;
 }
 
 const stops = new Map<number, AbortController>();

@@ -2,6 +2,7 @@ import type {
   AgentRun,
   AgentRunDetail,
   Approval,
+  ApprovalAsked,
   CommentReply,
   CommitDetail,
   Dashboard,
@@ -71,6 +72,8 @@ export const api = {
     request<Repo>(`/repos/${owner}/${repo}`, { method: 'PUT', body: JSON.stringify({ clonePath }) }),
   getWorktree: (prId: number) => request<Worktree>(`/prs/${prId}/worktree`),
   discardUncommitted: (prId: number) => request<Worktree>(`/prs/${prId}/worktree/discard`, { method: 'POST' }),
+  /** Asks every approval a round would stop for and returns those the reviewer has not given. */
+  roundApprovals: (prId: number) => request<ApprovalAsked[]>(`/prs/${prId}/runs/approvals`, { method: 'POST' }),
   startRun: (prId: number) => request<AgentRun>(`/prs/${prId}/runs`, { method: 'POST' }),
   listRuns: (prId: number) => request<AgentRun[]>(`/prs/${prId}/runs`),
   getRun: (id: number) => request<AgentRunDetail>(`/runs/${id}`),

@@ -36,7 +36,33 @@ export function isMiseConfig(path: string): boolean {
  * runs there, whose digest covers the checkout's files alone.
  */
 export async function miseConfigChange(cwd: string, baseRef: string, signal?: AbortSignal): Promise<ApprovalNeed | null> {
-  const [head, base] = await Promise.all([readCheckout(cwd), readTree(cwd, baseRef, signal)]);
+  return changeFrom(await readCheckout(cwd), cwd, baseRef, signal);
+}
+
+/**
+ * `miseConfigChange` for the files committed on `ref` in place of a checkout's, with the digest a checkout of `ref`
+ * gets when it holds no other mise config file and no symlinked one.
+ */
+export async function committedMiseConfigChange(
+  cwd: string,
+  ref: string,
+  baseRef: string,
+  signal?: AbortSignal,
+): Promise<ApprovalNeed | null> {
+  const files = new Map<string, Buffer>();
+  for (const [path, blob] of await readTree(cwd, ref, signal)) {
+    files.set(path, Buffer.from(await git(cwd, ["cat-file", "blob", blob], signal)));
+  }
+  return changeFrom(files, cwd, baseRef, signal);
+}
+
+async function changeFrom(
+  head: Map<string, Buffer>,
+  cwd: string,
+  baseRef: string,
+  signal?: AbortSignal,
+): Promise<ApprovalNeed | null> {
+  const base = await readTree(cwd, baseRef, signal);
   const changed = [...new Set([...head.keys(), ...base.keys()])]
     .filter((path) => {
       const content = head.get(path);

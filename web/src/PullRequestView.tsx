@@ -1,6 +1,8 @@
 import type {
   AgentRun,
   AgentRunDetail,
+  Approval,
+  ApprovalAsked,
   CommentReply,
   CommitDetail,
   FileDiff,
@@ -71,6 +73,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const [error, setError] = useState<string | null>(null)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [githubThreads, setGitHubThreads] = useState<GitHubThread[] | null>(null)
+  const [asked, setAsked] = useState<ApprovalAsked[]>([])
+  const [checking, setChecking] = useState(false)
   // Marks the tab title when a round or a review ends while the window is in the background.
   const [ended, setEnded] = useState<'✓' | '✗' | null>(null)
   const knownRuns = useRef<AgentRun[]>([])
@@ -121,6 +125,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
     }
     setDetail(null)
     setError(null)
+    setAsked([])
     api.getPullRequest(id).then(
       (d) => {
         if (!current) return
@@ -268,13 +273,26 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
 
   async function send() {
     askToNotify()
+    setChecking(true)
     try {
+      const needs = await api.roundApprovals(id).finally(() => setChecking(false))
+      setAsked(needs)
+      if (needs.length > 0) {
+        location.hash = `#/prs/${id}`
+        return
+      }
       await api.startRun(id)
       refresh()
       location.hash = `#/prs/${id}`
     } catch (e) {
       toast((e as Error).message)
     }
+  }
+
+  function decided(approval: Approval) {
+    const next = asked.map((a) => (a.approval.id === approval.id ? { ...a, approval } : a))
+    setAsked(next)
+    if (approval.status === 'approved' && next.every((a) => a.approval.status === 'approved')) send()
   }
 
   const openInEditor = (path: string, line?: number) => api.openInEditor(id, path, line)
@@ -373,11 +391,13 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
   const dirty = !running && uncommitted.length > 0
   const runBlocker = !repo
     ? 'Set a local clone first'
-    : running
-      ? 'An agent is already working on this pull request'
-      : dirty
-        ? "Discard the worktree's uncommitted changes first"
-        : undefined
+    : checking
+      ? 'Kaizen is checking what the round needs you to approve'
+      : running
+        ? 'An agent is already working on this pull request'
+        : dirty
+          ? "Discard the worktree's uncommitted changes first"
+          : undefined
   const sendBlocker = runBlocker ?? (pending === 0 ? 'Add comments in Files changed first' : undefined)
 
   return (
@@ -435,7 +455,7 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
         <div className="tabs-actions">
           <button className="btn btn-primary" disabled={!!sendBlocker} title={sendBlocker} onClick={send}>
             <HubotIcon size={16} />
-            {running ? 'Agent working…' : pending > 0 ? `Send ${pending} pending to agent` : 'Send to agent'}
+            {running ? 'Agent working…' : checking ? 'Checking approvals…' : pending > 0 ? `Send ${pending} pending to agent` : 'Send to agent'}
           </button>
         </div>
       </nav>
@@ -457,6 +477,8 @@ export function PullRequestView({ id, tab, roundRunId, commitSha, focusComment, 
           githubReplyOf={githubReplyOf}
           onFollowUp={followUp}
           onApproved={send}
+          asked={asked}
+          onDecided={decided}
         />
       ) : tab === 'discussion' ? (
         <Discussion

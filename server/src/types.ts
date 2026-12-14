@@ -320,6 +320,9 @@ export type Approval = {
   };
 }[ApprovalKind];
 
+/** A request an action waits on: the approval, still pending or declined, and `reason`, why the action needs it. */
+export type ApprovalAsked = { approval: Approval; reason: string };
+
 /** The PR's agent worktree. `uncommitted` lists paths whose changes no commit holds; empty when no worktree exists. */
 export type Worktree = { uncommitted: string[] };
 

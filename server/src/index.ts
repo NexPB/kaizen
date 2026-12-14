@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
+import { roundApprovals, sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
 import { decide, trustAuthorOf } from "./approvals.ts";
 import {
   dataDir,
@@ -415,6 +415,20 @@ const server = Bun.serve({
         const run = sendToAgent(pr, repo);
         if (!run) return error(409, "A run is already in progress, or there are no unsent comments");
         return Response.json(run, { status: 202 });
+      },
+    },
+    "/api/prs/:id/runs/approvals": {
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const repo = getRepo(pr.owner, pr.repo);
+        if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        if (listRuns(pr.id).some((r) => r.status === "running")) return error(409, "A run is already in progress");
+        try {
+          return Response.json(await roundApprovals(pr, repo));
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
       },
     },
     "/api/prs/:id/worktree": {

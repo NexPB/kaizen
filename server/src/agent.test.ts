@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentEnv, allowedEnv, buildPrompt, parseReport, sendToAgent, stopRun, toEvents } from "./agent.ts";
+import { agentEnv, allowedEnv, buildPrompt, parseReport, roundApprovals, sendToAgent, stopRun, toEvents, worktreePathFor } from "./agent.ts";
 import { agentConfigPath } from "./agentconfig.ts";
 import { decide } from "./approvals.ts";
 import { getRun, getRunDetail, insertComment, listComments, upsertPullRequest } from "./db.ts";
@@ -869,6 +869,60 @@ test("a round on another author's PR stops before mise until the reviewer approv
     expect(asked.approval).toMatchObject({ kind: "author", digest: second, status: "pending" });
     expect(asked.approval?.details).toMatchObject({ since: { sha: first, approved: true }, commits: 1 });
     expect(asked.approval?.details.files.map((f) => f.path)).toEqual(["package.json"]);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test("roundApprovals asks every approval a round would stop for at once, with the digests the round checks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kaizen-ask-"));
+  const origin = join(dir, "origin.git");
+  const clone = join(dir, "clone");
+  await git(dir, ["init", "-q", "--bare", "-b", "main", origin]);
+  await git(dir, ["clone", "-q", origin, clone]);
+  writeFileSync(join(clone, "mise.toml"), '[env]\nA = "1"\n');
+  await git(clone, ["add", "."]);
+  await git(clone, ["commit", "-q", "-m", "base"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/main"]);
+  writeFileSync(join(clone, "mise.toml"), '[env]\nA = "2"\n');
+  await git(clone, ["commit", "-q", "-am", "head"]);
+  await git(clone, ["push", "-q", "origin", "HEAD:refs/heads/feat"]);
+
+  const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\ncat > /dev/null\n");
+  chmodSync(join(bin, "claude"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const pr = await openPullRequest(clone, "ask", nextNumber++, "stranger");
+    const repo = { owner: "o", repo: "ask", clonePath: clone, testCommand: null };
+    const round = () => {
+      insertComment(pr, { path: "a", side: "new", line: 1, startSide: null, startLine: null, body: "fix" });
+      return finished(sendToAgent(pr, repo)!.id);
+    };
+
+    const asked = await roundApprovals(pr, repo);
+    expect(asked.map((a) => [a.approval.kind, a.approval.status])).toEqual([
+      ["author", "pending"],
+      ["mise-config", "pending"],
+    ]);
+    expect(asked[0]!.reason).toStartWith("stranger, not you, wrote this pull request");
+    expect(asked[1]!.approval.details).toMatchObject({ baseRef: "main", files: [{ path: "mise.toml", status: "modified" }] });
+    expect((await roundApprovals(pr, repo)).map((a) => a.approval.id)).toEqual(asked.map((a) => a.approval.id));
+
+    for (const { approval } of asked) decide(approval.id, true);
+    expect(await roundApprovals(pr, repo)).toEqual([]);
+    expect((await round()).status).toBe("succeeded");
+
+    const worktree = worktreePathFor(pr);
+    writeFileSync(join(worktree, "mise.toml"), '[env]\nA = "3"\n');
+    await git(worktree, ["commit", "-q", "-am", "agent"]);
+    const unpushed = await roundApprovals(pr, repo);
+    expect(unpushed.map((a) => a.approval.kind)).toEqual(["mise-config"]);
+    decide(unpushed[0]!.approval.id, true);
+    const ran = await round();
+    expect(ran.status).toBe("succeeded");
+    expect(ran.approval).toBeNull();
   } finally {
     process.env.PATH = path;
   }

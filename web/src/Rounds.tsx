@@ -1,4 +1,4 @@
-import type { AgentRun, AgentRunDetail, Approval, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
+import type { AgentRun, AgentRunDetail, Approval, ApprovalAsked, CommentReply, ReviewComment, RunCommit, RunEvent } from '@kaizen/server/types'
 import {
   CheckCircleFillIcon,
   ChevronRightIcon,
@@ -40,6 +40,7 @@ const SHOWN_ROUNDS = 3
  * `githubReplyOf` lets the reviewer post the agent's reply to a comment on its GitHub thread.
  * `onFollowUp` saves a pending comment on the lines of a sent one, to answer the agent's reply to it.
  * `onApproved` sends the pending comments again after the reviewer approves what stopped the latest round.
+ * `asked` lists the approvals Send found the next round needs; `onDecided` gets each decision on them.
  */
 type Props = {
   prId: number
@@ -57,11 +58,13 @@ type Props = {
   githubReplyOf: (comment: ReviewComment) => GitHubReply | undefined
   onFollowUp: (comment: ReviewComment, body: string) => Promise<void>
   onApproved: () => void
+  asked: ApprovalAsked[]
+  onDecided: (approval: Approval) => void
 }
 
 export function Rounds(props: Props) {
   const { prId, showPending, pushTarget, runs, comments, unresolvedThreads, roundOf, onDelete, onRunFinished, onReviewed } = props
-  const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved } = props
+  const { pushRefusal, onRepliedOnGitHub, githubReplyOf, onFollowUp, onApproved, asked, onDecided } = props
   const [showOlder, setShowOlder] = useState(false)
   const running = runs.some((r) => r.status === 'running')
   const tipId = tipRunId(runs)
@@ -88,6 +91,8 @@ export function Rounds(props: Props) {
           comments={pending}
           hrefOf={hrefOf}
           onDelete={onDelete}
+          asked={asked}
+          onDecided={onDecided}
         />
       )}
       {runs.map((run, i) =>
@@ -503,9 +508,12 @@ type PendingRoundProps = {
   comments: ReviewComment[]
   hrefOf: (comment: ReviewComment) => string
   onDelete: (id: number) => void
+  asked: ApprovalAsked[]
+  onDecided: (approval: Approval) => void
 }
 
-function PendingRound({ prId, number, comments, hrefOf, onDelete }: PendingRoundProps) {
+function PendingRound({ prId, number, comments, hrefOf, onDelete, asked, onDecided }: PendingRoundProps) {
+  const open = asked.filter((a) => a.approval.status === 'pending')
   return (
     <div className="round round-pending">
       <div className="round-head">
@@ -517,6 +525,16 @@ function PendingRound({ prId, number, comments, hrefOf, onDelete }: PendingRound
         )}
       </div>
       <div className="timeline">
+        {asked.map(({ approval, reason }) => (
+          <TimelineItem key={approval.id} icon={<ShieldIcon size={16} />}>
+            <ApprovalRequest
+              approval={approval}
+              reason={reason}
+              runs={open.length === 1 && open[0]!.approval.id === approval.id}
+              onDecided={onDecided}
+            />
+          </TimelineItem>
+        ))}
         {comments.map((c) => (
           <TimelineItem key={c.id} icon={<CommentIcon size={16} />}>
             <CommentBox comment={c} locationHref={hrefOf(c)} onDelete={onDelete} />
