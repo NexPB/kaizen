@@ -189,6 +189,7 @@ export function FilesChanged(props: Props) {
     return !!file && viewedDigests.has(file.digest)
   })
   useFileKeys(list, isViewed, toggleViewed)
+  useFirstUnviewed(highlighterReady && focusComment === null && focusThread === null, shown, isViewed, pick)
 
   const saveDraft = useCallback((body: string) => {
     draft.current = body
@@ -326,6 +327,25 @@ function useFileAtTop(
     for (const file of list.current.querySelectorAll<HTMLElement>('[data-file]')) observer.observe(file)
     return () => observer.disconnect()
   }, [list, files, enabled, onTop])
+}
+
+/**
+ * Once, when `enabled` and the window is still at the top, scrolls to the first file of `files` not viewed, if a file
+ * before it is viewed: a reviewer back on the PR resumes where they stopped.
+ */
+function useFirstUnviewed(
+  enabled: boolean,
+  files: FileChange[],
+  isViewed: (path: string) => boolean,
+  scrollTo: (path: string) => void,
+) {
+  const done = useRef(false)
+  useEffect(() => {
+    if (!enabled || done.current) return
+    done.current = true
+    const first = files.findIndex((f) => !isViewed(f.path))
+    if (first > 0 && window.scrollY === 0) scrollTo(files[first]!.path)
+  }, [enabled, files, isViewed, scrollTo])
 }
 
 const KEYS_HINT = 'j / k: next or previous file · n: next unviewed file · v: mark the top file viewed'
