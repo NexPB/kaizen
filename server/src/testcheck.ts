@@ -136,7 +136,9 @@ async function checkHunks(
   const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
   requireApproval(pr.id, await authorChange(cwd, pr, await headSha(cwd), base, signal));
   requireApproval(pr.id, await miseConfigChange(cwd, base, signal));
-  await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
+  // The checkout outlives its runs, so its seeded deps fall behind the clone's; a stale git dep makes Mix rewrite the
+  // dep's `.git/config`, which the sandbox forbids, or fetch it with SSH keys the sandbox cannot read.
+  await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile, refresh: ["deps", "node_modules"] }, signal);
   const env = await agentEnv(cwd, config, signal);
   const confined = await confine(config.sandbox, cwd);
   try {

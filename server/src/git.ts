@@ -152,12 +152,13 @@ const SEEDED = new Set(["deps", "_build", "node_modules"]);
 
 /**
  * Copies the gitignored `deps`, `_build` and `node_modules` paths of `clonePath`, at any depth, and with `envFile` its
- * `.env` files, into `worktreePath` where it lacks them. Paths the worktree already has are left alone.
+ * `.env` files, into `worktreePath` where it lacks them. Paths the worktree already has are left alone, except those
+ * named in `refresh`, which are replaced with the clone's copy.
  */
 export async function seedIgnored(
   clonePath: string,
   worktreePath: string,
-  { envFile }: { envFile: boolean },
+  { envFile, refresh = [] }: { envFile: boolean; refresh?: string[] },
   signal?: AbortSignal,
 ): Promise<void> {
   const seeded = envFile ? new Set([...SEEDED, ".env"]) : SEEDED;
@@ -170,7 +171,10 @@ export async function seedIgnored(
     const path = entry.replace(/\/$/, "");
     if (!seeded.has(basename(path))) continue;
     const target = join(worktreePath, path);
-    if (existsSync(target)) continue;
+    if (existsSync(target)) {
+      if (!refresh.includes(basename(path))) continue;
+      await rm(target, { recursive: true, force: true });
+    }
     await mkdir(dirname(target), { recursive: true });
     await exec(copyCommand(join(clonePath, path), target), { signal }).catch(async (e) => {
       // A partial copy left in place would pass for a full one on the next seed.

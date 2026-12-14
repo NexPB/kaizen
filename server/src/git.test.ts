@@ -74,6 +74,21 @@ test("a worktree gets the clone's ignored .env files only when asked", async () 
   expect(existsSync(join(wt, "node_modules/clone"))).toBe(false);
 });
 
+test("a worktree's paths named to refresh are replaced with the clone's, and the rest are kept", async () => {
+  const { clone, wt } = await cloneWithIgnored();
+  mkdirSync(join(wt, "phx/deps/jason"), { recursive: true });
+  writeFileSync(join(wt, "phx/deps/jason/mix.exs"), "stale");
+  mkdirSync(join(wt, "phx/_build/dev"), { recursive: true });
+  writeFileSync(join(wt, "phx/_build/dev/app"), "own build");
+
+  await seedIgnored(clone, wt, { envFile: false, refresh: ["deps", "node_modules"] });
+
+  expect(readFileSync(join(wt, "phx/deps/jason/mix.exs"), "utf8")).toBe("jason");
+  expect(readFileSync(join(wt, "node_modules/clone"), "utf8")).toBe("clone");
+  expect(existsSync(join(wt, "node_modules/own"))).toBe(false);
+  expect(readFileSync(join(wt, "phx/_build/dev/app"), "utf8")).toBe("own build");
+});
+
 test("the seed clones with APFS clonefile on macOS and a reflink where the Linux file system has one", () => {
   expect(copyCommand("/c/deps", "/w/deps", "darwin")).toEqual(["cp", "-cR", "/c/deps", "/w/deps"]);
   expect(copyCommand("/c/deps", "/w/deps", "linux")).toEqual(["cp", "-R", "--reflink=auto", "/c/deps", "/w/deps"]);
