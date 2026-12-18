@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Backs up and restores Kaizen's database.
+#   bin/kaizen-data backup [file.zip]
+#   bin/kaizen-data restore file.zip
+# Only kaizen.sqlite is kept: worktrees/, reviews/, checks/ and cache/ are checkouts and caches Kaizen rebuilds.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+data="$(cd "$root" && mkdir -p "${KAIZEN_DATA:-data}" && cd "${KAIZEN_DATA:-data}" && pwd)"
+db="$data/kaizen.sqlite"
+
+# VACUUM INTO folds the WAL into one consistent file, even while the server runs.
+snapshot() {
+  (cd "$root" && SRC="$1" DST="$2" mise exec -- bun -e '
+    import { Database } from "bun:sqlite";
+    new Database(process.env.SRC, { readonly: true }).run("VACUUM INTO ?", [process.env.DST]);
+  ')
+}
+
+case "${1:-}" in
+  backup)
+    [[ -f "$db" ]] || { echo "No database at $db" >&2; exit 1; }
+    out="$(cd "$(dirname "${2:-.}")" && pwd)/$(basename "${2:-kaizen-backup-$(date +%Y%m%d-%H%M%S).zip}")"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    snapshot "$db" "$tmp/kaizen.sqlite"
+    (cd "$tmp" && zip -q "$out" kaizen.sqlite)
+    echo "Backed up $db to $out"
+    ;;
+  restore)
+    zipfile="${2:?Usage: bin/kaizen-data restore file.zip}"
+    if lsof "$db" >/dev/null 2>&1; then
+      echo "The Kaizen server has $db open. Stop it first." >&2
+      exit 1
+    fi
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    unzip -q "$zipfile" kaizen.sqlite -d "$tmp"
+    if [[ -f "$db" ]]; then
+      aside="$data/kaizen.sqlite.before-restore-$(date +%Y%m%d-%H%M%S)"
+      snapshot "$db" "$aside"
+      echo "Kept the previous database at $aside"
+    fi
+    rm -f "$db" "$db-wal" "$db-shm"
+    mv "$tmp/kaizen.sqlite" "$db"
+    echo "Restored $zipfile to $db"
+    ;;
+  *)
+    echo "Usage: bin/kaizen-data backup [file.zip] | restore file.zip" >&2
+    exit 1
+    ;;
+esac
