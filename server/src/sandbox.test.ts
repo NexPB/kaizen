@@ -69,11 +69,12 @@ test("a command runs through srt with its own settings file and temp folder, rem
   const confined = await confine(on, "/work", ["/cache"]);
   const argv = confined.wrap(["sh", "-c", "mix test"]);
   const settings = argv[2]!;
-  const { TMPDIR } = confined.env({ HOME: "/h" });
+  const { TMPDIR, CLAUDE_CODE_TMPDIR } = confined.env({ HOME: "/h" });
 
   expect(argv).toEqual(["/opt/srt", "--settings", settings, "--", "sh", "-c", "mix test"]);
   expect(JSON.parse(readFileSync(settings, "utf8")).filesystem.allowWrite).toEqual(["/work", TMPDIR, cacheDir, "/cache"]);
   expect(existsSync(TMPDIR!)).toBe(true);
+  expect(CLAUDE_CODE_TMPDIR).toBe(TMPDIR);
 
   await confined.dispose();
   expect(existsSync(settings)).toBe(false);
@@ -151,3 +152,17 @@ test.skipIf(missing.length > 0)("a test command in srt can listen on and connect
     await exec(["rm", "-rf", work]);
   }
 }, 60_000);
+
+test("a command in the sandbox writes to its own temp folder through TMPDIR", async () => {
+  if ((await runtime.problems()).length > 0) return;
+  const cwd = mkdtempSync(join(tmpdir(), "kaizen-work-"));
+  const confined = await confine(on, cwd);
+  const env = confined.env(process.env);
+  try {
+    const out = await exec(confined.wrap(["sh", "-c", 'echo hi > "$TMPDIR/f" && printf %s "$TMPDIR"']), { cwd, env });
+    expect(out).toBe(env.TMPDIR!);
+    expect(readFileSync(join(env.TMPDIR!, "f"), "utf8")).toBe("hi\n");
+  } finally {
+    await confined.dispose();
+  }
+}, 20_000);

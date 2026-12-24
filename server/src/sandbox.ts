@@ -199,7 +199,8 @@ export async function confine(config: SandboxConfig, cwd: string, writable: stri
   await writeFile(settings, JSON.stringify(srtSettings(config, [cwd, tmp, cacheDir, ...writable])));
   return {
     wrap: (argv) => [...runtime.srt, "--settings", settings, "--", ...argv],
-    env: (env) => ({ ...env, TMPDIR: tmp }),
+    // srt gives the command `CLAUDE_CODE_TMPDIR`, else /tmp/claude, as its TMPDIR, whatever TMPDIR it was started with.
+    env: (env) => ({ ...env, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp }),
     dispose: () => rm(dir, { recursive: true, force: true }),
   };
 }
