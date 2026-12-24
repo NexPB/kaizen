@@ -144,6 +144,12 @@ export const api = {
     request<Slice>(`/slices/${id}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
   /** Opens the agent's session in a Rex tab, after stopping the agent, or shows the tab it is open in. */
   continueInTerminal: (id: number) => request<Slice>(`/slices/${id}/terminal`, { method: 'POST' }),
+  /** Sizes the terminal the slice is open in to the page; null gives it back to Rex. */
+  sizeSliceTerminal: (id: number, size: { cols: number; rows: number } | null) =>
+    request<void>(`/slices/${id}/terminal/size`, size ? { method: 'PUT', body: JSON.stringify(size) } : { method: 'DELETE' }),
+  /** Types into the terminal the slice is open in; `data` holds escape sequences for keys that are not text. */
+  typeInSlice: (id: number, data: string) =>
+    request<void>(`/slices/${id}/terminal/input`, { method: 'POST', body: JSON.stringify({ data }) }),
   /** Closes the slice's tab; its agent reports, then the checks run. */
   handBackSlice: (id: number) => request<Slice>(`/slices/${id}/hand-back`, { method: 'POST' }),
   stopSlice: (id: number) => request<void>(`/slices/${id}/stop`, { method: 'POST' }),

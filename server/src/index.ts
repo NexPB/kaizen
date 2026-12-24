@@ -51,6 +51,7 @@ import {
   fetchReviewThreads,
   followOutdated,
 } from "./github.ts";
+import { mirrorTerminal, sizeTerminal, typeInTerminal } from "./mirror.ts";
 import { readPlan } from "./plan.ts";
 import { continuePlanDraft, createPlan, discardPlanDraft, handBackPlanDraft, PlanDraftError, showPlanDraft, startPlanDraft } from "./plandraft.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
@@ -93,6 +94,8 @@ import type {
 } from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
+/** Rex closes a connection that sends it more than 1 MiB, and JSON can take 6 bytes a character. */
+const MAX_INPUT = 100_000;
 const token = writeToken(dataDir);
 
 function error(status: number, message: string): Response {
@@ -173,6 +176,17 @@ async function inWorkspace<T extends { owner: string }>(items: T[], workspace: W
   if (items.length === 0) return [];
   const login = (await fetchLogin()).toLowerCase();
   return items.filter((item) => (item.owner.toLowerCase() === login) === (workspace === "personal"));
+}
+
+async function onTerminal(sliceId: number, action: (blockId: string) => Promise<void>): Promise<Response> {
+  const slice = getSlice(sliceId);
+  if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
+  try {
+    await action(slice.terminalBlock);
+  } catch (e) {
+    return error(502, (e as Error).message);
+  }
+  return new Response(null, { status: 204 });
 }
 
 /** Reads the plans agents.json names in `workspace`; `refresh` asks GitHub first. */
@@ -759,7 +773,49 @@ const server = Bun.serve({
       POST: (req) => (stopSlice(Number(req.params.id)) ? new Response(null, { status: 204 }) : error(409, "The slice is not running")),
     },
     "/api/slices/:id/terminal": {
+      GET: async (req, server) => {
+        const slice = getSlice(Number(req.params.id));
+        if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
+        const stop = new AbortController();
+        const events = new TransformStream<string, string>(undefined, { highWaterMark: Infinity });
+        const writer = events.writable.getWriter();
+        writer.closed.catch(() => {}).finally(() => stop.abort());
+        try {
+          await mirrorTerminal(
+            slice.terminalBlock,
+            (event) => {
+              writer.write(`data: ${JSON.stringify(event)}\n\n`).catch(() => {});
+              if (event.kind === "closed") writer.close().catch(() => {});
+            },
+            stop.signal,
+          );
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+        // Bun ends a response that is quiet for 10 seconds, as a terminal often is.
+        server.timeout(req, 0);
+        return new Response(events.readable.pipeThrough(new TextEncoderStream()), {
+          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+        });
+      },
       POST: (req) => onPlanWork(() => continueInTerminal(Number(req.params.id))),
+    },
+    "/api/slices/:id/terminal/input": {
+      POST: async (req) => {
+        const { data } = (await req.json()) as { data?: unknown };
+        if (typeof data !== "string" || !data) return error(400, "Expected data");
+        if (data.length > MAX_INPUT) return error(413, `Paste at most ${MAX_INPUT.toLocaleString("en")} characters at a time`);
+        return onTerminal(Number(req.params.id), (block) => typeInTerminal(block, data));
+      },
+    },
+    "/api/slices/:id/terminal/size": {
+      PUT: async (req) => {
+        const { cols, rows } = (await req.json()) as { cols?: unknown; rows?: unknown };
+        const isSize = (value: unknown): value is number => isLine(value) && value <= 1000;
+        if (!isSize(cols) || !isSize(rows)) return error(400, "Expected cols and rows, from 1 to 1000");
+        return onTerminal(Number(req.params.id), (block) => sizeTerminal(block, { cols, rows }));
+      },
+      DELETE: (req) => onTerminal(Number(req.params.id), (block) => sizeTerminal(block, null)),
     },
     "/api/slices/:id/hand-back": {
       POST: (req) => onPlanWork(() => handBack(Number(req.params.id)), 202),

@@ -34,10 +34,12 @@ export type Crumb = { label: string; href?: string }
 export default function App() {
   const [path, query] = useHashRoute().split('?')
   const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
-  const sliceId = Number(path.match(/^#\/slices\/(\d+)$/)?.[1]) || null
+  const sliceRoute = path.match(/^#\/slices\/(\d+)(\/terminal)?$/)
+  const sliceId = sliceRoute ? Number(sliceRoute[1]) : null
   const draftId = Number(path.match(/^#\/plans\/drafts\/(\d+)$/)?.[1]) || null
   const inPlans = path === '#/plans' || sliceId !== null || draftId !== null
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
+  const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const prId = route ? Number(route[1]) : null
   const tab: Tab =
     route?.[2] === '/reviews' ? 'reviews' : route?.[2] === '/discussion' ? 'discussion' : route?.[2] ? 'files' : 'rounds'
@@ -85,12 +87,13 @@ export default function App() {
             ])}
           </nav>
         )}
+        <div className="app-header-end" ref={setHeaderEnd} />
       </header>
       <main>
         {prId !== null ? (
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
         ) : sliceId !== null ? (
-          <SliceView key={sliceId} id={sliceId} onCrumbs={setCrumbs} />
+          <SliceView key={sliceId} id={sliceId} terminalOpen={sliceRoute?.[2] !== undefined} headerEnd={headerEnd} onCrumbs={setCrumbs} />
         ) : draftId !== null ? (
           <PlanDraftView key={draftId} id={draftId} onCrumbs={setCrumbs} />
         ) : path === '#/plans' ? (

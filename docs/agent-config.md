@@ -160,7 +160,7 @@ Slices go in order, one at a time. A slice is done when its status is `done` or 
 
 The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
 
-**Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It has the same sandbox and allowed tools, but asks you where the agent on its own is refused. **Hand back** closes the tab, and the agent and the checks go on from there.
+**Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It has the same sandbox and allowed tools, but asks you where the agent on its own is refused. The slice's page shows that tab live under **Terminal**, and you can work in either: the terminal takes the size of the one you use. **Hand back** closes the tab, and the agent and the checks go on from there.
 
 ### Write a plan
 
