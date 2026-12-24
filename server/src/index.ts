@@ -49,6 +49,7 @@ import {
   fetchReviewThreads,
   followOutdated,
 } from "./github.ts";
+import { mirrorTerminal } from "./mirror.ts";
 import { readPlan } from "./plan.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
@@ -705,6 +706,31 @@ const server = Bun.serve({
       POST: (req) => (stopSlice(Number(req.params.id)) ? new Response(null, { status: 204 }) : error(409, "The slice is not running")),
     },
     "/api/slices/:id/terminal": {
+      GET: async (req, server) => {
+        const slice = getSlice(Number(req.params.id));
+        if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
+        const stop = new AbortController();
+        const events = new TransformStream<string, string>(undefined, { highWaterMark: Infinity });
+        const writer = events.writable.getWriter();
+        writer.closed.catch(() => {}).finally(() => stop.abort());
+        try {
+          await mirrorTerminal(
+            slice.terminalBlock,
+            (event) => {
+              writer.write(`data: ${JSON.stringify(event)}\n\n`).catch(() => {});
+              if (event.kind === "closed") writer.close().catch(() => {});
+            },
+            stop.signal,
+          );
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+        // Bun ends a response that is quiet for 10 seconds, as a terminal often is.
+        server.timeout(req, 0);
+        return new Response(events.readable.pipeThrough(new TextEncoderStream()), {
+          headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+        });
+      },
       POST: (req) => onSlice(() => continueInTerminal(Number(req.params.id))),
     },
     "/api/slices/:id/hand-back": {

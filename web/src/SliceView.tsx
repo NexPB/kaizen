@@ -24,6 +24,7 @@ import { Markdown } from './Markdown.tsx'
 import { askToNotify, notify } from './notify.ts'
 import { TimelineItem } from './Rounds.tsx'
 import { Steps } from './Steps.tsx'
+import { TerminalMirror } from './TerminalMirror.tsx'
 import { toast } from './toast.ts'
 
 const STATUS: Record<SliceStatus, { label: string; Icon: Icon; className: string }> = {
@@ -224,6 +225,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
       )}
       {slice.status === 'terminal' && (
         <div className="slice-reply">
+          <TerminalMirror key={slice.updatedAt} sliceId={id} />
           <p className="muted">
             The slice is open in a Rex tab, where Claude Code asks you before it runs what Kaizen would refuse. Hand back closes the
             tab; the agent then sums up the slice and the checks run.

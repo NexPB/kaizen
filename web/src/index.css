@@ -710,6 +710,7 @@ a.plan-active { font-weight: var(--base-text-weight-semibold); }
 .slice-status { display: inline-flex; align-items: center; gap: var(--base-size-4); }
 .slice-timeline { margin-bottom: var(--base-size-16); }
 .slice-summary, .slice-reply { margin-bottom: var(--base-size-16); }
+.terminal-mirror { margin-bottom: var(--base-size-8); padding: var(--base-size-8); overflow: hidden; border-radius: var(--borderRadius-medium); background: #282c34; }
 .slice-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); margin-top: var(--base-size-8); }
 .slice-actions-end { display: flex; gap: var(--base-size-8); margin-left: auto; }
