@@ -71,7 +71,7 @@ afterAll(() => {
 const PLAN = "| # | Slice | Status | PR |\n|---|---|---|---|\n| 1 | First Thing | todo | |\n| 2 | Second | todo | |\n";
 
 let count = 0;
-async function repoWithPlan(scripts: string[], check = "test -f good"): Promise<Repo & { origin: string }> {
+async function repoWithPlan(scripts: string[], check = "test -f good", files: Record<string, string> = {}): Promise<Repo & { origin: string }> {
   const name = `slices-${++count}`;
   mkdirSync(turns, { recursive: true });
   writeFileSync(join(turns, "count"), "0");
@@ -82,6 +82,7 @@ async function repoWithPlan(scripts: string[], check = "test -f good"): Promise<
   writeFileSync(join(origin, "PLAN.md"), PLAN);
   writeFileSync(join(origin, "ok.sh"), `echo checked; ${check}`);
   writeFileSync(join(origin, "tests/old.ts"), "1");
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(origin, path), text);
   await git(origin, ["add", "."]);
   await git(origin, ["commit", "-q", "-m", "base"]);
   await git(origin, ["branch", "work"]);
@@ -91,7 +92,7 @@ async function repoWithPlan(scripts: string[], check = "test -f good"): Promise<
   await git(clonePath, ["config", "user.name", "t"]);
   await git(clonePath, ["config", "user.email", "t@example.com"]);
   mkdirSync(join(process.env.XDG_CONFIG_HOME!, "kaizen"), { recursive: true });
-  const checks = { compose: join(bin, "c.yml"), steps: ["ok"], env: ["SLICE_TOKEN"] };
+  const checks = { compose: join(bin, "c.yml"), steps: ["ok"], env: ["SLICE_TOKEN"], lock: { step: "lock", manifest: "package.json", lockfile: "app.lock" } };
   const plan = { branch: "work", path: "PLAN.md", skill: "migration", tests: ["tests/"] };
   writeFileSync(agentConfigPath(), JSON.stringify({ repos: { [`o/${name}`]: { checks, plan } } }));
   return { ...saveRepo({ owner: "o", repo: name, clonePath }), origin };
@@ -160,6 +161,46 @@ test("the checks do not run on commits that change where a token can be sent", a
   expect(slice.status).toBe("failed");
   expect(slice.error).toContain("web/.npmrc, which can send SLICE_TOKEN");
   expect(slice.events.some((e) => e.kind === "check")).toBe(false);
+});
+
+const manifest = (packages: Record<string, string>) => JSON.stringify({ dependencies: packages });
+const withPackages = {
+  "package.json": manifest({ next: "^15", react: "^18" }),
+  "app.lock": "old",
+  "lock.sh": "grep -q nope package.json && { echo no such package; exit 1; }; cp package.json app.lock",
+};
+const setPackages = (packages: Record<string, string>) =>
+  `echo '${manifest(packages)}' > package.json; git commit -qam packages >&2; ${report(true)}`;
+
+test("a slice that changes packages gets its lockfile updated, committed and checked", async () => {
+  const wrong = setPackages({ nope: "^1" });
+  const right = setPackages({ react: "^19", vite: "^8" });
+  const repo = await repoWithPlan([wrong, right], "cmp package.json app.lock", withPackages);
+  const slice = await settled((await startSlice(repo, 1)).id);
+
+  expect(slice).toMatchObject({ status: "ready", error: null });
+  expect(slice.packages).toEqual([
+    { name: "next", from: "^15", to: null },
+    { name: "react", from: "^18", to: "^19" },
+    { name: "vite", from: null, to: "^8" },
+  ]);
+  expect(prompt(1)).toContain("edit package.json alone");
+  expect(prompt(2)).toContain("no such package");
+  const cwd = sliceWorktree(slice);
+  expect((await git(cwd, ["log", "-1", "--format=%s", "--name-only"])).trim()).toBe("chore: update app.lock\n\napp.lock");
+  expect((await git(cwd, ["rev-parse", "HEAD"])).trim()).toBe(slice.endSha!);
+  const steps = slice.events.filter((e) => e.kind === "check").map((e) => JSON.parse(e.text) as CheckStep);
+  expect(steps.filter((s) => s.status !== "running").map((s) => `${s.name} ${s.status}`)).toEqual(["lock failed", "lock passed", "ok passed"]);
+});
+
+test("a lockfile that is a symlink is not written through", async () => {
+  const outside = join(mkdtempSync(join(tmpdir(), "kaizen-outside-")), "f");
+  writeFileSync(outside, "mine");
+  const link = `ln -sf ${outside} app.lock; git add . >&2; ${setPackages({ vite: "^8" })}`;
+  const files = { ...withPackages, "lock.sh": "rm app.lock; echo new > app.lock" };
+  const slice = await settled((await startSlice(await repoWithPlan([link], "true", files), 1)).id);
+  expect(slice).toMatchObject({ status: "failed", error: "app.lock is a symlink or not a file" });
+  expect(readFileSync(outside, "utf8")).toBe("mine");
 });
 
 test("changes to tests that existed before are named, new tests are not", async () => {

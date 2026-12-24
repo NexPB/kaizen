@@ -109,6 +109,7 @@ With `checks`, a pull request's *Rounds* tab shows **Run checks**. It needs Dock
 | `compose` | Absolute path of a compose file. Keep it outside the repository, so that a pull request cannot change it. |
 | `steps` | Services of that file. Kaizen runs each with `docker compose run`, in this order, and stops at the first that fails. |
 | `env` | Names of environment variables the compose file gets. Agents do not get them. |
+| `lock` | Optional. Lets the slices of a [plan](#plan) change packages: see below. |
 
 The compose file gets the path of an export of the PR's head, without `.git`, as `CHECKOUT`. Kaizen removes the containers when the checks end and keeps the volumes, so use volumes for caches. After you change a Dockerfile, build its image again with `docker compose build`.
 
@@ -117,6 +118,14 @@ The sandbox does not apply to these containers. The compose file sets their limi
 - Put the steps that run the PR's code on a network with `internal: true`, which has no internet access.
 - Give a token only to a step that runs no code of the PR or its packages, for example `pnpm install --ignore-scripts --ignore-pnpmfile`.
 - Mount only `CHECKOUT` and volumes.
+
+Agents cannot install packages. With `lock`, a slice's agent edits the manifest, and Kaizen updates the lockfile before the checks:
+
+```json
+"lock": { "step": "lock", "manifest": "web/package.json", "lockfile": "web/pnpm-lock.yaml" }
+```
+
+`step` is a service of the compose file that updates the lockfile in `CHECKOUT` and runs no code of a package, for example `pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts --ignore-pnpmfile`. Kaizen commits that one file, and the slice's page lists the packages that changed.
 
 ## Plan
 

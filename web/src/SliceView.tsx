@@ -341,6 +341,17 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           <ul className="flash-list">{slice.testsChanged.map((path) => <li key={path}>{path}</li>)}</ul>
         </div>
       )}
+      {settled && slice.packages.length > 0 && (
+        <div className="flash flash-attention">
+          <AlertIcon size={16} />
+          <span className="flash-message">The slice changed packages. Check that you want each one:</span>
+          <ul className="flash-list">
+            {slice.packages.map(({ name, from, to }) => (
+              <li key={name}>{name} {from === null ? `${to} (new)` : to === null ? `${from} (removed)` : `${from} to ${to}`}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {slice.status === 'terminal' && (
         <div className="slice-reply">
           <a className="terminal-strip" href={`#/slices/${id}/terminal`} style={{ background: terminal.background, color: terminal.foreground }}>

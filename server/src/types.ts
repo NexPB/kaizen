@@ -539,9 +539,17 @@ export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"
 
 /**
  * `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted; `pr`
- * is the pull request the slice was opened as, null before that.
+ * is the pull request the slice was opened as, null before that; `packages` lists the direct dependencies it changed.
  */
-export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[]; pr: PullRequest | null };
+export type SliceDetail = Slice & {
+  events: SliceEvent[];
+  testsChanged: string[];
+  packages: PackageChange[];
+  pr: PullRequest | null;
+};
+
+/** The version ranges a manifest had and has for a package; null where it does not name it. */
+export type PackageChange = { name: string; from: string | null; to: string | null };
 
 /**
  * What a mirrored terminal does; `data` is base64 of terminal output. `screen` replaces all that came before it,

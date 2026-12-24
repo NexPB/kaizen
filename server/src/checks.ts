@@ -86,6 +86,11 @@ async function runPullRequest(pr: PullRequest, repo: Repo, config: ChecksConfig,
 /** Commit `sha` of the clone at `clonePath`; runs with the same `name` in a repo share volumes, so never overlap them. */
 export type ChecksTarget = { owner: string; repo: string; clonePath: string; name: string; sha: string };
 
+/** Returns the folder that holds the export of `target`, which stays after its steps end. */
+export function checkoutOf({ owner, repo, name }: ChecksTarget): string {
+  return resolve(dataDir, "container-checks", owner, repo, name);
+}
+
 /**
  * Runs each step of `config` in order on an export of `target`, up to the first that fails, then removes every
  * container. `onStep` gets each step as it starts and as it ends. Returns the step that failed, null when all passed.
@@ -97,7 +102,7 @@ export async function runSteps(
   signal: AbortSignal,
 ): Promise<CheckStep | null> {
   const { owner, repo, clonePath, name: runName, sha } = target;
-  const checkout = resolve(dataDir, "container-checks", owner, repo, runName);
+  const checkout = checkoutOf(target);
   const env = { ...allowedEnv(config.env), CHECKOUT: checkout };
   const project = `kaizen-${owner}-${repo}-${runName}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
   const compose = ["docker", "compose", "--progress", "quiet", "-p", project, "-f", config.compose];

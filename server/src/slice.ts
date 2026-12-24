@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { copyFile, lstat, realpath } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { agentEnv, ALLOWED_TOOLS, DISALLOWED_TOOLS, NO_PROJECT_CONFIG, openSession, runClaude } from "./agent.ts";
 import { loadAgentConfig, type AgentConfig, type PlanConfig } from "./agentconfig.ts";
-import { runSteps, TIMEOUT_MS } from "./checks.ts";
+import { checkoutOf, runSteps, TIMEOUT_MS, type ChecksTarget } from "./checks.ts";
 import {
   appendSliceEvent,
   dataDir,
@@ -22,7 +23,7 @@ import { readPlan } from "./plan.ts";
 import { canonicalUrl, parsePullRequestUrl } from "./prurl.ts";
 import { sandboxNote } from "./sandbox.ts";
 import { rex, type Terminal } from "./terminal.ts";
-import type { CheckStep, Plan, PullRequest, Repo, Slice, SliceDetail } from "./types.ts";
+import type { CheckStep, PackageChange, Plan, PullRequest, Repo, Slice, SliceDetail } from "./types.ts";
 
 const ATTEMPTS = 3;
 const FEEDBACK_LINES = 80;
@@ -186,7 +187,7 @@ export async function showSlice(id: number, refresh = false, fetchMeta = fetchPu
   const slice = publicSlice(stored);
   const known = slice.prId === null ? null : getPullRequest(slice.prId);
   const pr = known && refresh ? upsertPullRequest(known.url, known, await fetchMeta(known)) : known;
-  return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice), pr };
+  return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice), packages: await packagesChanged(slice), pr };
 }
 
 async function testsChanged(slice: Slice): Promise<string[]> {
@@ -199,6 +200,30 @@ async function testsChanged(slice: Slice): Promise<string[]> {
   const args = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=a", ...range, "--"];
   const listed = await git(repo.clonePath, [...args, ...paths.map((p) => `:(literal)${p}`)]).catch(() => "");
   return listed.split("\0").filter(Boolean);
+}
+
+async function packagesChanged(slice: Slice): Promise<PackageChange[]> {
+  if (!slice.startSha || !slice.endSha || slice.startSha === slice.endSha) return [];
+  const { config } = await loadAgentConfig(slice.owner, slice.repo);
+  const repo = getRepo(slice.owner, slice.repo);
+  const manifest = config.checks?.lock?.manifest;
+  if (!manifest || !repo) return [];
+  const packagesAt = async (sha: string) => parsePackages(await git(repo.clonePath, ["show", `${sha}:${manifest}`]).catch(() => "{}"));
+  const [from, to] = await Promise.all([packagesAt(slice.startSha), packagesAt(slice.endSha)]);
+  const names = [...new Set([...from.keys(), ...to.keys()])].sort();
+  const changes = names.map((name) => ({ name, from: from.get(name) ?? null, to: to.get(name) ?? null }));
+  return changes.filter((c) => c.from !== c.to);
+}
+
+/** Returns the version range of each direct dependency in a `package.json`; none when it is not valid. */
+function parsePackages(text: string): Map<string, string> {
+  try {
+    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(text);
+    const ranges: Record<string, unknown> = { ...devDependencies, ...optionalDependencies, ...dependencies };
+    return new Map(Object.entries(ranges).map(([name, range]) => [name, String(range)]));
+  } catch {
+    return new Map();
+  }
 }
 
 /**
@@ -333,7 +358,7 @@ async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume:
     }
     const problem = await findProblem(slice, repo, config, startSha, endSha, cwd, signal);
     if (!problem) {
-      updateSlice(id, { status: "ready", readySha: endSha });
+      updateSlice(id, { status: "ready", readySha: getSlice(id)!.endSha });
       return;
     }
     if (attempt === ATTEMPTS) {
@@ -346,7 +371,7 @@ async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume:
 
 type Problem = { title: string; prompt: string };
 
-/** Returns what the agent must fix before the slice is ready, null when its commits pass the repo's checks. */
+/** Returns what the agent must fix before the slice is ready, null when its commits, with the lockfile updated, pass the repo's checks. */
 async function findProblem(
   slice: Slice,
   repo: Repo,
@@ -368,8 +393,20 @@ async function findProblem(
   await refuseRegistryChange(repo, config.checks.env, startSha, endSha);
   const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
   const record = (step: CheckStep) => appendSliceEvent(slice.id, "check", JSON.stringify(step));
-  const failed = await runSteps({ ...repo, name: "slice", sha: endSha }, config.checks, record, limit);
-  if (!failed) return null;
+  const target = { ...repo, name: "slice", sha: endSha };
+  const { lock } = config.checks;
+  if (lock && (await changedPaths(repo, startSha, endSha, [lock.manifest, lock.lockfile])).length > 0) {
+    const failed = await runSteps(target, { ...config.checks, steps: [lock.step] }, record, limit);
+    if (failed) return checkProblem(failed);
+    await commitLockfile(target, lock.lockfile, cwd);
+    target.sha = await headSha(cwd);
+    updateSlice(slice.id, { endSha: target.sha });
+  }
+  const failed = await runSteps(target, config.checks, record, limit);
+  return failed && checkProblem(failed);
+}
+
+function checkProblem(failed: CheckStep): Problem {
   const output = failed.output!.split("\n").slice(-FEEDBACK_LINES).join("\n");
   return {
     title: `The ${failed.name} check still fails`,
@@ -382,6 +419,35 @@ async function findProblem(
       "check itself is wrong, stop with `done` false and say why.",
     ].join("\n"),
   };
+}
+
+async function changedPaths(repo: Repo, from: string, to: string, paths: string[]): Promise<string[]> {
+  const listed = await git(repo.clonePath, ["diff", "--name-only", "-z", "--no-renames", from, to, "--", ...paths.map((p) => `:(literal)${p}`)]);
+  return listed.split("\0").filter(Boolean);
+}
+
+async function commitLockfile(target: ChecksTarget, lockfile: string, cwd: string): Promise<void> {
+  const updated = await fileWithin(checkoutOf(target), lockfile);
+  if (!updated) throw new Error(`${lockfile} is not a file after its update`);
+  await copyFile(updated, (await fileWithin(cwd, lockfile)) ?? (await newFileWithin(cwd, lockfile)));
+  if (await isClean(cwd)) return;
+  await git(cwd, ["add", "--", `:(literal)${lockfile}`]);
+  await git(cwd, ["commit", "-q", "-m", `chore: update ${basename(lockfile)}`]);
+}
+
+/** Returns the path of file `path` of `root`, null when there is none; throws when a symlink of the agent's leads elsewhere. */
+async function fileWithin(root: string, path: string): Promise<string | null> {
+  const file = join(await realpath(root), path);
+  const found = await lstat(file).catch(() => null);
+  if (!found) return null;
+  if (!found.isFile() || (await realpath(file)) !== file) throw new Error(`${path} is a symlink or not a file`);
+  return file;
+}
+
+async function newFileWithin(root: string, path: string): Promise<string> {
+  const file = join(await realpath(root), path);
+  if ((await realpath(dirname(file)).catch(() => null)) !== dirname(file)) throw new Error(`${path} is not in a folder of the repository`);
+  return file;
 }
 
 const REGISTRY_CONFIG = /(?:^|\/)(?:\.npmrc|\.yarnrc(?:\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|auth\.json)$/;
@@ -465,8 +531,11 @@ export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): stri
     "Read and change files with the file tools: the shell runs git, and refuses most other commands.",
     "Commit as you go, with a message that says what changed. Pass it with `-m`, never `-F` or `-t`; for several lines,",
     "use `-m \"$(cat <<'EOF' ... EOF)\"`. Do not push or open a pull request: the reviewer does that in Kaizen.",
+    config.checks?.lock
+      ? `To add, upgrade or remove a package, edit ${config.checks.lock.manifest} alone: Kaizen then updates and commits ${config.checks.lock.lockfile}. You cannot install packages, so their files are not here to read.`
+      : "Do not install packages.",
     config.checks
-      ? `Do not install packages. When you report the slice as done, Kaizen runs these checks on your commits and sends you what fails: ${config.checks.steps.join(", ")}.`
+      ? `When you report the slice as done, Kaizen runs these checks on your commits and sends you what fails: ${config.checks.steps.join(", ")}.`
       : "State in the summary which checks you ran.",
     "",
     "Stop with `done` false when a decision is the reviewer's to make, before you build on a guess. They answer here.",

@@ -24,7 +24,10 @@ export type AgentConfig = {
  * The checks of a repo's pull requests: `steps` names services of the compose file at absolute path `compose`, in the
  * order they run, and `env` the server's variables the compose file gets, which agents do not.
  */
-export type ChecksConfig = { compose: string; steps: string[]; env: string[] };
+export type ChecksConfig = { compose: string; steps: string[]; env: string[]; lock: LockConfig | null };
+
+/** The service `step` updates `lockfile` to match `manifest`, a `package.json`; both are paths in the repository. */
+export type LockConfig = { step: string; manifest: string; lockfile: string };
 
 /**
  * The plan a repo's slices come from: the Markdown file `path` on `branch`, which each slice's branch starts from and
@@ -184,7 +187,7 @@ const SERVICE_NAME = /^[A-Za-z0-9_][\w.-]*$/;
 
 function checksOf(value: unknown, at: string, invalid: (why: string) => Error): ChecksConfig {
   if (!isObject(value)) throw invalid(`"${at}" must be an object`);
-  const { compose, steps, env = [] } = value;
+  const { compose, steps, env = [], lock = null } = value;
   if (typeof compose !== "string" || !isAbsolute(compose)) throw invalid(`"${at}.compose" must be the absolute path of a compose file`);
   if (!Array.isArray(steps) || steps.length === 0 || !steps.every((s) => typeof s === "string" && SERVICE_NAME.test(s))) {
     throw invalid(`"${at}.steps" must be an array of one or more service names`);
@@ -193,13 +196,22 @@ function checksOf(value: unknown, at: string, invalid: (why: string) => Error): 
   if (!Array.isArray(env) || !env.every((name) => typeof name === "string" && ENV_NAME.test(name))) {
     throw invalid(`"${at}.env" must be an array of environment variable names`);
   }
-  return { compose, steps, env };
+  return { compose, steps, env, lock: lock === null ? null : lockOf(lock, `${at}.lock`, invalid) };
 }
 
 // Neither a branch nor a path may read as an option or a revision range to git.
 const BRANCH = /^(?!-)(?!.*\.\.)[\w./-]+$/;
 const REPO_PATH = /^(?![-/])(?!(?:.*\/)?\.\.(?:\/|$))[^\0:]+$/;
 const SKILL = /^[\w-]+$/;
+
+function lockOf(value: unknown, at: string, invalid: (why: string) => Error): LockConfig {
+  if (!isObject(value)) throw invalid(`"${at}" must be an object`);
+  const { step, manifest, lockfile } = value;
+  if (typeof step !== "string" || !SERVICE_NAME.test(step)) throw invalid(`"${at}.step" must be a service name`);
+  if (typeof manifest !== "string" || !REPO_PATH.test(manifest)) throw invalid(`"${at}.manifest" must be a path in the repository`);
+  if (typeof lockfile !== "string" || !REPO_PATH.test(lockfile)) throw invalid(`"${at}.lockfile" must be a path in the repository`);
+  return { step, manifest, lockfile };
+}
 
 function planOf(value: unknown, at: string, invalid: (why: string) => Error): PlanConfig {
   if (!isObject(value)) throw invalid(`"${at}" must be an object`);
