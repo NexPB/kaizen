@@ -69,7 +69,7 @@ function readArg(arg: string): string {
 }
 
 /** Sums up tool calls and messages, most frequent first, e.g. "Ran 4 commands, read 2 files · 3 messages". */
-function summarize(events: RunEvent[]): string {
+export function summarize(events: RunEvent[]): string {
   const tallies = new Map<string, { label: NonNullable<Tool['tally']>; args: string[] }>()
   let other = 0
   let messages = 0

@@ -1,17 +1,13 @@
-import type { CheckStep, FileDiff, NewReviewComment, RunEvent, SliceDetail, SliceEvent, SliceStatus } from '@kaizen/server/types'
+import type { FileDiff, NewReviewComment, SliceDetail, SliceStatus } from '@kaizen/server/types'
 import {
   AlertIcon,
   CheckCircleIcon,
-  ContainerIcon,
   DotFillIcon,
   GitPullRequestDraftIcon,
-  HubotIcon,
   LinkExternalIcon,
-  PersonIcon,
   QuestionIcon,
   StopIcon,
   TerminalIcon,
-  ToolsIcon,
   TrashIcon,
   XCircleIcon,
   type Icon,
@@ -20,12 +16,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
-import { CheckStepRow } from './Checks.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { Markdown } from './Markdown.tsx'
 import { askToNotify, notify } from './notify.ts'
-import { TimelineItem } from './Rounds.tsx'
-import { Steps } from './Steps.tsx'
+import { SliceHistory, SliceStanding, stoppedByCheck } from './SliceHistory.tsx'
 import { CONNECTING, type TerminalState } from './terminal.ts'
 import { TerminalMirror } from './TerminalMirror.tsx'
 import { toast } from './toast.ts'
@@ -65,6 +59,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
   const [reply, setReply] = useState('')
   const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | null>(null)
   const [discarding, setDiscarding] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [terminal, setTerminal] = useState(CONNECTING)
   const onTerminal = useCallback((change: Partial<TerminalState>) => setTerminal((state) => ({ ...state, ...change })), [])
 
@@ -217,7 +212,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
         <LinkExternalIcon size={16} />
         {busy === 'terminal' ? 'Opening…' : 'Show in Rex'}
       </button>
-      <button className={`btn${size} btn-primary`} disabled={busy !== null} title="Close the terminal; the agent sums up the slice and the checks run" onClick={handBack}>
+      <button className={`btn${size} btn-primary`} disabled={busy !== null} title="Close the terminal; if anything changed, the agent sums up the slice and the checks run" onClick={handBack}>
         {busy === 'handback' ? 'Handing back…' : 'Hand back'}
       </button>
     </>
@@ -270,27 +265,28 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           <span>
             <span className="ref">{slice.branch}</span> into <span className="ref">{slice.baseRef}</span>
           </span>
-          {running && (
-            <span className="slice-actions-end">
-              <button className="btn btn-sm" disabled={busy !== null} title="Stop the agent and open its session in a Rex tab" onClick={inTerminal}>
-                <TerminalIcon size={16} />
-                {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
-              </button>
-              <button className="btn btn-sm" disabled={busy !== null} onClick={() => act('stop', () => api.stopSlice(id))}>
-                <StopIcon size={16} />
-                {busy === 'stop' ? 'Stopping…' : 'Stop'}
-              </button>
-            </span>
-          )}
           {slice.prId !== null && <a href={`#/prs/${slice.prId}`}>Show the pull request</a>}
+          <span className="slice-actions-end">
+            <SliceStanding slice={slice} open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
+            {running && (
+              <>
+                <button className="btn btn-sm" disabled={busy !== null} title="Stop the agent and open its session in a Rex tab" onClick={inTerminal}>
+                  <TerminalIcon size={16} />
+                  {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
+                </button>
+                <button className="btn btn-sm" disabled={busy !== null} onClick={() => act('stop', () => api.stopSlice(id))}>
+                  <StopIcon size={16} />
+                  {busy === 'stop' ? 'Stopping…' : 'Stop'}
+                </button>
+              </>
+            )}
+          </span>
         </div>
       </header>
 
-      <div className="timeline slice-timeline">
-        <Timeline events={slice.events} running={running} />
-      </div>
+      <SliceHistory slice={slice} open={historyOpen} />
 
-      {slice.error && (
+      {slice.error && !stoppedByCheck(slice) && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />
           <span className="flash-message slice-error">{slice.error}</span>
@@ -392,80 +388,4 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     </section>
     </>
   )
-}
-
-type Group =
-  | { kind: 'setup' | 'agent'; seq: number; events: SliceEvent[] }
-  | { kind: 'user'; seq: number; text: string }
-  | { kind: 'terminal'; seq: number; text: string }
-  | { kind: 'checks'; seq: number; steps: CheckStep[] }
-
-/** Joins events that follow each other into one timeline entry: setup steps, an agent's turn, or one run of the checks. */
-function toGroups(events: SliceEvent[]): Group[] {
-  const groups: Group[] = []
-  for (const event of events) {
-    const last = groups.at(-1)
-    if (event.kind === 'user' || event.kind === 'terminal') {
-      groups.push({ kind: event.kind, seq: event.seq, text: event.text })
-    } else if (event.kind === 'check') {
-      const step: CheckStep = JSON.parse(event.text)
-      if (last?.kind !== 'checks') groups.push({ kind: 'checks', seq: event.seq, steps: [step] })
-      else if (last.steps.at(-1)!.name === step.name) last.steps[last.steps.length - 1] = step
-      else last.steps.push(step)
-    } else {
-      const kind = event.kind === 'setup' ? 'setup' : 'agent'
-      if (last?.kind === kind) last.events.push(event)
-      else groups.push({ kind, seq: event.seq, events: [event] })
-    }
-  }
-  return groups
-}
-
-function Timeline({ events, running }: { events: SliceEvent[]; running: boolean }) {
-  const groups = toGroups(events)
-  return groups.map((group, i) => {
-    const live = running && i === groups.length - 1
-    if (group.kind === 'setup') {
-      return (
-        <TimelineItem key={group.seq} icon={<ToolsIcon size={16} />}>
-          <div>{live ? `${group.events.at(-1)!.text}…` : 'Kaizen prepared the worktree'}</div>
-        </TimelineItem>
-      )
-    }
-    if (group.kind === 'user') {
-      return (
-        <TimelineItem key={group.seq} icon={<PersonIcon size={16} />}>
-          <div><strong>You</strong> replied</div>
-          <div className="markdown"><Markdown>{group.text}</Markdown></div>
-        </TimelineItem>
-      )
-    }
-    if (group.kind === 'terminal') {
-      return (
-        <TimelineItem key={group.seq} icon={<TerminalIcon size={16} />}>
-          <div>{group.text}</div>
-        </TimelineItem>
-      )
-    }
-    if (group.kind === 'checks') {
-      const failed = group.steps.find((s) => s.status === 'failed')
-      const line = live ? 'Running the checks' : failed ? `The ${failed.name} check failed` : 'The checks ran'
-      return (
-        <TimelineItem key={group.seq} icon={<ContainerIcon size={16} />}>
-          <div>{line}</div>
-          <div className="steps">
-            <ol className="checks">{group.steps.map((s) => <CheckStepRow key={s.name} step={s} />)}</ol>
-          </div>
-        </TimelineItem>
-      )
-    }
-    const steps = group.events as RunEvent[]
-    const refused = new Set(steps.filter((e) => e.kind === 'refused').map((e) => e.text))
-    return (
-      <TimelineItem key={group.seq} icon={<HubotIcon size={16} />}>
-        <div><strong>Agent</strong> {live ? 'is working' : 'worked on the slice'}</div>
-        <Steps events={steps.filter((e) => e.kind !== 'refused')} refused={refused} live={live} />
-      </TimelineItem>
-    )
-  })
 }
