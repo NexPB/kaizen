@@ -49,7 +49,7 @@ import {
   fetchReviewThreads,
   followOutdated,
 } from "./github.ts";
-import { mirrorTerminal, typeInTerminal } from "./mirror.ts";
+import { mirrorTerminal, sizeTerminal, typeInTerminal } from "./mirror.ts";
 import { readPlan } from "./plan.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
@@ -163,6 +163,17 @@ async function onSlice(action: () => unknown, status = 200): Promise<Response> {
   } catch (e) {
     return error(e instanceof SliceError ? 409 : 502, (e as Error).message);
   }
+}
+
+async function onTerminal(sliceId: number, action: (blockId: string) => Promise<void>): Promise<Response> {
+  const slice = getSlice(sliceId);
+  if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
+  try {
+    await action(slice.terminalBlock);
+  } catch (e) {
+    return error(502, (e as Error).message);
+  }
+  return new Response(null, { status: 204 });
 }
 
 /** Reads the plans agents.json names in `workspace`; `refresh` asks GitHub first. */
@@ -740,15 +751,17 @@ const server = Bun.serve({
         const { data } = (await req.json()) as { data?: unknown };
         if (typeof data !== "string" || !data) return error(400, "Expected data");
         if (data.length > MAX_INPUT) return error(413, `Paste at most ${MAX_INPUT.toLocaleString("en")} characters at a time`);
-        const slice = getSlice(Number(req.params.id));
-        if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
-        try {
-          await typeInTerminal(slice.terminalBlock, data);
-        } catch (e) {
-          return error(502, (e as Error).message);
-        }
-        return new Response(null, { status: 204 });
+        return onTerminal(Number(req.params.id), (block) => typeInTerminal(block, data));
       },
+    },
+    "/api/slices/:id/terminal/size": {
+      PUT: async (req) => {
+        const { cols, rows } = (await req.json()) as { cols?: unknown; rows?: unknown };
+        const isSize = (value: unknown): value is number => isLine(value) && value <= 1000;
+        if (!isSize(cols) || !isSize(rows)) return error(400, "Expected cols and rows, from 1 to 1000");
+        return onTerminal(Number(req.params.id), (block) => sizeTerminal(block, { cols, rows }));
+      },
+      DELETE: (req) => onTerminal(Number(req.params.id), (block) => sizeTerminal(block, null)),
     },
     "/api/slices/:id/hand-back": {
       POST: (req) => onSlice(() => handBack(Number(req.params.id)), 202),

@@ -2,6 +2,7 @@ import type { TerminalEvent } from '@kaizen/server/types'
 import type { Terminal } from '@xterm/xterm'
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api.ts'
+import { BACKGROUND, FOREGROUND, type TerminalState } from './terminal.ts'
 import { toast } from './toast.ts'
 
 const MAX_FONT_SIZE = 13
@@ -9,8 +10,6 @@ const ANSI = [
   'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
   'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite',
 ] as const
-const BACKGROUND = '#282c34'
-const FOREGROUND = '#ffffff'
 
 const toBytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
 
@@ -52,10 +51,17 @@ function typist(sliceId: number) {
   }
 }
 
-/** The Rex terminal a slice is open in, live, at the size it has in Rex; typing in it types in Rex. */
-export function TerminalMirror({ sliceId }: { sliceId: number }) {
+/**
+ * The Rex terminal a slice is open in, live; typing in it types in Rex. While `open`, it has the keyboard and Rex's
+ * terminal takes the size of this one; otherwise it keeps following out of sight.
+ */
+export function TerminalMirror({ sliceId, open, onState }: {
+  sliceId: number
+  open: boolean
+  onState: (change: Partial<TerminalState>) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'connecting' | 'live' | 'closed' | 'failed'>('connecting')
+  const [view, setView] = useState<{ show: () => void; hide: () => void } | null>(null)
 
   useEffect(() => {
     let current = true
@@ -63,10 +69,9 @@ export function TerminalMirror({ sliceId }: { sliceId: number }) {
     async function start(element: HTMLDivElement) {
       const [{ Terminal }] = await Promise.all([import('@xterm/xterm'), import('@xterm/xterm/css/xterm.css')])
       if (!current) return
-      const fontFamily = getComputedStyle(element).getPropertyValue('--fontStack-monospace')
       const terminal = new Terminal({
         disableStdin: true,
-        fontFamily,
+        fontFamily: getComputedStyle(element).getPropertyValue('--fontStack-monospace'),
         fontSize: MAX_FONT_SIZE,
         scrollback: 10_000,
         theme: { background: BACKGROUND, foreground: FOREGROUND },
@@ -86,76 +91,125 @@ export function TerminalMirror({ sliceId }: { sliceId: number }) {
       })
       terminal.open(element)
 
+      const screen = element.querySelector<HTMLElement>('.xterm-screen')!
+      const cell = { width: screen.offsetWidth / terminal.cols, height: screen.offsetHeight / terminal.rows }
+      let live = false
+      let shown = false
+      let claimed = ''
+
+      // Rex sizes the terminal to its own tab when that is used; it then shrinks to fit here until this one is used again.
       const fit = () => {
-        const screen = element.querySelector<HTMLElement>('.xterm-screen')
-        if (!screen?.offsetWidth || !element.clientWidth) return
-        const widthPerPixel = screen.offsetWidth / terminal.options.fontSize!
-        const fontSize = Math.min(MAX_FONT_SIZE, Math.floor((element.clientWidth / widthPerPixel) * 4) / 4)
+        const scale = Math.min(1, element.clientWidth / (terminal.cols * cell.width), element.clientHeight / (terminal.rows * cell.height))
+        const fontSize = Math.floor(MAX_FONT_SIZE * scale * 4) / 4
         if (fontSize !== terminal.options.fontSize) terminal.options.fontSize = fontSize
       }
-      const observer = new ResizeObserver(fit)
+      const claim = () => {
+        if (!live || !shown) return
+        const size = { cols: Math.floor(element.clientWidth / cell.width), rows: Math.floor(element.clientHeight / cell.height) }
+        if (claimed === `${size.cols}x${size.rows}`) return
+        claimed = `${size.cols}x${size.rows}`
+        api.sizeSliceTerminal(sliceId, size).catch((e: Error) => {
+          claimed = ''
+          toast(e.message)
+        })
+      }
+      const claimAgain = () => {
+        claimed = ''
+        claim()
+      }
+      let settling: ReturnType<typeof setTimeout>
+      const observer = new ResizeObserver(() => {
+        fit()
+        clearTimeout(settling)
+        settling = setTimeout(claim, 150)
+      })
       observer.observe(element)
+      addEventListener('focus', claimAgain)
+      // Before xterm.js, which stops the events it handles.
+      element.addEventListener('pointerdown', claim, true)
+      element.addEventListener('keydown', claim, true)
 
       const source = new EventSource(`/api/slices/${sliceId}/terminal`)
+      source.onopen = () => {
+        live = false
+        claimed = ''
+      }
       source.onmessage = ({ data }) => {
         const event = JSON.parse(data) as TerminalEvent
         if (event.kind === 'output') terminal.write(toBytes(event.data))
         if (event.kind === 'screen') {
-          terminal.reset()
+          // Escape c resets the terminal in the same paint that fills it again.
+          terminal.write('\x1bc')
           terminal.write(toBytes(event.data))
           terminal.options.disableStdin = false
-          setState('live')
+          if (!live) {
+            live = true
+            onState({ connection: 'live' })
+            claim()
+          }
         }
         if (event.kind === 'resize') {
           // Output written before the resize is parsed at the old size.
           terminal.write('', () => {
             terminal.resize(event.cols, event.rows)
-            requestAnimationFrame(fit)
+            fit()
           })
+          if (claimed !== `${event.cols}x${event.rows}`) claimed = ''
         }
         if (event.kind === 'theme') {
           const background = event.background ?? BACKGROUND
+          const foreground = event.foreground ?? FOREGROUND
           const colors = Object.fromEntries(event.palette.filter(([i]) => i < 16).map(([i, color]) => [ANSI[i], color]))
-          terminal.options.theme = {
-            ...colors,
-            background,
-            foreground: event.foreground ?? FOREGROUND,
-            cursor: event.cursor ?? undefined,
-          }
-          element.parentElement!.style.background = background
+          terminal.options.theme = { ...colors, background, foreground, cursor: event.cursor ?? undefined }
+          onState({ background, foreground })
         }
+        if (event.kind === 'status') onState({ program: event })
         if (event.kind === 'closed') {
           source.close()
+          live = false
           terminal.options.disableStdin = true
-          setState('closed')
+          onState({ connection: 'closed' })
         }
       }
       // The browser reconnects by itself unless the server answered with an error.
       source.onerror = () => {
-        if (source.readyState === EventSource.CLOSED) setState('failed')
+        live = false
+        if (source.readyState === EventSource.CLOSED) onState({ connection: 'failed' })
       }
+      setView({
+        show: () => {
+          shown = true
+          terminal.focus()
+          claim()
+        },
+        hide: () => {
+          shown = false
+          if (live && claimed) api.sizeSliceTerminal(sliceId, null).catch(() => {})
+          claimed = ''
+        },
+      })
       stop = () => {
         source.close()
         observer.disconnect()
+        clearTimeout(settling)
+        removeEventListener('focus', claimAgain)
         terminal.dispose()
       }
     }
     start(box.current!).catch(() => {
-      if (current) setState('failed')
+      if (current) onState({ connection: 'failed' })
     })
     return () => {
       current = false
       stop()
     }
-  }, [sliceId])
+  }, [sliceId, onState])
 
-  return (
-    <>
-      <div className="terminal-mirror" hidden={state === 'failed'} aria-busy={state === 'connecting'}>
-        <div ref={box} role="region" aria-label="The slice's terminal" />
-      </div>
-      {state === 'closed' && <p className="muted">The terminal closed. Show in Rex opens it again.</p>}
-      {state === 'failed' && <p className="muted">Kaizen cannot show the terminal here. Show in Rex brings it to the front there.</p>}
-    </>
-  )
+  useEffect(() => {
+    if (!view || !open) return
+    view.show()
+    return view.hide
+  }, [view, open])
+
+  return <div ref={box} className="slice-terminal-screen" role="region" aria-label="The slice's terminal" />
 }

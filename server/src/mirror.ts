@@ -12,11 +12,24 @@ const TIMEOUT_MS = 10_000;
 const SCREEN_ATTEMPTS = 5;
 
 type Reply = { type: string; id?: string; payload?: unknown; error?: { message: string } };
+type SessionEvent = { payload: { type: string; payload: { event?: { type: string; payload: { block_id?: string; name?: string } } } } };
+type StatusRecord = { state: string; kind?: string; msg?: string };
+type Mirror = {
+  type: (data: string) => Promise<unknown>;
+  claim: (size: Size) => Promise<unknown>;
+  release: () => Promise<unknown>;
+};
 type Size = { cols: number; rows: number };
 
 const links = new Map<string, string>();
-/** Types into a terminal over the connection of each mirror it has. */
-const typists = new Map<string, Set<(data: string) => Promise<unknown>>>();
+/** The open mirrors of each terminal. */
+const mirrors = new Map<string, Set<Mirror>>();
+
+function mirrorOf(blockId: string): Mirror {
+  const [mirror] = mirrors.get(blockId) ?? [];
+  if (!mirror) throw new Error("The terminal is not connected");
+  return mirror;
+}
 
 /** A path to `socket` without spaces: Bun looks a percent-encoded `ws+unix:` path up as it is written. */
 function linkTo(socket: string): string {
@@ -37,13 +50,20 @@ async function rexJson<T>(...args: string[]): Promise<T> {
  * Rejects when no mirror of the terminal is open.
  */
 export async function typeInTerminal(blockId: string, data: string): Promise<void> {
-  const [type] = typists.get(blockId) ?? [];
-  if (!type) throw new Error("The terminal is not connected");
-  await type(data);
+  await mirrorOf(blockId).type(data);
 }
 
 /**
- * Streams the Rex terminal `blockId` to `emit` without taking its size or focus, until `signal` aborts or the
+ * Gives the mirrored terminal `blockId` the size `size` in place of the one it has in Rex, or with null gives it back
+ * to Rex, as closing the mirror does. Rejects when no mirror of the terminal is open.
+ */
+export async function sizeTerminal(blockId: string, size: Size | null): Promise<void> {
+  const mirror = mirrorOf(blockId);
+  await (size ? mirror.claim(size) : mirror.release());
+}
+
+/**
+ * Streams the Rex terminal `blockId` to `emit` without taking its size or focus (`sizeTerminal` does), until `signal` aborts or the
  * terminal closes, which emits `closed`. Resolves once the terminal's screen is emitted.
  * Rejects when Rex or the terminal cannot be reached.
  */
@@ -73,14 +93,24 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
     signal.removeEventListener("abort", abort);
     for (const ws of sockets) ws.close(1000);
     for (const answer of waiting.values()) answer({ type: "response", error: { message: "the terminal closed" } });
-    const others = typists.get(blockId);
-    others?.delete(type);
-    if (others?.size === 0) typists.delete(blockId);
+    const others = mirrors.get(blockId);
+    others?.delete(mirror);
+    if (others?.size === 0) mirrors.delete(blockId);
     if (error) reject(error);
     else resolve();
   };
   const abort = () => end();
-  const type = (data: string) => callTerminal("write", { data });
+  let theme: Record<string, unknown> | null = null;
+  const mirror: Mirror = {
+    type: (data) => callTerminal("write", { data }),
+    claim: async ({ cols, rows }) => {
+      // A terminal takes its owner's colors too, so it keeps the ones it has.
+      if (theme) await callTerminal("set_theme", theme);
+      await callTerminal("resize", { columns: cols, rows });
+      await call("session.own_block", { block_ids: [blockId] });
+    },
+    release: () => call("session.disown_block", { block_ids: [blockId] }),
+  };
   const timer = setTimeout(() => end(new Error("Rex did not answer in time")), TIMEOUT_MS);
   const lost = () => {
     if (over) return;
@@ -122,21 +152,35 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
   }
 
   let mirroring = false;
+  let reading = false;
   let outputWhileReading = false;
   // The screen holds the output before it. Output that arrives during the read may or may not be in it, so read again.
   async function showScreen() {
+    if (reading) {
+      outputWhileReading = true;
+      return;
+    }
+    reading = true;
+    mirroring = false;
     let screen = "";
     for (let attempt = 0; attempt < SCREEN_ATTEMPTS; attempt++) {
       outputWhileReading = false;
       screen = await readScreen();
       if (!outputWhileReading) break;
     }
+    reading = false;
     if (over) return;
     emit({ kind: "screen", data: Buffer.from(screen).toString("base64") });
     mirroring = true;
-    typists.set(blockId, (typists.get(blockId) ?? new Set()).add(type));
+    mirrors.set(blockId, (mirrors.get(blockId) ?? new Set()).add(mirror));
     clearTimeout(timer);
     resolve();
+  }
+
+  async function showStatus() {
+    const { records } = await callTerminal<{ records: StatusRecord[] }>("program_status", {});
+    const record = records[0];
+    if (record && !over) emit({ kind: "status", state: record.state, waitsFor: record.kind ?? null, message: record.msg ?? null });
   }
 
   function output(bytes: Buffer) {
@@ -169,6 +213,8 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
       pending = pending.subarray(stop + 2);
       if (message.type === "resize") emit({ kind: "resize", cols: message.cols, rows: message.rows });
       if (message.type === "theme") {
+        const { type: _, ...colors } = message;
+        theme = colors;
         const color = (name: string) => (typeof message[name] === "string" ? `#${message[name].replace("#", "")}` : null);
         const palette = ((message.palette as string[] | null | undefined) ?? []).map((entry) => {
           const [index, value] = entry.split("=") as [string, string];
@@ -178,7 +224,12 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
       }
       if (!pastSnapshot) {
         pastSnapshot = true;
-        showScreen().catch(end);
+        showScreen()
+          .then(() => showStatus().catch(() => {}))
+          .catch(end);
+      } else if (message.type === "resize") {
+        // xterm.js wraps lines again in its own way, so the screen comes from Rex.
+        showScreen().catch(lost);
       }
     }
   }
@@ -207,6 +258,11 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
   control.onmessage = ({ data }) => {
     const message = JSON.parse(data as string) as Reply;
     if (message.type === "welcome") openStream().catch(end);
+    if (message.type === "event") {
+      const { event } = (message as unknown as SessionEvent).payload.payload;
+      const changed = event?.type === "block_event" && event.payload.block_id === blockId && event.payload.name === "program_status_changed";
+      if (changed) showStatus().catch(() => {});
+    }
     if (message.type !== "response") return;
     waiting.get(message.id!)?.(message);
     waiting.delete(message.id!);

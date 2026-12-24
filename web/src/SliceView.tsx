@@ -6,6 +6,7 @@ import {
   DotFillIcon,
   GitPullRequestDraftIcon,
   HubotIcon,
+  LinkExternalIcon,
   PersonIcon,
   QuestionIcon,
   StopIcon,
@@ -16,6 +17,7 @@ import {
   type Icon,
 } from '@primer/octicons-react'
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import { CheckStepRow } from './Checks.tsx'
@@ -24,6 +26,7 @@ import { Markdown } from './Markdown.tsx'
 import { askToNotify, notify } from './notify.ts'
 import { TimelineItem } from './Rounds.tsx'
 import { Steps } from './Steps.tsx'
+import { CONNECTING, type TerminalState } from './terminal.ts'
 import { TerminalMirror } from './TerminalMirror.tsx'
 import { toast } from './toast.ts'
 
@@ -39,14 +42,31 @@ const STATUS: Record<SliceStatus, { label: string; Icon: Icon; className: string
 
 const noop = async () => {}
 
+function programLine({ connection, program }: TerminalState): string {
+  if (connection === 'closed') return 'The terminal closed'
+  if (connection === 'failed') return 'Kaizen cannot show the terminal'
+  if (program?.state === 'blocked') return program.waitsFor === 'permission' ? 'Claude Code needs your permission' : 'Claude Code waits for your answer'
+  if (program?.state === 'working') return 'Claude Code is working'
+  return program ? 'Claude Code waits for your next message' : 'Claude Code is open in the terminal'
+}
+
 /** A slice an agent works on before it has a pull request: its log, its changes, and what the reviewer can do next. */
-export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Crumb[]) => void }) {
+export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
+  id: number
+  /** Shows the terminal over the page while the slice is open in one. */
+  terminalOpen: boolean
+  /** The end of the app header, for the slice's own controls. */
+  headerEnd: HTMLElement | null
+  onCrumbs: (crumbs: Crumb[]) => void
+}) {
   const [slice, setSlice] = useState<SliceDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<{ sha: string; list: FileDiff[] } | null>(null)
   const [reply, setReply] = useState('')
   const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | null>(null)
   const [discarding, setDiscarding] = useState(false)
+  const [terminal, setTerminal] = useState(CONNECTING)
+  const onTerminal = useCallback((change: Partial<TerminalState>) => setTerminal((state) => ({ ...state, ...change })), [])
 
   const load = useCallback(() => api.getSlice(id).then(setSlice, (e: Error) => setError(e.message)), [id])
   useEffect(() => {
@@ -76,6 +96,21 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
       clearTimeout(timer)
     }
   }, [id, running])
+
+  const inTerminalNow = slice?.status === 'terminal'
+  const open = inTerminalNow && terminalOpen
+  useEffect(() => {
+    if (!inTerminalNow) return
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.code !== 'Backquote') return
+      event.preventDefault()
+      event.stopPropagation()
+      location.hash = open ? `#/slices/${id}` : `#/slices/${id}/terminal`
+    }
+    // Before xterm.js, which would type it.
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [id, inTerminalNow, open])
 
   const { repo, name, number } = slice ?? {}
   useEffect(() => {
@@ -124,14 +159,27 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
       setReply('')
       await load()
     })
-  const inTerminal = () => act('terminal', () => api.continueInTerminal(id).then(load))
+  const inTerminal = () =>
+    act('terminal', async () => {
+      setTerminal(CONNECTING)
+      await api.continueInTerminal(id)
+      await load()
+      location.hash = `#/slices/${id}/terminal`
+    })
+  const showInRex = () =>
+    act('terminal', async () => {
+      if (open) await api.sizeSliceTerminal(id, null).catch(noop)
+      await api.continueInTerminal(id)
+      await load()
+    })
   const handBack = () =>
     act('handback', async () => {
       askToNotify()
       await api.handBackSlice(id)
       await load()
+      if (terminalOpen) location.replace(`#/slices/${id}`)
     })
-  const open = () =>
+  const openPullRequest = () =>
     act('open', async () => {
       const pr = await api.openSlicePullRequest(id)
       location.hash = `#/prs/${pr.id}`
@@ -163,9 +211,53 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
   )
 
   const { label, Icon: StatusIcon, className } = STATUS[slice.status]
+  const terminalActions = (size: string) => (
+    <>
+      <button className={`btn${size}`} disabled={busy !== null} title="Bring the terminal's Rex tab to the front" onClick={showInRex}>
+        <LinkExternalIcon size={16} />
+        {busy === 'terminal' ? 'Opening…' : 'Show in Rex'}
+      </button>
+      <button className={`btn${size} btn-primary`} disabled={busy !== null} title="Close the terminal; the agent sums up the slice and the checks run" onClick={handBack}>
+        {busy === 'handback' ? 'Handing back…' : 'Hand back'}
+      </button>
+    </>
+  )
+  const lost = terminal.connection === 'closed' || terminal.connection === 'failed'
   const settled = slice.status === 'asking' || slice.status === 'ready' || slice.status === 'failed'
   return (
-    <section>
+    <>
+    {inTerminalNow && headerEnd && createPortal(
+      <>
+        {open && terminalActions(' btn-sm')}
+        <nav className="segments" aria-label="Slice view">
+          <a href={`#/slices/${id}`} aria-current={open ? undefined : 'page'} title="Ctrl+` switches">Slice</a>
+          <a
+            href={`#/slices/${id}/terminal`}
+            aria-current={open ? 'page' : undefined}
+            title="Ctrl+` switches"
+            style={open ? { background: terminal.background, color: terminal.foreground } : undefined}
+          >
+            <TerminalIcon size={16} />
+            Terminal
+          </a>
+        </nav>
+      </>,
+      headerEnd,
+    )}
+    {inTerminalNow && (
+      <div className="slice-terminal" inert={!open} style={{ background: terminal.background, color: terminal.foreground }}>
+        <TerminalMirror key={slice.updatedAt} sliceId={id} open={open} onState={onTerminal} />
+        {lost && (
+          <div className="slice-terminal-lost" role="status">
+            <p>{programLine(terminal)}.</p>
+            <button className="btn" disabled={busy !== null} onClick={inTerminal}>
+              {busy === 'terminal' ? 'Opening…' : 'Open it again'}
+            </button>
+          </div>
+        )}
+      </div>
+    )}
+    <section inert={open}>
       <header className="pr-header">
         <h1 className="pr-title">
           {slice.name} <span className="pr-number">Slice {slice.number}</span>
@@ -225,21 +317,20 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
       )}
       {slice.status === 'terminal' && (
         <div className="slice-reply">
-          <TerminalMirror key={slice.updatedAt} sliceId={id} />
-          <p className="muted">
-            Claude Code asks you before it runs what Kaizen would refuse. Click the terminal to type, or work in its Rex tab. Hand
-            back closes the tab; the agent then sums up the slice and the checks run.
-          </p>
+          <a className="terminal-strip" href={`#/slices/${id}/terminal`} style={{ background: terminal.background, color: terminal.foreground }}>
+            <span className="terminal-strip-text" role="status">
+              <strong>{programLine(terminal)}</strong>
+              {!lost && terminal.program?.message && <code>{terminal.program.message}</code>}
+            </span>
+            <span className="terminal-strip-go">
+              <TerminalIcon size={16} />
+              Go to the terminal
+            </span>
+          </a>
           <div className="slice-actions">
             {discardButtons}
             <span className="slice-actions-end">
-              <button className="btn" disabled={busy !== null} onClick={inTerminal}>
-                <TerminalIcon size={16} />
-                {busy === 'terminal' ? 'Opening…' : 'Show in Rex'}
-              </button>
-              <button className="btn btn-primary" disabled={busy !== null} onClick={handBack}>
-                {busy === 'handback' ? 'Handing back…' : 'Hand back'}
-              </button>
+              {terminalActions('')}
             </span>
           </div>
         </div>
@@ -275,7 +366,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
                   className={`btn${slice.status === 'ready' ? ' btn-primary' : ''}`}
                   disabled={busy !== null}
                   title={`Push ${slice.branch} and open a draft pull request`}
-                  onClick={open}
+                  onClick={openPullRequest}
                 >
                   {busy === 'open' ? 'Opening…' : 'Open draft pull request'}
                 </button>
@@ -299,6 +390,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
         />
       )}
     </section>
+    </>
   )
 }
 

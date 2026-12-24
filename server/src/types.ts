@@ -511,11 +511,14 @@ export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[]
 /**
  * What a mirrored terminal does; `data` is base64 of terminal output. `screen` replaces all that came before it,
  * scrollback included. A `theme` color is `#rrggbb`, or null for the built-in one, and `palette` pairs an index with one.
+ * `status` is what the program last reported about itself: `blocked` waits for the reviewer, for a `permission`, a
+ * `question` or `auth`.
  */
 export type TerminalEvent =
   | { kind: "screen" | "output"; data: string }
   | { kind: "resize"; cols: number; rows: number }
   | { kind: "theme"; foreground: string | null; background: string | null; cursor: string | null; palette: [number, string][] }
+  | { kind: "status"; state: string; waitsFor: string | null; message: string | null }
   | { kind: "closed" };
 
 /** The checks agents.json names for the PR's repo, in containers. */

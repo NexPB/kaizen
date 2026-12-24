@@ -201,6 +201,9 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 - **Mobile header:** the crumbs stay on one line; beside crumbs the sections show only their icons, and long crumbs truncate with an ellipsis.
 - **Tabs:** GitHub underline nav: 48px items, a hover wash, a semibold label and a coral underline on the current tab, a counter on each.
 
+### Slice terminal
+While a slice is open in a terminal, the app header's right end holds a two-part switch, Slice and Terminal; Ctrl+` flips it. Terminal fills everything under the header, in the colours the terminal has in Rex, which are the one exception to the light theme and to Primer's palette. The switch's current part takes the terminal's colours too, with Show in Rex and Hand back beside it. Escape belongs to the program and closes nothing. The slice page shows what the program waits for as a strip in the same colours, which leads back in.
+
 ### Diff
 GitHub's Files changed view: collapsible file boxes with a sticky muted header (chevron, +/− diffstat, path, status label), a hunk row in accent wash, two line-number gutters, and a `+`/`−` marker column. Hovering a row shows GitHub's blue add-comment button over the marker; clicking either gutter also opens the composer. Comment threads open inline under their line, capped at 760px.
 

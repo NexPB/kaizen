@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { mirrorTerminal, typeInTerminal } from "./mirror.ts";
+import { mirrorTerminal, sizeTerminal, typeInTerminal } from "./mirror.ts";
 import type { TerminalEvent } from "./types.ts";
 
 type Link = { path: string };
@@ -15,7 +15,7 @@ mkdirSync(dir);
 const socket = join(dir, "server.sock");
 const message = (body: object, nonce = NONCE) => `\x1b_rex1;${nonce};${JSON.stringify(body)}\x1b\\`;
 const resize = message({ type: "resize", cols: 80, rows: 24 });
-const fake = { reject: false, screens: [] as string[], onRead: () => {}, data: null as ServerWebSocket<Link> | null, open: 0, typed: [] as unknown[] };
+const fake = { reject: false, screens: [] as string[], onRead: () => {}, data: null as ServerWebSocket<Link> | null, open: 0, typed: [] as unknown[], calls: [] as [string, unknown][], records: [] as object[], control: null as ServerWebSocket<Link> | null };
 const send = (text: string) => fake.data!.send(Buffer.from(text));
 
 const rex = Bun.serve<Link>({
@@ -42,7 +42,10 @@ const rex = Bun.serve<Link>({
       }
       const { type, id, method, payload: args } = JSON.parse(raw as string);
       if (type === "hello") return void ws.send(JSON.stringify({ type: "welcome" }));
+      fake.control = ws;
+      fake.calls.push([method, args]);
       let payload = {};
+      if (method === "com.superlogical.terminal.program_status") payload = { records: fake.records };
       if (method === "com.superlogical.terminal.write") fake.typed.push(args);
       if (method === "data.connect") payload = { ticket: Buffer.alloc(16).toString("base64url") };
       if (method === "com.superlogical.terminal.format") {
@@ -67,7 +70,7 @@ afterAll(() => {
   rex.stop(true);
 });
 beforeEach(() => {
-  Object.assign(fake, { reject: false, screens: [], onRead: () => {}, data: null, typed: [] });
+  Object.assign(fake, { reject: false, screens: [], onRead: () => {}, data: null, typed: [], calls: [], records: [] });
 });
 
 const text = (event: TerminalEvent) => ("data" in event ? `${event.kind}: ${Buffer.from(event.data, "base64")}` : event.kind);
@@ -114,6 +117,44 @@ test("a terminal that closes ends the mirror", async () => {
   expect(events.at(-1)).toEqual({ kind: "closed" });
   await until(() => fake.open === 0);
   expect(fake.open).toBe(0);
+});
+
+test("sizing keeps the terminal's colors, and a new size shows the screen again", async () => {
+  const events: TerminalEvent[] = [];
+  const stop = new AbortController();
+  await mirrorTerminal("block:1", (e) => events.push(e), stop.signal);
+  send(message({ type: "theme", background: "#16110d" }));
+  await until(() => events.at(-1)?.kind === "theme");
+
+  fake.calls = [];
+  await sizeTerminal("block:1", { cols: 100, rows: 30 });
+  const block = { session_id: "session:1", block_id: "block:1" };
+  expect(fake.calls).toEqual([
+    ["com.superlogical.terminal.set_theme", { ...block, args: { background: "#16110d" } }],
+    ["com.superlogical.terminal.resize", { ...block, args: { columns: 100, rows: 30 } }],
+    ["session.own_block", { session_id: "session:1", block_ids: ["block:1"] }],
+  ]);
+
+  fake.screens = ["wrapped again"];
+  send(message({ type: "resize", cols: 100, rows: 30 }));
+  await until(() => events.at(-1)?.kind === "screen");
+  expect(events.slice(-2).map(text)).toEqual(["resize", "screen: wrapped again"]);
+
+  await sizeTerminal("block:1", null);
+  expect(fake.calls.at(-1)).toEqual(["session.disown_block", { session_id: "session:1", block_ids: ["block:1"] }]);
+  stop.abort();
+});
+
+test("a mirror tells what the program waits for", async () => {
+  const events: TerminalEvent[] = [];
+  const stop = new AbortController();
+  await mirrorTerminal("block:1", (e) => events.push(e), stop.signal);
+  fake.records = [{ state: "blocked", kind: "question", msg: "answer: Tea?" }];
+  const changed = { type: "block_event", payload: { block_id: "block:1", name: "program_status_changed" } };
+  fake.control!.send(JSON.stringify({ type: "event", payload: { type: "session_event", payload: { event: changed } } }));
+  await until(() => events.at(-1)?.kind === "status");
+  expect(events.at(-1)).toEqual({ kind: "status", state: "blocked", waitsFor: "question", message: "answer: Tea?" });
+  stop.abort();
 });
 
 test("typing reaches the terminal while any mirror of it is open", async () => {

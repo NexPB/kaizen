@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  --app-header-height: 65px;
   /* With classic scrollbars, a short page would otherwise sit wider than a long one. */
   scrollbar-gutter: stable;
 }
@@ -45,6 +46,20 @@ code, .mono { font-family: var(--fontStack-monospace); }
   background: var(--bgColor-muted);
   border-bottom: var(--borderWidth-thin) solid var(--borderColor-muted);
 }
+.app-header-end { display: flex; flex-shrink: 0; align-items: center; gap: var(--base-size-8); margin-left: auto; }
+.app-header-end:empty { display: none; }
+.segments { display: inline-flex; padding: var(--base-size-2); background: var(--bgColor-neutral-muted); border-radius: var(--borderRadius-medium); }
+.segments a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-6);
+  height: var(--base-size-28);
+  padding: 0 var(--base-size-12);
+  color: var(--fgColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+.segments a:hover { text-decoration: none; }
+.segments a[aria-current] { font-weight: var(--base-text-weight-semibold); background: var(--bgColor-default); }
 .app-mark { display: inline-flex; flex-shrink: 0; color: var(--fgColor-default); border-radius: 50%; }
 .app-mark:hover { color: var(--fgColor-muted); }
 .app-nav { display: flex; flex-shrink: 0; gap: var(--base-size-4); }
@@ -710,8 +725,37 @@ a.plan-active { font-weight: var(--base-text-weight-semibold); }
 .slice-status { display: inline-flex; align-items: center; gap: var(--base-size-4); }
 .slice-timeline { margin-bottom: var(--base-size-16); }
 .slice-summary, .slice-reply { margin-bottom: var(--base-size-16); }
-.terminal-mirror { margin-bottom: var(--base-size-8); padding: var(--base-size-8); overflow: hidden; border-radius: var(--borderRadius-medium); background: #282c34; }
-.terminal-mirror:focus-within { outline: var(--focus-outline); }
+.slice-terminal {
+  position: fixed;
+  z-index: 10;
+  inset: var(--app-header-height) 0 0;
+  padding: var(--base-size-24) max(var(--base-size-24), calc((100vw - 1216px) / 2)) var(--base-size-20);
+  transition: opacity 160ms, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Out of sight but laid out, so the terminal knows its size before it shows. */
+.slice-terminal[inert] { visibility: hidden; opacity: 0; transform: translateY(var(--base-size-24)); transition: none; }
+.slice-terminal-screen { height: 100%; overflow: hidden; }
+.slice-terminal-lost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--base-size-16);
+  background: inherit;
+}
+/* The page behind does not scroll, and its scrollbar's strip would be light. */
+html:has(.slice-terminal:not([inert])) { overflow: hidden; scrollbar-gutter: auto; }
+@media (prefers-reduced-motion: reduce) { .slice-terminal { transition: none; } }
+
+.terminal-strip { display: flex; align-items: center; gap: var(--base-size-16); padding: var(--base-size-16); border-radius: var(--borderRadius-medium); }
+.terminal-strip:hover { text-decoration: none; }
+.terminal-strip:hover .terminal-strip-go { text-decoration: underline; text-underline-offset: 0.2em; }
+.terminal-strip-text { display: flex; flex: 1; flex-direction: column; gap: var(--base-size-4); min-width: 0; }
+.terminal-strip-text strong { font-weight: var(--base-text-weight-semibold); }
+.terminal-strip-text code { font-size: var(--text-body-size-small); overflow-wrap: anywhere; }
+.terminal-strip-go { display: inline-flex; flex-shrink: 0; align-items: center; gap: var(--base-size-8); font-weight: var(--base-text-weight-medium); }
 .slice-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); margin-top: var(--base-size-8); }
 .slice-actions-end { display: flex; gap: var(--base-size-8); margin-left: auto; }
@@ -1209,6 +1253,8 @@ main:has(.files-side) {
 .composer-actions { display: flex; justify-content: flex-end; gap: var(--base-size-8); margin-top: var(--base-size-8); }
 
 @media (max-width: 768px) {
+  :root { --app-header-height: 57px; }
+  .app-header-end .btn { display: none; }
   .app-header { padding: var(--base-size-12) var(--base-size-16); }
   main { padding: var(--base-size-16) var(--base-size-16) var(--base-size-32); }
   .pr-title { font-size: var(--text-title-size-medium); }
