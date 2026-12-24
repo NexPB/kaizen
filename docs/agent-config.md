@@ -122,6 +122,8 @@ The sandbox does not apply to these containers. The compose file sets their limi
 
 With `plan`, *Plans* in the top bar lists the plan's slices, where **Start slice** gives the next one to an agent.
 
+**New plan** writes a plan and this entry for you: see [Write a plan](#write-a-plan). To use a plan you already have, add the entry yourself.
+
 ```json
 {
   "repos": {
@@ -159,3 +161,15 @@ Slices go in order, one at a time. A slice is done when its status is `done` or 
 The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
 
 **Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It has the same sandbox and allowed tools, but asks you where the agent on its own is refused. **Hand back** closes the tab, and the agent and the checks go on from there.
+
+### Write a plan
+
+**New plan** on *Plans* asks for a repository with a local clone, a new branch and a goal. Kaizen creates the branch from the default branch and opens a Claude Code session in a tab of the Rex session that runs Kaizen, with the same sandbox and allowed tools as a slice. There you write these files with the agent, for a branch `me/checkout`:
+
+- `docs/plans/checkout/PLAN.md`: the slices. Its line `Tests that guard the work:` gives the entry's `tests`, as path prefixes in backticks.
+- `docs/plans/checkout/NOTES.md`: decisions and findings.
+- `.claude/skills/checkout/SKILL.md`: the skill that agents follow on each slice. Kaizen writes it whole.
+
+**Hand back** closes the tab and shows the committed plan, its slices and what keeps it from being created. **Create plan** pushes the branch and adds the entry to `agents.json`; nothing leaves your machine before that. It keeps the file's other keys, but may change its layout.
+
+A repository has one plan at a time: a new one can start when every slice of the current one is done, and its entry replaces the old one. Kaizen does not write the compose file for [checks](#checks).

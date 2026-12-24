@@ -33,6 +33,8 @@ import type {
   RunOutcome,
   RunStatus,
   Side,
+  PlanDraft,
+  PlanDraftStatus,
   Slice,
   SliceEvent,
   SliceStatus,
@@ -347,6 +349,23 @@ db.run(`
   WHERE status = 'running'
 `);
 
+// A plan being written in Claude session `session_id`, before agents.json names it.
+db.run(`
+  CREATE TABLE IF NOT EXISTS plan_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL COLLATE NOCASE,
+    repo TEXT NOT NULL COLLATE NOCASE,
+    base_ref TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    terminal_block TEXT,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
   UPDATE agent_runs
@@ -537,6 +556,13 @@ export function getRepo(owner: string, repo: string): Repo | null {
     )
     .get(owner, repo);
   return row ? { owner, repo, clonePath: row.clone_path, testCommand: row.test_command } : null;
+}
+
+/** Lists the repos that have a clone, by name. */
+export function listRepos(): Repo[] {
+  return db
+    .query<Repo, []>("SELECT owner, repo, clone_path AS clonePath, test_command AS testCommand FROM repos ORDER BY owner, repo")
+    .all();
 }
 
 /** Sets the repo's clone path and keeps its test command. */
@@ -1323,4 +1349,46 @@ export function listSliceEvents(id: number): SliceEvent[] {
   return db
     .query<SliceEvent, [number]>("SELECT seq, kind, text, at FROM slice_events WHERE slice_id = ? ORDER BY seq")
     .all(id);
+}
+
+/** `terminalBlock` is the Rex block the draft was last opened in, null before the first. */
+export type StoredPlanDraft = PlanDraft & { sessionId: string; terminalBlock: string | null };
+
+const PLAN_DRAFT_COLUMNS = `id, owner, repo, base_ref AS baseRef, branch, goal, session_id AS sessionId, status,
+  terminal_block AS terminalBlock, started_at AS startedAt, updated_at AS updatedAt`;
+
+/** Records a new plan draft, or returns null while the repo has one that is not created or discarded. */
+export const insertPlanDraft = db.transaction(
+  (draft: Pick<StoredPlanDraft, "owner" | "repo" | "baseRef" | "branch" | "goal" | "sessionId">): StoredPlanDraft | null => {
+    const same = (d: PlanDraft) => `${d.owner}/${d.repo}`.toLowerCase() === `${draft.owner}/${draft.repo}`.toLowerCase();
+    if (listOpenPlanDrafts().some(same)) return null;
+    const { id } = db
+      .query<{ id: number }, string[]>(
+        `INSERT INTO plan_drafts (owner, repo, base_ref, branch, goal, session_id, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'terminal') RETURNING id`,
+      )
+      .get(draft.owner, draft.repo, draft.baseRef, draft.branch, draft.goal, draft.sessionId)!;
+    return getPlanDraft(id);
+  },
+);
+
+export function getPlanDraft(id: number): StoredPlanDraft | null {
+  return db.query<StoredPlanDraft, [number]>(`SELECT ${PLAN_DRAFT_COLUMNS} FROM plan_drafts WHERE id = ?`).get(id);
+}
+
+/** Lists the plan drafts of every repo that are not created or discarded, oldest first. */
+export function listOpenPlanDrafts(): PlanDraft[] {
+  return db
+    .query<StoredPlanDraft, []>(`SELECT ${PLAN_DRAFT_COLUMNS} FROM plan_drafts WHERE status IN ('terminal', 'review') ORDER BY id`)
+    .all()
+    .map(({ sessionId: _, terminalBlock: __, ...draft }) => draft);
+}
+
+export function updatePlanDraft(id: number, change: { status: PlanDraftStatus; terminalBlock?: string }): void {
+  const next = { ...getPlanDraft(id)!, ...change };
+  db.run("UPDATE plan_drafts SET status = ?, terminal_block = ?, updated_at = datetime('now') WHERE id = ?", [
+    next.status,
+    next.terminalBlock,
+    id,
+  ]);
 }

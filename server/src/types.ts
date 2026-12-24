@@ -472,6 +472,38 @@ export type Plan = {
   error: string | null;
 };
 
+/** A repo's `plan` in agents.json. */
+export type PlanEntry = { branch: string; path: string; skill: string | null; tests: string[] };
+
+/** `terminal`: the reviewer writes it with an agent. `review`: handed back. `created`: pushed and in agents.json. */
+export type PlanDraftStatus = "terminal" | "review" | "created" | "discarded";
+
+/** A plan that is written on `branch`, made from `baseRef`, and not pushed before it is created. */
+export type PlanDraft = {
+  id: number;
+  owner: string;
+  repo: string;
+  baseRef: string;
+  branch: string;
+  goal: string;
+  status: PlanDraftStatus;
+  startedAt: string;
+  updatedAt: string;
+};
+
+/**
+ * The draft as commit `sha` holds it: the plan, its notes and its skill, in that order and as far as committed, the rows
+ * of the plan's table, and the entry agents.json gets.
+ * `problems` says what keeps it from being created.
+ */
+export type PlanDraftDetail = PlanDraft & {
+  sha: string | null;
+  files: { path: string; text: string }[];
+  rows: PlanRow[];
+  problems: string[];
+  entry: PlanEntry | null;
+};
+
 /**
  * `asking`: the agent stopped with a question. `ready`: the work is committed and passed the checks. `failed`: it
  * stopped before that. `terminal`: the reviewer works with the agent in a terminal. `opened`: `prId` is its pull

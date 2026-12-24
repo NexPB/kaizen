@@ -18,7 +18,9 @@ import {
   getRunDetail,
   insertComment,
   listComments,
+  listOpenPlanDrafts,
   listPullRequests,
+  listRepos,
   listRuns,
   listViewed,
   listUnseenDiscussions,
@@ -50,6 +52,7 @@ import {
   followOutdated,
 } from "./github.ts";
 import { readPlan } from "./plan.ts";
+import { continuePlanDraft, createPlan, discardPlanDraft, handBackPlanDraft, PlanDraftError, showPlanDraft, startPlanDraft } from "./plandraft.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
   approveAndPush,
@@ -125,6 +128,9 @@ function parseNewComment(input: unknown): NewReviewComment | null {
   return { path, side, line, startSide, startLine: startLine as number | null, body: body.trim(), githubThreadId };
 }
 
+// Bun closes a request that is silent for 10 seconds, and mise may install tools first.
+const SETUP_SECONDS = 255;
+
 const FULL_SHA = /^[0-9a-f]{40}$/;
 
 function expandHome(path: string): string {
@@ -154,20 +160,24 @@ async function review(action: () => Promise<unknown>): Promise<Response> {
   }
 }
 
-async function onSlice(action: () => unknown, status = 200): Promise<Response> {
+async function onPlanWork(action: () => unknown, status = 200): Promise<Response> {
   try {
     return Response.json((await action()) ?? null, { status });
   } catch (e) {
-    return error(e instanceof SliceError ? 409 : 502, (e as Error).message);
+    return error(e instanceof SliceError || e instanceof PlanDraftError ? 409 : 502, (e as Error).message);
   }
+}
+
+/** Keeps those of `items` whose repo is the signed-in user's own, or in the work workspace those that are not. */
+async function inWorkspace<T extends { owner: string }>(items: T[], workspace: Workspace): Promise<T[]> {
+  if (items.length === 0) return [];
+  const login = (await fetchLogin()).toLowerCase();
+  return items.filter((item) => (item.owner.toLowerCase() === login) === (workspace === "personal"));
 }
 
 /** Reads the plans agents.json names in `workspace`; `refresh` asks GitHub first. */
 async function listPlans(workspace: Workspace, refresh: boolean): Promise<Plan[]> {
-  const repos = await reposWithPlan();
-  if (repos.length === 0) return [];
-  const login = (await fetchLogin()).toLowerCase();
-  const scoped = repos.filter((r) => (r.owner.toLowerCase() === login) === (workspace === "personal"));
+  const scoped = await inWorkspace(await reposWithPlan(), workspace);
   return Promise.all(
     scoped.map(async ({ owner, repo }) => {
       const failed = (why: string): Plan => {
@@ -652,8 +662,52 @@ const server = Bun.serve({
         const params = new URL(req.url).searchParams;
         const workspace = params.get("workspace");
         if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
-        return onSlice(() => listPlans(workspace, params.has("refresh")));
+        return onPlanWork(() => listPlans(workspace, params.has("refresh")));
       },
+    },
+    "/api/plan-drafts": {
+      GET: async (req) => {
+        const workspace = new URL(req.url).searchParams.get("workspace");
+        if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        return onPlanWork(() => inWorkspace(listOpenPlanDrafts(), workspace));
+      },
+      POST: async (req) => {
+        const { owner, repo, branch, goal } = (await req.json()) as Record<string, unknown>;
+        if (typeof owner !== "string" || typeof repo !== "string" || !isRepoName(owner, repo)) return badRepoName();
+        if (typeof branch !== "string" || !branch.trim()) return error(400, "Expected a branch");
+        if (typeof goal !== "string" || !goal.trim()) return error(400, "Expected a goal");
+        const clone = getRepo(owner, repo);
+        if (!clone) return error(409, `Set a local clone for ${owner}/${repo} first`);
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => startPlanDraft(clone, branch.trim(), goal.trim()), 201);
+      },
+    },
+    "/api/plan-drafts/:id": {
+      GET: async (req) => {
+        const draft = await showPlanDraft(Number(req.params.id)).catch((e: Error) => e);
+        if (draft instanceof Error) return error(502, draft.message);
+        return draft ? Response.json(draft) : error(404, "Plan draft not found");
+      },
+    },
+    "/api/plan-drafts/:id/terminal": {
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => continuePlanDraft(Number(req.params.id)));
+      },
+    },
+    "/api/plan-drafts/:id/hand-back": {
+      POST: (req) => onPlanWork(() => handBackPlanDraft(Number(req.params.id))),
+    },
+    "/api/plan-drafts/:id/create": {
+      POST: async (req) => {
+        const { sha } = (await req.json()) as { sha?: unknown };
+        if (typeof sha !== "string" || !FULL_SHA.test(sha)) return error(400, "Expected the sha of the reviewed commit");
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => createPlan(Number(req.params.id), sha), 201);
+      },
+    },
+    "/api/plan-drafts/:id/discard": {
+      POST: (req) => onPlanWork(() => discardPlanDraft(Number(req.params.id))),
     },
     "/api/slices": {
       POST: async (req) => {
@@ -662,7 +716,7 @@ const server = Bun.serve({
         if (!isLine(number)) return error(400, "Expected a slice number");
         const clone = getRepo(owner, repo);
         if (!clone) return error(409, `Set a local clone for ${owner}/${repo} first`);
-        return onSlice(() => startSlice(clone, number), 202);
+        return onPlanWork(() => startSlice(clone, number), 202);
       },
     },
     "/api/slices/:id": {
@@ -677,14 +731,14 @@ const server = Bun.serve({
         const slice = getSlice(Number(req.params.id));
         const repo = slice && getRepo(slice.owner, slice.repo);
         if (!repo || !slice.startSha || !slice.endSha) return error(404, "The slice has no commits yet");
-        return onSlice(async () => parseUnifiedDiff(await diffRange(repo.clonePath, slice.startSha!, slice.endSha!)));
+        return onPlanWork(async () => parseUnifiedDiff(await diffRange(repo.clonePath, slice.startSha!, slice.endSha!)));
       },
     },
     "/api/slices/:id/reply": {
       POST: async (req) => {
         const { body } = (await req.json()) as { body?: unknown };
         if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
-        return onSlice(() => replyToSlice(Number(req.params.id), body.trim()), 202);
+        return onPlanWork(() => replyToSlice(Number(req.params.id), body.trim()), 202);
       },
     },
     "/api/slices/:id/editor": {
@@ -705,16 +759,16 @@ const server = Bun.serve({
       POST: (req) => (stopSlice(Number(req.params.id)) ? new Response(null, { status: 204 }) : error(409, "The slice is not running")),
     },
     "/api/slices/:id/terminal": {
-      POST: (req) => onSlice(() => continueInTerminal(Number(req.params.id))),
+      POST: (req) => onPlanWork(() => continueInTerminal(Number(req.params.id))),
     },
     "/api/slices/:id/hand-back": {
-      POST: (req) => onSlice(() => handBack(Number(req.params.id)), 202),
+      POST: (req) => onPlanWork(() => handBack(Number(req.params.id)), 202),
     },
     "/api/slices/:id/open": {
-      POST: (req) => onSlice(() => openSlicePullRequest(Number(req.params.id)), 201),
+      POST: (req) => onPlanWork(() => openSlicePullRequest(Number(req.params.id)), 201),
     },
     "/api/slices/:id/discard": {
-      POST: (req) => onSlice(() => discardSlice(Number(req.params.id))),
+      POST: (req) => onPlanWork(() => discardSlice(Number(req.params.id))),
     },
     "/api/approvals/:id/approve": {
       POST: (req) => decideRoute(Number(req.params.id), true),
@@ -724,6 +778,13 @@ const server = Bun.serve({
     },
     "/api/approvals/:id/trust": {
       POST: (req) => trustRoute(Number(req.params.id)),
+    },
+    "/api/repos": {
+      GET: async (req) => {
+        const workspace = new URL(req.url).searchParams.get("workspace");
+        if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        return onPlanWork(() => inWorkspace(listRepos(), workspace));
+      },
     },
     "/api/repos/:owner/:repo": {
       GET: (req) => {

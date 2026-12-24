@@ -1,6 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import type { PlanEntry } from "./types.ts";
 
 type Servers = Record<string, Record<string, unknown>>;
 
@@ -30,7 +31,7 @@ export type ChecksConfig = { compose: string; steps: string[]; env: string[] };
  * its PR merges into. `skill` names the skill of `branch` that agents follow; `tests` lists the path prefixes of the
  * tests that guard the work, whose changes the reviewer is told of.
  */
-export type PlanConfig = { branch: string; path: string; skill: string | null; tests: string[] };
+export type PlanConfig = PlanEntry;
 
 /** `allowedDomains` adds to the hosts the sandbox lets through by default. */
 export type SandboxConfig = { enabled: boolean; allowedDomains: string[] };
@@ -210,6 +211,37 @@ function planOf(value: unknown, at: string, invalid: (why: string) => Error): Pl
     throw invalid(`"${at}.tests" must be an array of paths in the repository`);
   }
   return { branch, path, skill, tests };
+}
+
+/** Returns `value` as a repo's `plan`; throws when it is not in that shape. */
+export function parsePlanConfig(value: unknown): PlanConfig {
+  return planOf(value, "plan", (why) => new Error(why));
+}
+
+/**
+ * Sets the `plan` of `owner/repo` in the config at `path` and keeps every other key; creates the file when it is missing.
+ * Throws when `plan` or the file is not valid.
+ */
+export async function setPlanConfig(owner: string, repo: string, plan: PlanConfig, path = agentConfigPath()): Promise<void> {
+  parsePlanConfig(plan);
+  await loadAgentConfig(owner, repo, path);
+  const missing = (e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  };
+  // A rename onto a symlink, as dotfile managers make, would replace the link.
+  const target = (await realpath(path).catch(missing)) ?? path;
+  const text = await readFile(target, "utf8").catch(missing);
+  const mode = text === null ? 0o600 : (await stat(target)).mode & 0o777;
+  const root = JSON.parse(text ?? "{}") as { repos?: Record<string, Record<string, unknown>> };
+  const repos = root.repos ?? {};
+  const key = Object.keys(repos).find((name) => name.toLowerCase() === `${owner}/${repo}`.toLowerCase()) ?? `${owner}/${repo}`;
+  const next = { ...root, repos: { ...repos, [key]: { ...repos[key], plan } } };
+  const indent = text?.match(/^[{]\r?\n([ \t]+)/)?.[1] ?? "  ";
+  await mkdir(dirname(target), { recursive: true });
+  const temporary = `${target}.${crypto.randomUUID()}`;
+  await writeFile(temporary, `${JSON.stringify(next, null, indent)}\n`, { mode });
+  await rename(temporary, target);
 }
 
 /** Returns the `owner/repo` keys of the config at `path` that have a `plan`; none when the file is missing. */

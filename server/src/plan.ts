@@ -72,9 +72,10 @@ export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean)
   const { owner, repo: name, clonePath } = repo;
   const plan = { owner, repo: name, branch: config.branch, url: `https://github.com/${owner}/${name}/blob/${config.branch}/${config.path}` };
   const ref = baseRefOf(config.branch);
-  const main = await defaultRef(clonePath);
+  const base = await defaultBranch(clonePath);
+  const main = base && baseRefOf(base);
   if (refresh) {
-    const branches = [config.branch, ...(main ? [main.replace("refs/remotes/origin/", "")] : [])];
+    const branches = [config.branch, ...(base ? [base] : [])];
     await Promise.all(branches.map((branch) => fetchBase(clonePath, branch)));
   }
   const text = await git(clonePath, ["show", `${ref}:${config.path}`]).catch(() => null);
@@ -83,7 +84,8 @@ export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean)
     return { ...plan, items: [], next: null, blocker: null, behind: null, error };
   }
   const rows = parsePlan(text);
-  const slices = listSlices(owner, name);
+  // The slices of an earlier plan have numbers of their own.
+  const slices = listSlices(owner, name).filter((s) => s.baseRef === config.branch);
   const sliceUrls = slices.flatMap((s) => (s.prId === null ? [] : getPullRequest(s.prId)!.url));
   const rowUrls = rows.filter((r) => r.status !== "done").flatMap((r) => r.prUrl ?? []);
   const urls = [...new Set([...rowUrls, ...sliceUrls])];
@@ -104,9 +106,10 @@ export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean)
   return { ...plan, items, ...nextSlice(items), behind: main === null ? null : await behindOf(clonePath, ref, main), error: null };
 }
 
-/** The remote-tracking ref of the clone's default branch, null when the clone does not record one. */
-async function defaultRef(clonePath: string): Promise<string | null> {
-  return git(clonePath, ["symbolic-ref", "refs/remotes/origin/HEAD"]).then((ref) => ref.trim(), () => null);
+/** Returns the name of origin's default branch, null when the clone does not record one. */
+export async function defaultBranch(clonePath: string): Promise<string | null> {
+  const ref = await git(clonePath, ["symbolic-ref", "refs/remotes/origin/HEAD"]).catch(() => null);
+  return ref && ref.trim().replace("refs/remotes/origin/", "");
 }
 
 async function behindOf(clonePath: string, ref: string, main: string): Promise<number | null> {
