@@ -330,6 +330,8 @@ db.run(`
   )
 `);
 
+addColumn("slices", "terminal_block", "TEXT");
+
 db.run(`
   CREATE TABLE IF NOT EXISTS slice_events (
     slice_id INTEGER NOT NULL REFERENCES slices (id) ON DELETE CASCADE,
@@ -1250,11 +1252,12 @@ export function appendDiscussionEvent(discussionId: number, kind: DiscussionEven
   );
 }
 
-type StoredSlice = Slice & { sessionId: string };
+/** `terminalBlock` is the Rex block the slice was last opened in. */
+type StoredSlice = Slice & { sessionId: string; terminalBlock: string | null };
 
 const SLICE_COLUMNS = `id, owner, repo, number, name, base_ref AS baseRef, branch, session_id AS sessionId, status,
   start_sha AS startSha, end_sha AS endSha, title, summary, error, pr_id AS prId, started_at AS startedAt,
-  updated_at AS updatedAt`;
+  updated_at AS updatedAt, terminal_block AS terminalBlock`;
 
 /** Records a new running slice, or returns null while the repo has one that is not opened or discarded. */
 export const insertSlice = db.transaction(
@@ -1288,23 +1291,23 @@ export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
   const slices = db
     .query<StoredSlice, [string]>(
       `SELECT ${SLICE_COLUMNS} FROM slices
-       WHERE status IN ('asking', 'ready', 'failed') AND coalesce(error, '') <> ? ORDER BY updated_at, id`,
+       WHERE status IN ('asking', 'ready', 'failed', 'terminal') AND coalesce(error, '') <> ? ORDER BY updated_at, id`,
     )
     .all(STOPPED_SLICE);
   const personal = (s: Slice) => s.owner.toLowerCase() === login.toLowerCase();
-  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, ...slice }) => slice);
+  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, terminalBlock: __, ...slice }) => slice);
 }
 
 /** Sets the given fields of slice `id`; the others keep their value. */
 export function updateSlice(
   id: number,
-  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> & { status?: SliceStatus },
+  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> & { status?: SliceStatus; terminalBlock?: string },
 ): void {
   const next = { ...getSlice(id)!, ...change };
   db.run(
     `UPDATE slices SET status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
-       updated_at = datetime('now') WHERE id = ?`,
-    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, id],
+       terminal_block = ?, updated_at = datetime('now') WHERE id = ?`,
+    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, id],
   );
 }
 

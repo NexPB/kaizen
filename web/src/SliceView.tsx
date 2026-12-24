@@ -9,6 +9,7 @@ import {
   PersonIcon,
   QuestionIcon,
   StopIcon,
+  TerminalIcon,
   ToolsIcon,
   TrashIcon,
   XCircleIcon,
@@ -30,6 +31,7 @@ const STATUS: Record<SliceStatus, { label: string; Icon: Icon; className: string
   asking: { label: 'Waiting for your answer', Icon: QuestionIcon, className: 'icon-attention' },
   ready: { label: 'Ready for your review', Icon: CheckCircleIcon, className: 'icon-success' },
   failed: { label: 'Stopped', Icon: XCircleIcon, className: 'icon-danger' },
+  terminal: { label: 'With you in a terminal', Icon: TerminalIcon, className: 'icon-attention' },
   opened: { label: 'Pull request opened', Icon: GitPullRequestDraftIcon, className: 'icon-muted' },
   discarded: { label: 'Discarded', Icon: TrashIcon, className: 'icon-muted' },
 }
@@ -42,7 +44,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<{ sha: string; list: FileDiff[] } | null>(null)
   const [reply, setReply] = useState('')
-  const [busy, setBusy] = useState<'reply' | 'open' | 'discard' | 'stop' | null>(null)
+  const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | null>(null)
   const [discarding, setDiscarding] = useState(false)
 
   const load = useCallback(() => api.getSlice(id).then(setSlice, (e: Error) => setError(e.message)), [id])
@@ -121,6 +123,13 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
       setReply('')
       await load()
     })
+  const inTerminal = () => act('terminal', () => api.continueInTerminal(id).then(load))
+  const handBack = () =>
+    act('handback', async () => {
+      askToNotify()
+      await api.handBackSlice(id)
+      await load()
+    })
   const open = () =>
     act('open', async () => {
       const pr = await api.openSlicePullRequest(id)
@@ -140,6 +149,18 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
     toast('Added to your reply to the agent', 'attention')
   }
 
+  const discardButtons = discarding ? (
+    <>
+      <span>Discard the slice and its commits?</span>
+      <button className="btn" disabled={busy !== null} onClick={() => setDiscarding(false)}>Cancel</button>
+      <button className="btn btn-danger" disabled={busy !== null} onClick={discard} autoFocus>
+        {busy === 'discard' ? 'Discarding…' : 'Discard slice'}
+      </button>
+    </>
+  ) : (
+    <button className="btn btn-danger" disabled={busy !== null} onClick={() => setDiscarding(true)}>Discard</button>
+  )
+
   const { label, Icon: StatusIcon, className } = STATUS[slice.status]
   const settled = slice.status === 'asking' || slice.status === 'ready' || slice.status === 'failed'
   return (
@@ -157,10 +178,16 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
             <span className="ref">{slice.branch}</span> into <span className="ref">{slice.baseRef}</span>
           </span>
           {running && (
-            <button className="btn btn-sm round-stop" disabled={busy !== null} onClick={() => act('stop', () => api.stopSlice(id))}>
-              <StopIcon size={16} />
-              {busy === 'stop' ? 'Stopping…' : 'Stop'}
-            </button>
+            <span className="slice-actions-end">
+              <button className="btn btn-sm" disabled={busy !== null} title="Stop the agent and open its session in a Rex tab" onClick={inTerminal}>
+                <TerminalIcon size={16} />
+                {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
+              </button>
+              <button className="btn btn-sm" disabled={busy !== null} onClick={() => act('stop', () => api.stopSlice(id))}>
+                <StopIcon size={16} />
+                {busy === 'stop' ? 'Stopping…' : 'Stop'}
+              </button>
+            </span>
           )}
           {slice.prId !== null && <a href={`#/prs/${slice.prId}`}>Show the pull request</a>}
         </div>
@@ -176,7 +203,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
           <span className="flash-message slice-error">{slice.error}</span>
         </p>
       )}
-      {!running && slice.summary && (
+      {!running && slice.status !== 'terminal' && slice.summary && (
         <article className="comment comment-agent slice-summary">
           <header className="comment-header">
             <div className="comment-meta">
@@ -195,6 +222,26 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
           <ul className="flash-list">{slice.testsChanged.map((path) => <li key={path}>{path}</li>)}</ul>
         </div>
       )}
+      {slice.status === 'terminal' && (
+        <div className="slice-reply">
+          <p className="muted">
+            The slice is open in a Rex tab, where Claude Code asks you before it runs what Kaizen would refuse. Hand back closes the
+            tab; the agent then sums up the slice and the checks run.
+          </p>
+          <div className="slice-actions">
+            {discardButtons}
+            <span className="slice-actions-end">
+              <button className="btn" disabled={busy !== null} onClick={inTerminal}>
+                <TerminalIcon size={16} />
+                {busy === 'terminal' ? 'Opening…' : 'Show terminal'}
+              </button>
+              <button className="btn btn-primary" disabled={busy !== null} onClick={handBack}>
+                {busy === 'handback' ? 'Handing back…' : 'Hand back'}
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
       {settled && (
         <div className="slice-reply">
           <textarea
@@ -208,18 +255,12 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
             }}
           />
           <div className="slice-actions">
-            {discarding ? (
-              <>
-                <span>Discard the slice and its commits?</span>
-                <button className="btn" disabled={busy !== null} onClick={() => setDiscarding(false)}>Cancel</button>
-                <button className="btn btn-danger" disabled={busy !== null} onClick={discard} autoFocus>
-                  {busy === 'discard' ? 'Discarding…' : 'Discard slice'}
-                </button>
-              </>
-            ) : (
-              <button className="btn btn-danger" disabled={busy !== null} onClick={() => setDiscarding(true)}>Discard</button>
-            )}
+            {discardButtons}
             <span className="slice-actions-end">
+              <button className="btn" disabled={busy !== null} title="Open the agent's session in a Rex tab" onClick={inTerminal}>
+                <TerminalIcon size={16} />
+                {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
+              </button>
               <button
                 className={`btn${slice.status === 'asking' ? ' btn-primary' : ''}`}
                 disabled={busy !== null || !reply.trim()}
@@ -262,6 +303,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
 type Group =
   | { kind: 'setup' | 'agent'; seq: number; events: SliceEvent[] }
   | { kind: 'user'; seq: number; text: string }
+  | { kind: 'terminal'; seq: number; text: string }
   | { kind: 'checks'; seq: number; steps: CheckStep[] }
 
 /** Joins events that follow each other into one timeline entry: setup steps, an agent's turn, or one run of the checks. */
@@ -269,8 +311,8 @@ function toGroups(events: SliceEvent[]): Group[] {
   const groups: Group[] = []
   for (const event of events) {
     const last = groups.at(-1)
-    if (event.kind === 'user') {
-      groups.push({ kind: 'user', seq: event.seq, text: event.text })
+    if (event.kind === 'user' || event.kind === 'terminal') {
+      groups.push({ kind: event.kind, seq: event.seq, text: event.text })
     } else if (event.kind === 'check') {
       const step: CheckStep = JSON.parse(event.text)
       if (last?.kind !== 'checks') groups.push({ kind: 'checks', seq: event.seq, steps: [step] })
@@ -301,6 +343,13 @@ function Timeline({ events, running }: { events: SliceEvent[]; running: boolean 
         <TimelineItem key={group.seq} icon={<PersonIcon size={16} />}>
           <div><strong>You</strong> replied</div>
           <div className="markdown"><Markdown>{group.text}</Markdown></div>
+        </TimelineItem>
+      )
+    }
+    if (group.kind === 'terminal') {
+      return (
+        <TimelineItem key={group.seq} icon={<TerminalIcon size={16} />}>
+          <div>{group.text}</div>
         </TimelineItem>
       )
     }

@@ -28,6 +28,7 @@ const SLICE_REASONS: Partial<Record<SliceStatus, string>> = {
   asking: 'The agent asks for your answer',
   ready: 'Ready for your review',
   failed: 'Stopped before it was ready',
+  terminal: 'With you in a terminal',
 }
 
 export function sliceReason(slice: Slice): string {

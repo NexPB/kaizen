@@ -124,6 +124,10 @@ export const api = {
   /** Sends `body` to the slice's agent, which works on after this returns. */
   replyToSlice: (id: number, body: string) =>
     request<Slice>(`/slices/${id}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
+  /** Opens the agent's session in a Rex tab, after stopping the agent, or shows the tab it is open in. */
+  continueInTerminal: (id: number) => request<Slice>(`/slices/${id}/terminal`, { method: 'POST' }),
+  /** Closes the slice's tab; its agent reports, then the checks run. */
+  handBackSlice: (id: number) => request<Slice>(`/slices/${id}/hand-back`, { method: 'POST' }),
   stopSlice: (id: number) => request<void>(`/slices/${id}/stop`, { method: 'POST' }),
   /** Pushes the slice's branch and opens a draft pull request on GitHub. */
   openSlicePullRequest: (id: number) => request<PullRequest>(`/slices/${id}/open`, { method: 'POST' }),

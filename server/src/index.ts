@@ -61,7 +61,9 @@ import {
   ReviewError,
 } from "./review.ts";
 import {
+  continueInTerminal,
   discardSlice,
+  handBack,
   openSlicePullRequest,
   replyToSlice,
   showSlice,
@@ -701,6 +703,12 @@ const server = Bun.serve({
     },
     "/api/slices/:id/stop": {
       POST: (req) => (stopSlice(Number(req.params.id)) ? new Response(null, { status: 204 }) : error(409, "The slice is not running")),
+    },
+    "/api/slices/:id/terminal": {
+      POST: (req) => onSlice(() => continueInTerminal(Number(req.params.id))),
+    },
+    "/api/slices/:id/hand-back": {
+      POST: (req) => onSlice(() => handBack(Number(req.params.id)), 202),
     },
     "/api/slices/:id/open": {
       POST: (req) => onSlice(() => openSlicePullRequest(Number(req.params.id)), 201),

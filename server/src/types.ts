@@ -474,9 +474,10 @@ export type Plan = {
 
 /**
  * `asking`: the agent stopped with a question. `ready`: the work is committed and passed the checks. `failed`: it
- * stopped before that. `opened`: `prId` is its pull request.
+ * stopped before that. `terminal`: the reviewer works with the agent in a terminal. `opened`: `prId` is its pull
+ * request.
  */
-export type SliceStatus = "running" | "asking" | "ready" | "failed" | "opened" | "discarded";
+export type SliceStatus = "running" | "asking" | "ready" | "failed" | "terminal" | "opened" | "discarded";
 
 /** A plan's slice that an agent works on in `branch`, made from `baseRef` at `startSha`; `summary` is Markdown. */
 export type Slice = {
@@ -498,8 +499,11 @@ export type Slice = {
   updatedAt: string;
 };
 
-/** A run event, the reviewer's reply (`user`), or a check step's start or end, a `CheckStep` as JSON (`check`). */
-export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"] | "user" | "check"; at: string };
+/**
+ * A run event, the reviewer's reply (`user`), a check step's start or end, a `CheckStep` as JSON (`check`), or the
+ * slice's move to or from a terminal (`terminal`).
+ */
+export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"] | "user" | "check" | "terminal"; at: string };
 
 /** `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted. */
 export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[] };

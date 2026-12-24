@@ -6,7 +6,7 @@ import { agentConfigPath } from "./agentconfig.ts";
 import { getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts";
 import { git } from "./git.ts";
 import { runtime } from "./sandbox.ts";
-import { discardSlice, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
+import { continueInTerminal, discardSlice, handBack, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
 import type { CheckStep, Repo } from "./types.ts";
 
 Object.assign(process.env, {
@@ -39,6 +39,19 @@ printf '{"type":"result","structured_output":%s}\\n' "$report"
 );
 program("docker", '#!/bin/sh\nshift 7\n[ "$1" = run ] || exit 0\ncd "$CHECKOUT" && exec sh "./$4.sh"\n');
 program("mise", "#!/bin/sh\n[ \"$1\" = env ] && echo '{}'\nexit 0\n");
+
+// `rex` keeps the script it is given as `rex.sh`, and knows one block, closed once `closed` exists.
+program(
+  "rex",
+  `#!/bin/sh
+echo "$1 $2 $3" >> ${bin}/rex.log
+case "$1 $2" in
+  "window new") rm -f ${bin}/closed; for last; do :; done; cp "$last" ${bin}/rex.sh; echo '{"block_ids":["block:1"]}' ;;
+  "block inspect") [ -e ${bin}/closed ] && exit 1; echo '{"block":{"window_id":"window:1"}}' ;;
+  "block close") [ -e ${bin}/closed ] && exit 1; touch ${bin}/closed ;;
+esac
+`,
+);
 
 const path = process.env.PATH;
 const real = { ...runtime };
@@ -189,3 +202,44 @@ test("opening pushes the branch, adds the draft to Kaizen and removes the worktr
   expect(existsSync(sliceWorktree(slice))).toBe(false);
   expect(openSlicePullRequest(slice.id)).rejects.toThrow("already opened");
 });
+
+test("a terminal resumes the session without the server's variables, and handing back reports and checks again", async () => {
+  const repo = await repoWithPlan([`${commit("bad")}; ${report(false, "?")}`, `${commit("good")}; ${report(true, "both")}`]);
+  const { id } = await startSlice(repo, 1);
+  const asking = await settled(id);
+  writeFileSync(join(bin, "rex.log"), "");
+
+  expect(await continueInTerminal(id)).toMatchObject({ status: "terminal", error: null });
+  const script = readFileSync(join(bin, "rex.sh"), "utf8");
+  const session = args(1)[args(1).indexOf("--session-id") + 1]!;
+  expect(script).toContain(`'--resume' '${session}'`);
+  expect(script).toContain("exec env -i ");
+  expect(script).not.toContain("SLICE_TOKEN");
+  expect(script).not.toContain("'-p'");
+
+  expect(() => replyToSlice(id, "x")).toThrow("Hand it back first");
+  expect(openSlicePullRequest(id)).rejects.toThrow("Hand it back first");
+  await continueInTerminal(id);
+  expect(readFileSync(join(bin, "rex.log"), "utf8")).toContain("focus window:1");
+
+  await git(sliceWorktree(asking), ["commit", "-q", "--allow-empty", "-m", "by hand"]);
+  await handBack(id);
+  expect(existsSync(join(bin, "closed"))).toBe(true);
+  expect(await settled(id)).toMatchObject({ status: "ready", summary: "both" });
+  expect(args(2)[args(2).indexOf("--resume") + 1]).toBe(session);
+  expect(listSliceEvents(id).filter((e) => e.kind === "terminal")).toHaveLength(2);
+  expect(handBack(id)).rejects.toThrow("not open in a terminal");
+});
+
+test("continuing in a terminal stops the agent first, and a closed terminal opens again", async () => {
+  const repo = await repoWithPlan(["exec sleep 30"]);
+  const { id } = await startSlice(repo, 1);
+  while (!listSliceEvents(id).some((e) => e.kind === "text")) await Bun.sleep(20);
+  expect((await continueInTerminal(id)).status).toBe("terminal");
+  writeFileSync(join(bin, "closed"), "");
+  writeFileSync(join(bin, "rex.log"), "");
+  await continueInTerminal(id);
+  expect(readFileSync(join(bin, "rex.log"), "utf8")).toContain("window new Slice 1: First Thing");
+  await discardSlice(id);
+  expect(existsSync(join(bin, "closed"))).toBe(true);
+}, 15_000);

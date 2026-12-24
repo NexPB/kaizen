@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { agentEnv, ALLOWED_TOOLS, openSession, runClaude } from "./agent.ts";
+import { agentEnv, ALLOWED_TOOLS, DISALLOWED_TOOLS, NO_PROJECT_CONFIG, openSession, runClaude } from "./agent.ts";
 import { loadAgentConfig, type AgentConfig, type PlanConfig } from "./agentconfig.ts";
 import { runSteps, TIMEOUT_MS } from "./checks.ts";
 import {
@@ -20,15 +20,17 @@ import { miseConfigChange } from "./mise.ts";
 import { readPlan } from "./plan.ts";
 import { canonicalUrl, parsePullRequestUrl } from "./prurl.ts";
 import { sandboxNote } from "./sandbox.ts";
+import { rex, type Terminal } from "./terminal.ts";
 import type { CheckStep, Plan, PullRequest, Repo, Slice, SliceDetail } from "./types.ts";
 
 const ATTEMPTS = 3;
 const FEEDBACK_LINES = 80;
+const SLICE_TOOLS = [...ALLOWED_TOOLS, "Skill", "TodoWrite", "Bash(git mv:*)", "Bash(git rm:*)"];
 
 /** The slice cannot do what was asked in the state it is in. */
 export class SliceError extends Error {}
 
-const stops = new Map<number, AbortController>();
+const stops = new Map<number, { stop: AbortController; settled: Promise<void> }>();
 const closing = new Set<number>();
 
 /** Returns the worktree the repo's current slice is worked on in. */
@@ -76,6 +78,7 @@ export async function startSlice(repo: Repo, number: number): Promise<Slice> {
  */
 export function replyToSlice(id: number, body: string): Slice {
   const slice = requireOpen(id);
+  refuseTerminal(slice);
   const events = listSliceEvents(id);
   appendSliceEvent(id, "user", body);
   updateSlice(id, { status: "running", error: null });
@@ -96,11 +99,64 @@ export function replyToSlice(id: number, body: string): Slice {
   return publicSlice(getSlice(id)!);
 }
 
+const HAND_BACK =
+  "The reviewer worked with you in a terminal and now hands the slice back to Kaizen, which runs you as at the start: " +
+  "without them there to answer. Commit what belongs to the slice, then report on the slice as a whole.";
+
+/**
+ * Opens the agent's session of slice `id` in a terminal in its worktree, after stopping the agent if it works, or
+ * shows the terminal it is already open in. Throws `SliceError` when the agent never started.
+ */
+export async function continueInTerminal(id: number, terminal: Terminal = rex): Promise<Slice> {
+  const running = stops.get(id);
+  running?.stop.abort();
+  await running?.settled;
+  const current = getSlice(id);
+  if (current?.status === "terminal" && current.terminalBlock && (await terminal.show(current.terminalBlock))) return publicSlice(current);
+  return closeSlice(id, async (_, repo) => {
+    const slice = getSlice(id)!;
+    if (!listSliceEvents(id).some((e) => e.kind === "tool" || e.kind === "text")) {
+      throw new SliceError("The agent has not started on this slice yet. Reply to it instead");
+    }
+    const { cwd, env, loaded } = await prepare(slice, repo, true, () => {}, new AbortController().signal);
+    const session = await openSession(repo.clonePath, slice, loaded);
+    const argv = [
+      "claude",
+      ...NO_PROJECT_CONFIG,
+      ...session.args,
+      "--resume", slice.sessionId,
+      "--permission-mode", "acceptEdits",
+      "--disallowedTools", ...DISALLOWED_TOOLS,
+      "--allowedTools", ...SLICE_TOOLS, ...session.allowedTools,
+    ];
+    const terminalBlock = await terminal.open(`Slice ${slice.number}: ${slice.name}`, cwd, env, argv);
+    updateSlice(id, { status: "terminal", error: null, terminalBlock });
+    if (slice.status !== "terminal") appendSliceEvent(id, "terminal", "You continued in a terminal");
+    return publicSlice(getSlice(id)!);
+  });
+}
+
+/** Closes the terminal of slice `id` and resumes its agent, which reports on the slice; the checks then run again. */
+export async function handBack(id: number, terminal: Terminal = rex): Promise<Slice> {
+  const slice = getSlice(id);
+  if (slice?.status !== "terminal") throw new SliceError("The slice is not open in a terminal");
+  updateSlice(id, { status: "running" });
+  try {
+    if (slice.terminalBlock) await terminal.close(slice.terminalBlock);
+  } catch (e) {
+    updateSlice(id, { status: "terminal" });
+    throw e;
+  }
+  appendSliceEvent(id, "terminal", "You handed the slice back");
+  run(slice, getRepo(slice.owner, slice.repo)!, HAND_BACK, true);
+  return publicSlice(getSlice(id)!);
+}
+
 /** Stops the agent or the checks of slice `id`; false when neither runs. */
 export function stopSlice(id: number): boolean {
-  const stop = stops.get(id);
-  stop?.abort();
-  return stop !== undefined;
+  const running = stops.get(id);
+  running?.stop.abort();
+  return running !== undefined;
 }
 
 /** Returns slice `id` with its events and what it changed in the plan's tests; null when there is none. */
@@ -129,6 +185,7 @@ async function testsChanged(slice: Slice): Promise<string[]> {
  */
 export function openSlicePullRequest(id: number, create = createDraftPullRequest, fetchMeta = fetchPullRequestMeta): Promise<PullRequest> {
   return closeSlice(id, async (slice, repo) => {
+    refuseTerminal(slice);
     if (!slice.endSha || slice.endSha === slice.startSha) throw new SliceError("The slice has no commits");
     await git(repo.clonePath, ["push", "origin", `${slice.endSha}:refs/heads/${slice.branch}`]);
     const url = await create(repo, {
@@ -147,15 +204,16 @@ export function openSlicePullRequest(id: number, create = createDraftPullRequest
 }
 
 /** Removes the worktree and the local branch of slice `id`, with its commits, so that the plan can start it again. */
-export function discardSlice(id: number): Promise<void> {
+export function discardSlice(id: number, terminal: Terminal = rex): Promise<void> {
   return closeSlice(id, async (slice, repo) => {
+    if (slice.status === "terminal" && slice.terminalBlock) await terminal.close(slice.terminalBlock);
     await removeWorktree(repo, slice);
     await git(repo.clonePath, ["branch", "-D", slice.branch]).catch(() => {});
     updateSlice(id, { status: "discarded" });
   });
 }
 
-async function closeSlice<T>(id: number, close: (slice: Slice, repo: Repo) => Promise<T>): Promise<T> {
+async function closeSlice<T>(id: number, close: (slice: StoredSlice, repo: Repo) => Promise<T>): Promise<T> {
   const slice = requireOpen(id);
   closing.add(id);
   try {
@@ -163,6 +221,10 @@ async function closeSlice<T>(id: number, close: (slice: Slice, repo: Repo) => Pr
   } finally {
     closing.delete(id);
   }
+}
+
+function refuseTerminal(slice: Slice): void {
+  if (slice.status === "terminal") throw new SliceError("The slice is open in a terminal. Hand it back first");
 }
 
 function requireOpen(id: number) {
@@ -181,45 +243,59 @@ async function removeWorktree(repo: Repo, slice: Slice): Promise<void> {
 
 type StoredSlice = NonNullable<ReturnType<typeof getSlice>>;
 
-function publicSlice({ sessionId: _, ...slice }: StoredSlice): Slice {
+function publicSlice({ sessionId: _, terminalBlock: __, ...slice }: StoredSlice): Slice {
   return slice;
 }
 
 function run(slice: StoredSlice, repo: Repo, prompt: string | (() => Promise<string>), resume: boolean): void {
   const stop = new AbortController();
-  stops.set(slice.id, stop);
-  void (async () => work(slice, repo, typeof prompt === "string" ? prompt : await prompt(), resume, stop.signal))()
+  const settled = (async () => work(slice, repo, typeof prompt === "string" ? prompt : await prompt(), resume, stop.signal))()
     .catch(async (e: Error) => {
       const endSha = await headSha(sliceWorktree(slice)).catch(() => slice.endSha);
       updateSlice(slice.id, { status: "failed", endSha, error: stop.signal.aborted ? STOPPED_SLICE : e.message });
     })
     .finally(() => stops.delete(slice.id));
+  stops.set(slice.id, { stop, settled });
 }
 
-async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume: boolean, signal: AbortSignal): Promise<void> {
-  const { id } = slice;
+type Prepared = {
+  cwd: string;
+  startSha: string;
+  env: Record<string, string>;
+  loaded: Awaited<ReturnType<typeof loadAgentConfig>>;
+};
+
+/** Readies the slice's worktree and the agent's environment, creating the worktree if needed; `onStep` gets each step. */
+async function prepare(slice: StoredSlice, repo: Repo, resume: boolean, onStep: (label: string) => void, signal: AbortSignal): Promise<Prepared> {
   const cwd = sliceWorktree(slice);
-  const setup = (label: string) => {
-    appendSliceEvent(id, "setup", label);
-    signal.throwIfAborted();
-  };
   const loaded = await loadAgentConfig(slice.owner, slice.repo);
   const { config } = loaded;
   await sandboxNote(config.sandbox);
   if (!existsSync(cwd)) {
-    setup(`Create ${slice.branch} from ${slice.baseRef}`);
+    onStep(`Create ${slice.branch} from ${slice.baseRef}`);
     const base = resume ? slice.branch : await fetchBase(repo.clonePath, slice.baseRef, signal);
     await git(repo.clonePath, ["worktree", "prune"], signal);
     await git(repo.clonePath, ["worktree", "add", ...(resume ? [] : ["--no-track", "-B", slice.branch]), cwd, base], signal);
   }
   const startSha = slice.startSha ?? (await headSha(cwd));
-  updateSlice(id, { startSha });
+  updateSlice(slice.id, { startSha });
   const mise = await miseConfigChange(cwd, startSha, signal);
   if (mise) throw new Error("The slice changed the mise config, which runs commands. Open the draft pull request to approve it there");
-  setup("Copy ignored dependencies from the clone");
+  onStep("Copy ignored dependencies from the clone");
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
-  setup("Install tools with mise");
+  onStep("Install tools with mise");
   const env = withoutGitHooks(await agentEnv(cwd, config, signal));
+  return { cwd, startSha, env, loaded };
+}
+
+async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume: boolean, signal: AbortSignal): Promise<void> {
+  const { id } = slice;
+  const setup = (label: string) => {
+    appendSliceEvent(id, "setup", label);
+    signal.throwIfAborted();
+  };
+  const { cwd, startSha, env, loaded } = await prepare(slice, repo, resume, setup, signal);
+  const { config } = loaded;
   setup("Start the agent");
 
   let prompt = firstPrompt;
@@ -336,7 +412,7 @@ async function runAgent(
       resume ? "--resume" : "--session-id", slice.sessionId,
       "--json-schema", JSON.stringify(REPORT_SCHEMA),
     ],
-    allowedTools: [...ALLOWED_TOOLS, "Skill", "TodoWrite", "Bash(git mv:*)", "Bash(git rm:*)", ...session.allowedTools],
+    allowedTools: [...SLICE_TOOLS, ...session.allowedTools],
     prompt,
     onEvent: (event) => appendSliceEvent(slice.id, event.kind, event.text),
     signal,

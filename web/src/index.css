@@ -474,6 +474,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 }
 .pr-menu { margin-left: auto; }
 .pr-meta strong { color: var(--fgColor-default); font-weight: var(--base-text-weight-semibold); }
+.pr-meta .slice-actions-end { margin-left: auto; }
 .pr-description { margin-left: auto; }
 .pr-description ~ .pr-menu { margin-left: 0; }
 
