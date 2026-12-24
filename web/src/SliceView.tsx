@@ -227,15 +227,15 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
         <div className="slice-reply">
           <TerminalMirror key={slice.updatedAt} sliceId={id} />
           <p className="muted">
-            The slice is open in a Rex tab, where Claude Code asks you before it runs what Kaizen would refuse. Hand back closes the
-            tab; the agent then sums up the slice and the checks run.
+            Claude Code asks you before it runs what Kaizen would refuse. Click the terminal to type, or work in its Rex tab. Hand
+            back closes the tab; the agent then sums up the slice and the checks run.
           </p>
           <div className="slice-actions">
             {discardButtons}
             <span className="slice-actions-end">
               <button className="btn" disabled={busy !== null} onClick={inTerminal}>
                 <TerminalIcon size={16} />
-                {busy === 'terminal' ? 'Opening…' : 'Show terminal'}
+                {busy === 'terminal' ? 'Opening…' : 'Show in Rex'}
               </button>
               <button className="btn btn-primary" disabled={busy !== null} onClick={handBack}>
                 {busy === 'handback' ? 'Handing back…' : 'Hand back'}

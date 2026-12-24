@@ -10,7 +10,7 @@ Kaizen runs these on your machine, as you, with your `gh` and Claude logins and 
 
 A PR's code runs when you start a round, a code review or a test check. The agents' Bash commands, mise and the tests run in a sandbox that keeps them out of your credentials and lets them write only the checkout and Kaizen's caches and reach only package registries and GitHub, unless your agent config turns it off. The sandbox does not cover what Kaizen and `claude` run themselves, such as git, and a mise config you approve still installs tools into mise's own folders. Use Kaizen only on PRs whose authors you trust.
 
-The API listens on 127.0.0.1 only and accepts only requests from Kaizen's own web app, which it checks with a token made at startup and the Host and Origin headers.
+The API listens on 127.0.0.1 only and accepts only requests from Kaizen's own web app, which it checks with a token made at startup and the Host and Origin headers. While a slice is open in a terminal, the app can type into that terminal and no other.
 
 ## Supported versions
 

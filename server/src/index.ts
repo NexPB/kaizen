@@ -49,7 +49,7 @@ import {
   fetchReviewThreads,
   followOutdated,
 } from "./github.ts";
-import { mirrorTerminal } from "./mirror.ts";
+import { mirrorTerminal, typeInTerminal } from "./mirror.ts";
 import { readPlan } from "./plan.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
@@ -91,6 +91,8 @@ import type {
 } from "./types.ts";
 
 const port = Number(process.env.PORT ?? 4100);
+/** Rex closes a connection that sends it more than 1 MiB, and JSON can take 6 bytes a character. */
+const MAX_INPUT = 100_000;
 const token = writeToken(dataDir);
 
 function error(status: number, message: string): Response {
@@ -732,6 +734,21 @@ const server = Bun.serve({
         });
       },
       POST: (req) => onSlice(() => continueInTerminal(Number(req.params.id))),
+    },
+    "/api/slices/:id/terminal/input": {
+      POST: async (req) => {
+        const { data } = (await req.json()) as { data?: unknown };
+        if (typeof data !== "string" || !data) return error(400, "Expected data");
+        if (data.length > MAX_INPUT) return error(413, `Paste at most ${MAX_INPUT.toLocaleString("en")} characters at a time`);
+        const slice = getSlice(Number(req.params.id));
+        if (slice?.status !== "terminal" || !slice.terminalBlock) return error(409, "The slice is not open in a terminal");
+        try {
+          await typeInTerminal(slice.terminalBlock, data);
+        } catch (e) {
+          return error(502, (e as Error).message);
+        }
+        return new Response(null, { status: 204 });
+      },
     },
     "/api/slices/:id/hand-back": {
       POST: (req) => onSlice(() => handBack(Number(req.params.id)), 202),

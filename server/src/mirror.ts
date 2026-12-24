@@ -15,6 +15,8 @@ type Reply = { type: string; id?: string; payload?: unknown; error?: { message: 
 type Size = { cols: number; rows: number };
 
 const links = new Map<string, string>();
+/** Types into a terminal over the connection of each mirror it has. */
+const typists = new Map<string, Set<(data: string) => Promise<unknown>>>();
 
 /** A path to `socket` without spaces: Bun looks a percent-encoded `ws+unix:` path up as it is written. */
 function linkTo(socket: string): string {
@@ -28,6 +30,16 @@ function linkTo(socket: string): string {
 
 async function rexJson<T>(...args: string[]): Promise<T> {
   return JSON.parse(await exec(["rex", ...args, "--json"], { env: process.env })) as T;
+}
+
+/**
+ * Types `data` into the mirrored terminal `blockId`, escape sequences for keys included. Resolves once Rex has queued it.
+ * Rejects when no mirror of the terminal is open.
+ */
+export async function typeInTerminal(blockId: string, data: string): Promise<void> {
+  const [type] = typists.get(blockId) ?? [];
+  if (!type) throw new Error("The terminal is not connected");
+  await type(data);
 }
 
 /**
@@ -52,6 +64,7 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
   };
 
   const { promise: ready, resolve, reject } = Promise.withResolvers<void>();
+  const waiting = new Map<string, (reply: Reply) => void>();
   let over = false;
   const end = (error?: Error) => {
     if (over) return;
@@ -59,10 +72,15 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
     for (const ws of sockets) ws.close(1000);
+    for (const answer of waiting.values()) answer({ type: "response", error: { message: "the terminal closed" } });
+    const others = typists.get(blockId);
+    others?.delete(type);
+    if (others?.size === 0) typists.delete(blockId);
     if (error) reject(error);
     else resolve();
   };
   const abort = () => end();
+  const type = (data: string) => callTerminal("write", { data });
   const timer = setTimeout(() => end(new Error("Rex did not answer in time")), TIMEOUT_MS);
   const lost = () => {
     if (over) return;
@@ -73,7 +91,6 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
   signal.addEventListener("abort", abort);
 
   const control = connect("/api/control", "rex.control.v1");
-  const waiting = new Map<string, (reply: Reply) => void>();
   let calls = 0;
   const call = <T>(method: string, args: Record<string, unknown> = {}): Promise<T> =>
     new Promise((done, fail) => {
@@ -117,6 +134,7 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
     if (over) return;
     emit({ kind: "screen", data: Buffer.from(screen).toString("base64") });
     mirroring = true;
+    typists.set(blockId, (typists.get(blockId) ?? new Set()).add(type));
     clearTimeout(timer);
     resolve();
   }

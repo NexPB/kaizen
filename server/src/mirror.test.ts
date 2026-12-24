@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { mirrorTerminal } from "./mirror.ts";
+import { mirrorTerminal, typeInTerminal } from "./mirror.ts";
 import type { TerminalEvent } from "./types.ts";
 
 type Link = { path: string };
@@ -15,7 +15,7 @@ mkdirSync(dir);
 const socket = join(dir, "server.sock");
 const message = (body: object, nonce = NONCE) => `\x1b_rex1;${nonce};${JSON.stringify(body)}\x1b\\`;
 const resize = message({ type: "resize", cols: 80, rows: 24 });
-const fake = { reject: false, screens: [] as string[], onRead: () => {}, data: null as ServerWebSocket<Link> | null, open: 0 };
+const fake = { reject: false, screens: [] as string[], onRead: () => {}, data: null as ServerWebSocket<Link> | null, open: 0, typed: [] as unknown[] };
 const send = (text: string) => fake.data!.send(Buffer.from(text));
 
 const rex = Bun.serve<Link>({
@@ -40,9 +40,10 @@ const rex = Bun.serve<Link>({
         send(resize.slice(9));
         return;
       }
-      const { type, id, method } = JSON.parse(raw as string);
+      const { type, id, method, payload: args } = JSON.parse(raw as string);
       if (type === "hello") return void ws.send(JSON.stringify({ type: "welcome" }));
       let payload = {};
+      if (method === "com.superlogical.terminal.write") fake.typed.push(args);
       if (method === "data.connect") payload = { ticket: Buffer.alloc(16).toString("base64url") };
       if (method === "com.superlogical.terminal.format") {
         fake.onRead();
@@ -66,7 +67,7 @@ afterAll(() => {
   rex.stop(true);
 });
 beforeEach(() => {
-  Object.assign(fake, { reject: false, screens: [], onRead: () => {}, data: null });
+  Object.assign(fake, { reject: false, screens: [], onRead: () => {}, data: null, typed: [] });
 });
 
 const text = (event: TerminalEvent) => ("data" in event ? `${event.kind}: ${Buffer.from(event.data, "base64")}` : event.kind);
@@ -113,6 +114,19 @@ test("a terminal that closes ends the mirror", async () => {
   expect(events.at(-1)).toEqual({ kind: "closed" });
   await until(() => fake.open === 0);
   expect(fake.open).toBe(0);
+});
+
+test("typing reaches the terminal while any mirror of it is open", async () => {
+  const [first, second] = [new AbortController(), new AbortController()];
+  await mirrorTerminal("block:1", () => {}, first.signal);
+  await mirrorTerminal("block:1", () => {}, second.signal);
+  await typeInTerminal("block:1", "y\r");
+  second.abort();
+  await typeInTerminal("block:1", "\x1b[A");
+  const typed = (data: string) => ({ session_id: "session:1", block_id: "block:1", args: { data } });
+  expect(fake.typed).toEqual([typed("y\r"), typed("\x1b[A")]);
+  first.abort();
+  await expect(typeInTerminal("block:1", "x")).rejects.toThrow("not connected");
 });
 
 test("a stream Rex refuses rejects", async () => {
