@@ -29,7 +29,7 @@ test("a missing config gives no MCP server, no extra tool and the sandbox on", a
   const missing = join(mkdtempSync(join(tmpdir(), "kaizen-config-")), "agents.json");
   const loaded = await loadAgentConfig("o", "r", missing);
   expect(loaded).toEqual({
-    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] }, checks: null },
+    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] }, checks: null, plan: null },
     problems: [],
   });
   expect(mcpConfigArgs(loaded.config)).toEqual([]);
@@ -53,6 +53,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
     checks: null,
+    plan: null,
   });
   expect(mcpConfigArgs(app.config)).toEqual(["--mcp-config", JSON.stringify({ mcpServers: app.config.mcpServers })]);
 
@@ -64,6 +65,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
     checks: null,
+    plan: null,
   });
 });
 

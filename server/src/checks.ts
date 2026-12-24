@@ -7,9 +7,9 @@ import { authorChange } from "./author.ts";
 import { clearCheckSteps, dataDir, getApproval, listCheckSteps, recordCheckStep } from "./db.ts";
 import { exec } from "./exec.ts";
 import { fetchBase, fetchHead, git } from "./git.ts";
-import type { Approval, Checks, PullRequest, Repo } from "./types.ts";
+import type { Approval, Checks, CheckStep, PullRequest, Repo } from "./types.ts";
 
-const TIMEOUT_MS = 30 * 60_000;
+export const TIMEOUT_MS = 30 * 60_000;
 const OUTPUT_LINES = 200;
 
 type Progress = {
@@ -58,7 +58,7 @@ export function startChecks(pr: PullRequest, repo: Repo, config: ChecksConfig): 
   progress.set(pr.id, state);
   clearCheckSteps(pr.id, pr.headSha);
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  void runSteps(pr, repo, config, state, AbortSignal.any([stop.signal, timeout]))
+  void runPullRequest(pr, repo, config, state, AbortSignal.any([stop.signal, timeout]))
     .catch((e: Error) => {
       state.error = e.message;
       if (stop.signal.aborted) state.error = "You stopped the checks";
@@ -71,14 +71,35 @@ export function startChecks(pr: PullRequest, repo: Repo, config: ChecksConfig): 
   return true;
 }
 
-async function runSteps(pr: PullRequest, repo: Repo, config: ChecksConfig, state: Progress, signal: AbortSignal): Promise<void> {
+async function runPullRequest(pr: PullRequest, repo: Repo, config: ChecksConfig, state: Progress, signal: AbortSignal): Promise<void> {
   await fetchHead(repo.clonePath, pr, signal);
   const base = await fetchBase(repo.clonePath, pr.baseRef, signal);
   requireApproval(pr.id, await authorChange(repo.clonePath, pr, pr.headSha, base, signal));
+  const target = { ...repo, name: String(pr.number), sha: pr.headSha };
+  const onStep = (step: CheckStep) => {
+    state.step = step.name;
+    if (step.status !== "running") recordCheckStep(pr.id, pr.headSha, step);
+  };
+  await runSteps(target, config, onStep, signal);
+}
 
-  const checkout = resolve(dataDir, "container-checks", pr.owner, pr.repo, String(pr.number));
+/** Commit `sha` of the clone at `clonePath`; runs with the same `name` in a repo share volumes, so never overlap them. */
+export type ChecksTarget = { owner: string; repo: string; clonePath: string; name: string; sha: string };
+
+/**
+ * Runs each step of `config` in order on an export of `target`, up to the first that fails, then removes every
+ * container. `onStep` gets each step as it starts and as it ends. Returns the step that failed, null when all passed.
+ */
+export async function runSteps(
+  target: ChecksTarget,
+  config: ChecksConfig,
+  onStep: (step: CheckStep) => void,
+  signal: AbortSignal,
+): Promise<CheckStep | null> {
+  const { owner, repo, clonePath, name: runName, sha } = target;
+  const checkout = resolve(dataDir, "container-checks", owner, repo, runName);
   const env = { ...allowedEnv(config.env), CHECKOUT: checkout };
-  const project = `kaizen-${pr.owner}-${pr.repo}-${pr.number}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+  const project = `kaizen-${owner}-${repo}-${runName}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
   const compose = ["docker", "compose", "--progress", "quiet", "-p", project, "-f", config.compose];
   // A step's volumes outlive the checks: they hold the caches the compose file declares.
   const down = () => exec([...compose, "down", "--remove-orphans", "--timeout", "5"], { cwd: dirname(config.compose), env });
@@ -86,16 +107,18 @@ async function runSteps(pr: PullRequest, repo: Repo, config: ChecksConfig, state
   // A server that stopped during the last checks left their containers.
   await down();
   try {
-    await exportHead(repo.clonePath, pr.headSha, checkout, signal);
+    await exportHead(clonePath, sha, checkout, signal);
     for (const name of config.steps) {
-      state.step = name;
+      onStep({ name, status: "running", seconds: null, output: null });
       const started = performance.now();
       const { code, output } = await runStep([...compose, "run", "--rm", "-T", name], dirname(config.compose), env, signal);
       signal.throwIfAborted();
       const seconds = Math.round((performance.now() - started) / 1000);
-      recordCheckStep(pr.id, pr.headSha, { name, status: code === 0 ? "passed" : "failed", seconds, output });
-      if (code !== 0) return;
+      const step: CheckStep = { name, status: code === 0 ? "passed" : "failed", seconds, output };
+      onStep(step);
+      if (code !== 0) return step;
     }
+    return null;
   } finally {
     await down();
   }

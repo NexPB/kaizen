@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { roundApprovals, sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
-import { agentConfigPath, loadAgentConfig } from "./agentconfig.ts";
+import { agentConfigPath, loadAgentConfig, reposWithPlan } from "./agentconfig.ts";
 import { decide, trustAuthorOf } from "./approvals.ts";
 import { checksState, startChecks, stopChecks } from "./checks.ts";
 import {
@@ -23,7 +23,9 @@ import {
   listViewed,
   listUnseenDiscussions,
   listUnsentComments,
+  getSlice,
   listWaitingRounds,
+  listWaitingSlices,
   markDiscussionSeen,
   pullRequestIdsByUrl,
   savePullRequestDiff,
@@ -47,6 +49,7 @@ import {
   fetchReviewThreads,
   followOutdated,
 } from "./github.ts";
+import { readPlan } from "./plan.ts";
 import { canonicalUrl, isRepoName, parsePullRequestUrl } from "./prurl.ts";
 import {
   approveAndPush,
@@ -57,6 +60,15 @@ import {
   replyOnGitHub,
   ReviewError,
 } from "./review.ts";
+import {
+  discardSlice,
+  openSlicePullRequest,
+  replyToSlice,
+  showSlice,
+  SliceError,
+  startSlice,
+  stopSlice,
+} from "./slice.ts";
 import { startTestCheck, stopTestCheck, testCheckState } from "./testcheck.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
@@ -64,6 +76,7 @@ import type {
   AgentRunDetail,
   CommitDetail,
   KaizenWaiting,
+  Plan,
   NewReviewComment,
   PullRequestDetail,
   RunCommit,
@@ -136,6 +149,32 @@ async function review(action: () => Promise<unknown>): Promise<Response> {
   } catch (e) {
     return error(e instanceof ReviewError ? e.status : 502, (e as Error).message);
   }
+}
+
+async function onSlice(action: () => unknown, status = 200): Promise<Response> {
+  try {
+    return Response.json((await action()) ?? null, { status });
+  } catch (e) {
+    return error(e instanceof SliceError ? 409 : 502, (e as Error).message);
+  }
+}
+
+/** Reads the plans agents.json names in `workspace`; `refresh` asks GitHub first. */
+async function listPlans(workspace: Workspace, refresh: boolean): Promise<Plan[]> {
+  const repos = await reposWithPlan();
+  if (repos.length === 0) return [];
+  const login = (await fetchLogin()).toLowerCase();
+  const scoped = repos.filter((r) => (r.owner.toLowerCase() === login) === (workspace === "personal"));
+  return Promise.all(
+    scoped.map(async ({ owner, repo }) => {
+      const failed = (why: string): Plan => {
+        return { owner, repo, branch: "", url: `https://github.com/${owner}/${repo}`, items: [], next: null, blocker: null, behind: null, error: why };
+      };
+      const clone = getRepo(owner, repo);
+      if (!clone) return failed("Open one of its pull requests and set a local clone first");
+      return loadAgentConfig(owner, repo).then(({ config }) => readPlan(clone, config.plan!, refresh)).catch((e: Error) => failed(e.message));
+    }),
+  );
 }
 
 /** Serves PR `id` from the last fetch, or fetches it from GitHub first when `refresh` is set or it was never fetched. */
@@ -235,6 +274,7 @@ const server = Bun.serve({
             rounds: listWaitingRounds(scope),
             unsent: listUnsentComments(scope),
             discussions: listUnseenDiscussions(scope).filter((d) => !isReplying(d.discussionId)),
+            slices: listWaitingSlices(scope),
           } satisfies KaizenWaiting);
         } catch (e) {
           return error(502, (e as Error).message);
@@ -603,6 +643,55 @@ const server = Bun.serve({
         if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
         return review(() => replyOnGitHub(Number(req.params.id), Number(req.params.commentId), body.trim()));
       },
+    },
+    "/api/plans": {
+      GET: async (req) => {
+        const params = new URL(req.url).searchParams;
+        const workspace = params.get("workspace");
+        if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        return onSlice(() => listPlans(workspace, params.has("refresh")));
+      },
+    },
+    "/api/slices": {
+      POST: async (req) => {
+        const { owner, repo, number } = (await req.json()) as Record<string, unknown>;
+        if (typeof owner !== "string" || typeof repo !== "string" || !isRepoName(owner, repo)) return badRepoName();
+        if (!isLine(number)) return error(400, "Expected a slice number");
+        const clone = getRepo(owner, repo);
+        if (!clone) return error(409, `Set a local clone for ${owner}/${repo} first`);
+        return onSlice(() => startSlice(clone, number), 202);
+      },
+    },
+    "/api/slices/:id": {
+      GET: async (req) => {
+        const slice = await showSlice(Number(req.params.id)).catch((e: Error) => e);
+        if (slice instanceof Error) return error(409, slice.message);
+        return slice ? Response.json(slice) : error(404, "Slice not found");
+      },
+    },
+    "/api/slices/:id/files": {
+      GET: async (req) => {
+        const slice = getSlice(Number(req.params.id));
+        const repo = slice && getRepo(slice.owner, slice.repo);
+        if (!repo || !slice.startSha || !slice.endSha) return error(404, "The slice has no commits yet");
+        return onSlice(async () => parseUnifiedDiff(await diffRange(repo.clonePath, slice.startSha!, slice.endSha!)));
+      },
+    },
+    "/api/slices/:id/reply": {
+      POST: async (req) => {
+        const { body } = (await req.json()) as { body?: unknown };
+        if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
+        return onSlice(() => replyToSlice(Number(req.params.id), body.trim()), 202);
+      },
+    },
+    "/api/slices/:id/stop": {
+      POST: (req) => (stopSlice(Number(req.params.id)) ? new Response(null, { status: 204 }) : error(409, "The slice is not running")),
+    },
+    "/api/slices/:id/open": {
+      POST: (req) => onSlice(() => openSlicePullRequest(Number(req.params.id)), 201),
+    },
+    "/api/slices/:id/discard": {
+      POST: (req) => onSlice(() => discardSlice(Number(req.params.id))),
     },
     "/api/approvals/:id/approve": {
       POST: (req) => decideRoute(Number(req.params.id), true),

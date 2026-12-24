@@ -238,6 +238,16 @@ export async function postPullRequestComment(ref: PullRequestRef, body: string):
   return JSON.parse(json).html_url;
 }
 
+/** Opens a draft pull request from `head` into `base`, both branches of `repo`, and returns its URL. */
+export async function createDraftPullRequest(
+  { owner, repo }: Pick<PullRequestRef, "owner" | "repo">,
+  { base, head, title, body }: { base: string; head: string; title: string; body: string },
+): Promise<string> {
+  const args = ["pr", "create", "--draft", "--repo", `${owner}/${repo}`, "--base", base, "--head", head, "--title", title, "--body-file", "-"];
+  const out = await exec(["gh", ...args], { stdin: body });
+  return out.trim().split("\n").at(-1)!;
+}
+
 /** A link to lines `startLine` (null for one line) to `line` of `path` at `commitSha`, which GitHub shows as a snippet. */
 export function permalink(ref: PullRequestRef, comment: Omit<LineComment, "body">): string {
   const { commitSha, path, startLine, line } = comment;

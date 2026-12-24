@@ -33,6 +33,9 @@ import type {
   RunOutcome,
   RunStatus,
   Side,
+  Slice,
+  SliceEvent,
+  SliceStatus,
   SkippedFile,
   ViewedChange,
   ViewedFile,
@@ -303,6 +306,44 @@ addColumn("agent_runs", "approval_id", "INTEGER REFERENCES approvals (id) ON DEL
 addColumn("discussions", "approval_id", "INTEGER REFERENCES approvals (id) ON DELETE SET NULL");
 // When the reviewer last saw the discussion's newest reply; null before they first did.
 addColumn("discussions", "seen_at", "TEXT");
+
+// A plan's slice; its agent's work lives in `worktree_path` and in Claude session `session_id`.
+db.run(`
+  CREATE TABLE IF NOT EXISTS slices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL COLLATE NOCASE,
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    base_ref TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    start_sha TEXT,
+    end_sha TEXT,
+    title TEXT,
+    summary TEXT,
+    error TEXT,
+    pr_id INTEGER REFERENCES pull_requests (id) ON DELETE SET NULL,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS slice_events (
+    slice_id INTEGER NOT NULL REFERENCES slices (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (slice_id, seq)
+  )
+`);
+db.run(`
+  UPDATE slices SET status = 'failed', error = 'Server stopped while the agent worked', updated_at = datetime('now')
+  WHERE status = 'running'
+`);
 
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
@@ -810,6 +851,7 @@ export function listRuns(prId: number): AgentRun[] {
 
 /** The error of a run the reviewer stopped. */
 export const STOPPED = "You stopped the round";
+export const STOPPED_SLICE = "You stopped the slice";
 
 /** The rounds that wait for the reviewer (see `WaitingRound`), the longest waiting first. With `scope`, only its workspace's. */
 type Scope = { workspace: Workspace; login: string };
@@ -1206,4 +1248,76 @@ export function appendDiscussionEvent(discussionId: number, kind: DiscussionEven
      VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM discussion_events WHERE discussion_id = ?), ?, ?)`,
     [discussionId, discussionId, kind, text],
   );
+}
+
+type StoredSlice = Slice & { sessionId: string };
+
+const SLICE_COLUMNS = `id, owner, repo, number, name, base_ref AS baseRef, branch, session_id AS sessionId, status,
+  start_sha AS startSha, end_sha AS endSha, title, summary, error, pr_id AS prId, started_at AS startedAt,
+  updated_at AS updatedAt`;
+
+/** Records a new running slice, or returns null while the repo has one that is not opened or discarded. */
+export const insertSlice = db.transaction(
+  (slice: Pick<StoredSlice, "owner" | "repo" | "number" | "name" | "baseRef" | "branch" | "sessionId">): StoredSlice | null => {
+    if (listSlices(slice.owner, slice.repo).some((s) => s.status !== "opened")) return null;
+    const { id } = db
+      .query<{ id: number }, string[]>(
+        `INSERT INTO slices (owner, repo, number, name, base_ref, branch, session_id, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running') RETURNING id`,
+      )
+      .get(slice.owner, slice.repo, String(slice.number), slice.name, slice.baseRef, slice.branch, slice.sessionId)!;
+    return getSlice(id);
+  },
+);
+
+export function getSlice(id: number): StoredSlice | null {
+  return db.query<StoredSlice, [number]>(`SELECT ${SLICE_COLUMNS} FROM slices WHERE id = ?`).get(id);
+}
+
+/** Lists the repo's slices that were not discarded, oldest first. */
+export function listSlices(owner: string, repo: string): StoredSlice[] {
+  return db
+    .query<StoredSlice, [string, string]>(
+      `SELECT ${SLICE_COLUMNS} FROM slices WHERE owner = ? AND repo = ? AND status <> 'discarded' ORDER BY id`,
+    )
+    .all(owner, repo);
+}
+
+/** Lists the slices of `scope` that wait for the reviewer: a question, work to review, or a failure they did not cause. */
+export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
+  const slices = db
+    .query<StoredSlice, [string]>(
+      `SELECT ${SLICE_COLUMNS} FROM slices
+       WHERE status IN ('asking', 'ready', 'failed') AND coalesce(error, '') <> ? ORDER BY updated_at, id`,
+    )
+    .all(STOPPED_SLICE);
+  const personal = (s: Slice) => s.owner.toLowerCase() === login.toLowerCase();
+  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, ...slice }) => slice);
+}
+
+/** Sets the given fields of slice `id`; the others keep their value. */
+export function updateSlice(
+  id: number,
+  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> & { status?: SliceStatus },
+): void {
+  const next = { ...getSlice(id)!, ...change };
+  db.run(
+    `UPDATE slices SET status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
+       updated_at = datetime('now') WHERE id = ?`,
+    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, id],
+  );
+}
+
+export function appendSliceEvent(id: number, kind: SliceEvent["kind"], text: string): void {
+  db.run(
+    `INSERT INTO slice_events (slice_id, seq, kind, text)
+     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM slice_events WHERE slice_id = ?), ?, ?)`,
+    [id, id, kind, text],
+  );
+}
+
+export function listSliceEvents(id: number): SliceEvent[] {
+  return db
+    .query<SliceEvent, [number]>("SELECT seq, kind, text, at FROM slice_events WHERE slice_id = ? ORDER BY seq")
+    .all(id);
 }

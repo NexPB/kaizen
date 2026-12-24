@@ -83,7 +83,7 @@ export type UnsentComments = { pr: PullRequest; count: number; lastAt: string };
 export type UnseenDiscussion = { pr: PullRequest; discussionId: number; repliedAt: string };
 
 /** What waits for the reviewer in Kaizen itself, in the order each began to wait. */
-export type KaizenWaiting = { rounds: WaitingRound[]; unsent: UnsentComments[]; discussions: UnseenDiscussion[] };
+export type KaizenWaiting = { rounds: WaitingRound[]; unsent: UnsentComments[]; discussions: UnseenDiscussion[]; slices: Slice[] };
 
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
 export type PullRequestPage = {
@@ -446,6 +446,63 @@ export type CheckStep = {
   seconds: number | null;
   output: string | null;
 };
+
+/** A plan's row; `number` is null on a gate between slices, such as a release. `prUrl` is the PR the plan names. */
+export type PlanRow = { number: number | null; name: string; status: string; prUrl: string | null };
+
+/**
+ * `state` adds what Kaizen and GitHub know to the plan's `status`: `review` waits on its pull request, `active` on the
+ * agent or the reviewer in Kaizen. `sliceId` is the slice Kaizen last started for the row and did not discard.
+ */
+export type PlanItem = PlanRow & { state: "todo" | "active" | "review" | "done"; sliceId: number | null };
+
+/**
+ * A repo's plan as its branch last held it. `next` is the number of the slice that can start now; when it is null,
+ * `blocker` says why. `behind` counts the default branch's commits that `branch` lacks, null when not known.
+ */
+export type Plan = {
+  owner: string;
+  repo: string;
+  branch: string;
+  url: string;
+  items: PlanItem[];
+  next: number | null;
+  blocker: string | null;
+  behind: number | null;
+  error: string | null;
+};
+
+/**
+ * `asking`: the agent stopped with a question. `ready`: the work is committed and passed the checks. `failed`: it
+ * stopped before that. `opened`: `prId` is its pull request.
+ */
+export type SliceStatus = "running" | "asking" | "ready" | "failed" | "opened" | "discarded";
+
+/** A plan's slice that an agent works on in `branch`, made from `baseRef` at `startSha`; `summary` is Markdown. */
+export type Slice = {
+  id: number;
+  owner: string;
+  repo: string;
+  number: number;
+  name: string;
+  baseRef: string;
+  branch: string;
+  status: SliceStatus;
+  startSha: string | null;
+  endSha: string | null;
+  title: string | null;
+  summary: string | null;
+  error: string | null;
+  prId: number | null;
+  startedAt: string;
+  updatedAt: string;
+};
+
+/** A run event, the reviewer's reply (`user`), or a check step's start or end, a `CheckStep` as JSON (`check`). */
+export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"] | "user" | "check"; at: string };
+
+/** `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted. */
+export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[] };
 
 /** The checks agents.json names for the PR's repo, in containers. */
 export type Checks = {

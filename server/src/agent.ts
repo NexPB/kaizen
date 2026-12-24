@@ -48,7 +48,7 @@ import type {
 } from "./types.ts";
 
 // An `Edit` rule also covers Write, and a `Write(path)` rule matches nothing.
-const ALLOWED_TOOLS = [
+export const ALLOWED_TOOLS = [
   "Read(./**)",
   "Edit(./**)",
   "Glob",
@@ -109,7 +109,7 @@ export type Session = { args: string[]; allowedTools: string[]; problems: string
  */
 export async function openSession(
   cwd: string,
-  pr: PullRequest,
+  pr: Pick<PullRequest, "baseRef">,
   { config, problems }: { config: AgentConfig; problems: string[] },
   signal?: AbortSignal,
   excludedCommands: string[] = [],
@@ -252,9 +252,15 @@ async function execute(
     setup("Start the agent");
     const session = await openSession(repo.clonePath, pr, loaded, signal);
     for (const problem of session.problems) appendRunEvent(run.id, "text", problem);
-    const outcome = await runClaude(run.id, run.worktreePath, env, session, buildPrompt(pr, comments), signal).finally(
-      session.dispose,
-    );
+    const outcome = await runClaude({
+      cwd: run.worktreePath,
+      env,
+      args: [...session.args, "--json-schema", JSON.stringify(REPORT_SCHEMA)],
+      allowedTools: [...ALLOWED_TOOLS, ...session.allowedTools],
+      prompt: buildPrompt(pr, comments),
+      onEvent: (event) => appendRunEvent(run.id, event.kind, event.text),
+      signal,
+    }).finally(session.dispose);
     const endSha = await headSha(run.worktreePath);
     // A round that committed keeps its comments, as a successful one does; discarding its commits releases them.
     const fail = (error: string) => {
@@ -473,26 +479,29 @@ type Outcome =
   | { ok: true; result: string | null; report?: unknown }
   | { ok: false; result: string | null; error: string };
 
-async function runClaude(
-  runId: number,
-  cwd: string,
-  env: Record<string, string>,
-  session: Session,
-  prompt: string,
-  signal: AbortSignal,
-): Promise<Outcome> {
+type ClaudeRun = {
+  cwd: string;
+  env: Record<string, string>;
+  args: string[];
+  allowedTools: string[];
+  prompt: string;
+  onEvent: (event: AgentEvent) => void;
+  signal: AbortSignal;
+};
+
+/** Runs `claude -p` in `cwd` until it exits, with edits accepted there and every tool in `DISALLOWED_TOOLS` refused. */
+export async function runClaude({ cwd, env, args, allowedTools, prompt, onEvent, signal }: ClaudeRun): Promise<Outcome> {
   const proc = Bun.spawn(
     [
       "claude",
       "-p",
       ...NO_PROJECT_CONFIG,
-      ...session.args,
+      ...args,
       "--output-format", "stream-json",
       "--verbose",
       "--permission-mode", "acceptEdits",
       "--disallowedTools", ...DISALLOWED_TOOLS,
-      "--json-schema", JSON.stringify(REPORT_SCHEMA),
-      "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools,
+      "--allowedTools", ...allowedTools,
     ],
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe", signal },
   );
@@ -509,7 +518,7 @@ async function runClaude(
     } catch {
       continue;
     }
-    for (const event of toEvents(message, cwd)) appendRunEvent(runId, event.kind, event.text);
+    for (const event of toEvents(message, cwd)) onEvent(event);
     if (message.type === "result") {
       result = message.result ?? null;
       report = message.structured_output;
@@ -518,6 +527,8 @@ async function runClaude(
   }
 
   const code = await proc.exited;
+  // A command the killed agent started can hold stderr open long after it.
+  if (signal.aborted) return { ok: false, result, error: "Stopped" };
   if (code !== 0) return { ok: false, result, error: (await stderr).trim() || `claude exited with ${code}` };
   if (isError) return { ok: false, result, error: "The agent ended with an error" };
   return { ok: true, result, report };

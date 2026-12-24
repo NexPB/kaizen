@@ -1,0 +1,191 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { agentConfigPath } from "./agentconfig.ts";
+import { getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts";
+import { git } from "./git.ts";
+import { runtime } from "./sandbox.ts";
+import { discardSlice, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
+import type { CheckStep, Repo } from "./types.ts";
+
+Object.assign(process.env, {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+  XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "kaizen-xdg-")),
+});
+
+// Stand-ins: `claude` runs turn n as the script `<n>.sh` in the worktree and prints its last line as the report;
+// `docker` runs a step as the script `<step>.sh` of the checkout.
+const bin = mkdtempSync(join(tmpdir(), "kaizen-bin-"));
+const turns = join(bin, "turns");
+const program = (name: string, text: string) => {
+  writeFileSync(join(bin, name), text);
+  chmodSync(join(bin, name), 0o755);
+};
+program(
+  "claude",
+  `#!/bin/sh
+n=$(($(cat ${turns}/count 2>/dev/null || echo 0) + 1)); echo $n > ${turns}/count
+printf '%s\\n' "$@" > ${turns}/$n.args; cat > ${turns}/$n.prompt
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}'
+report=$(sh ${turns}/$n.sh | tail -1)
+printf '{"type":"result","structured_output":%s}\\n' "$report"
+`,
+);
+program("docker", '#!/bin/sh\nshift 7\n[ "$1" = run ] || exit 0\ncd "$CHECKOUT" && exec sh "./$4.sh"\n');
+program("mise", "#!/bin/sh\n[ \"$1\" = env ] && echo '{}'\nexit 0\n");
+
+const path = process.env.PATH;
+const real = { ...runtime };
+beforeAll(() => {
+  process.env.PATH = `${bin}:${path}`;
+  process.env.SLICE_TOKEN = "secret";
+  const srt = join(bin, "srt");
+  program("srt", '#!/bin/sh\nshift 3\nexec "$@"\n');
+  Object.assign(runtime, { problems: async () => [], srt: [srt] });
+});
+afterAll(() => {
+  process.env.PATH = path;
+  delete process.env.SLICE_TOKEN;
+  Object.assign(runtime, real);
+});
+
+const PLAN = "| # | Slice | Status | PR |\n|---|---|---|---|\n| 1 | First Thing | todo | |\n| 2 | Second | todo | |\n";
+
+let count = 0;
+async function repoWithPlan(scripts: string[], check = "test -f good"): Promise<Repo & { origin: string }> {
+  const name = `slices-${++count}`;
+  mkdirSync(turns, { recursive: true });
+  writeFileSync(join(turns, "count"), "0");
+  for (const [i, script] of scripts.entries()) writeFileSync(join(turns, `${i + 1}.sh`), script);
+  const origin = mkdtempSync(join(tmpdir(), "kaizen-origin-"));
+  await git(origin, ["init", "-q", "-b", "main"]);
+  mkdirSync(join(origin, "tests"));
+  writeFileSync(join(origin, "PLAN.md"), PLAN);
+  writeFileSync(join(origin, "ok.sh"), `echo checked; ${check}`);
+  writeFileSync(join(origin, "tests/old.ts"), "1");
+  await git(origin, ["add", "."]);
+  await git(origin, ["commit", "-q", "-m", "base"]);
+  await git(origin, ["branch", "work"]);
+  const clonePath = join(mkdtempSync(join(tmpdir(), "kaizen-clone-")), "c");
+  await git(origin, ["clone", "-q", origin, clonePath]);
+  // Agents do not get the `GIT_*` variables above.
+  await git(clonePath, ["config", "user.name", "t"]);
+  await git(clonePath, ["config", "user.email", "t@example.com"]);
+  mkdirSync(join(process.env.XDG_CONFIG_HOME!, "kaizen"), { recursive: true });
+  const checks = { compose: join(bin, "c.yml"), steps: ["ok"], env: ["SLICE_TOKEN"] };
+  const plan = { branch: "work", path: "PLAN.md", skill: "migration", tests: ["tests/"] };
+  writeFileSync(agentConfigPath(), JSON.stringify({ repos: { [`o/${name}`]: { checks, plan } } }));
+  return { ...saveRepo({ owner: "o", repo: name, clonePath }), origin };
+}
+
+async function settled(id: number) {
+  while (getSlice(id)!.status === "running") await Bun.sleep(20);
+  return (await showSlice(id))!;
+}
+
+const report = (done: boolean, summary = "s") => `echo '${JSON.stringify({ done, title: "T", summary })}'`;
+const commit = (file: string) => `mkdir -p "$(dirname ${file})"; echo x >> ${file}; git add . >&2; git commit -qm ${file} >&2`;
+const prompt = (turn: number) => readFileSync(join(turns, `${turn}.prompt`), "utf8");
+const args = (turn: number) => readFileSync(join(turns, `${turn}.args`), "utf8").split("\n");
+
+test("failed checks go back to the agent in the same session until they pass", async () => {
+  const repo = await repoWithPlan([`${commit("bad")}; ${report(true)}`, `${commit("good")}; ${report(true, "done now")}`]);
+  const started = await startSlice(repo, 1);
+  expect(started).toMatchObject({ status: "running", branch: "work-01-first-thing", baseRef: "work" });
+  const slice = await settled(started.id);
+
+  expect(slice).toMatchObject({ status: "ready", title: "T", summary: "done now", error: null, testsChanged: [] });
+  const steps = slice.events.filter((e) => e.kind === "check").map((e) => (JSON.parse(e.text) as CheckStep).status);
+  expect(steps).toEqual(["running", "failed", "running", "passed"]);
+  expect(prompt(1)).toContain('Do slice 1, "First Thing"');
+  expect(prompt(2)).toContain('"ok" failed');
+  const session = args(1)[args(1).indexOf("--session-id") + 1]!;
+  expect(args(2)[args(2).indexOf("--resume") + 1]).toBe(session);
+  expect(await git(repo.origin, ["branch", "--list", started.branch])).toBe("");
+});
+
+test("the slice fails after three attempts and keeps its commits", async () => {
+  const turn = `${commit("bad")}; ${report(true)}`;
+  const slice = await settled((await startSlice(await repoWithPlan([turn, turn, turn]), 1)).id);
+  expect(slice.status).toBe("failed");
+  expect(slice.error).toStartWith("The ok check still fails after 3 attempts");
+  expect(slice.endSha).not.toBe(slice.startSha);
+  expect(existsSync(join(turns, "count")) && readFileSync(join(turns, "count"), "utf8").trim()).toBe("3");
+});
+
+test("a question waits for the reviewer, whose reply resumes the session", async () => {
+  const repo = await repoWithPlan([report(false, "A or B?"), `${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  expect(await settled(id)).toMatchObject({ status: "asking", summary: "A or B?" });
+  expect(listWaitingSlices({ workspace: "work", login: "me" }).map((s) => s.id)).toContain(id);
+  expect(listWaitingSlices({ workspace: "personal", login: "me" }).map((s) => s.id)).not.toContain(id);
+  expect(startSlice(repo, 1)).rejects.toThrow("Finish slice 1 first");
+
+  replyToSlice(id, "B");
+  expect(() => replyToSlice(id, "again")).toThrow("still working");
+  expect((await settled(id)).status).toBe("ready");
+  expect(prompt(2)).toBe("B");
+  expect(listSliceEvents(id).filter((e) => e.kind === "user").map((e) => e.text)).toEqual(["B"]);
+});
+
+test("loose changes and a report without commits go back to the agent", async () => {
+  const repo = await repoWithPlan([report(true), `echo x > good; ${report(true)}`, `${commit("good")}; ${report(true)}`]);
+  expect((await settled((await startSlice(repo, 1)).id)).status).toBe("ready");
+  expect(prompt(2)).toContain("made no commits");
+  expect(prompt(3)).toContain("good");
+});
+
+test("the checks do not run on commits that change where a token can be sent", async () => {
+  const repo = await repoWithPlan([`${commit("web/.npmrc")}; ${report(true)}`]);
+  const slice = await settled((await startSlice(repo, 1)).id);
+  expect(slice.status).toBe("failed");
+  expect(slice.error).toContain("web/.npmrc, which can send SLICE_TOKEN");
+  expect(slice.events.some((e) => e.kind === "check")).toBe(false);
+});
+
+test("changes to tests that existed before are named, new tests are not", async () => {
+  const repo = await repoWithPlan([`${commit("good")}; ${commit("tests/new.ts")}; ${commit("tests/old.ts")}; ${report(true)}`]);
+  expect((await settled((await startSlice(repo, 1)).id)).testsChanged).toEqual(["tests/old.ts"]);
+});
+
+test("stopping ends the agent, and discarding frees the slice to start again", async () => {
+  const repo = await repoWithPlan(["exec sleep 30"]);
+  const { id, branch } = await startSlice(repo, 1);
+  while (!listSliceEvents(id).some((e) => e.kind === "text")) await Bun.sleep(20);
+  expect(discardSlice(id)).rejects.toThrow("still working");
+  expect(stopSlice(id)).toBe(true);
+  const slice = await settled(id);
+  expect(slice).toMatchObject({ status: "failed", error: "You stopped the slice" });
+  expect(listWaitingSlices({ workspace: "work", login: "me" }).map((s) => s.id)).not.toContain(id);
+
+  while (stopSlice(id)) await Bun.sleep(5);
+  await discardSlice(id);
+  expect(existsSync(sliceWorktree(slice))).toBe(false);
+  expect(await git(repo.clonePath, ["branch", "--list", branch])).toBe("");
+  writeFileSync(join(turns, "2.sh"), report(false));
+  expect((await settled((await startSlice(repo, 1)).id)).status).toBe("asking");
+}, 15_000);
+
+test("opening pushes the branch, adds the draft to Kaizen and removes the worktree", async () => {
+  const repo = await repoWithPlan([`${commit("good")}; ${report(true, "body")}`]);
+  const slice = await settled((await startSlice(repo, 1)).id);
+  const created: unknown[] = [];
+  const url = `https://github.com/o/${repo.repo}/pull/5`;
+  const meta = {
+    title: "T", author: "a", state: "OPEN", isDraft: true, baseRef: "work", headRef: slice.branch, headSha: slice.endSha!,
+    isCrossRepository: false, headRepo: `o/${repo.repo}`, maintainerCanModify: false, body: "body",
+  };
+  const pr = await openSlicePullRequest(slice.id, async (_, input) => (created.push(input), url), async () => meta);
+
+  expect(created).toEqual([{ base: "work", head: slice.branch, title: "T", body: "body" }]);
+  expect((await git(repo.origin, ["rev-parse", slice.branch])).trim()).toBe(slice.endSha!);
+  expect(getSlice(slice.id)).toMatchObject({ status: "opened", prId: pr.id });
+  expect(existsSync(sliceWorktree(slice))).toBe(false);
+  expect(openSlicePullRequest(slice.id)).rejects.toThrow("already opened");
+});

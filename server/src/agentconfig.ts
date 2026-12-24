@@ -16,6 +16,7 @@ export type AgentConfig = {
   seedEnvFile: boolean;
   sandbox: SandboxConfig;
   checks: ChecksConfig | null;
+  plan: PlanConfig | null;
 };
 
 /**
@@ -23,6 +24,13 @@ export type AgentConfig = {
  * order they run, and `env` the server's variables the compose file gets, which agents do not.
  */
 export type ChecksConfig = { compose: string; steps: string[]; env: string[] };
+
+/**
+ * The plan a repo's slices come from: the Markdown file `path` on `branch`, which each slice's branch starts from and
+ * its PR merges into. `skill` names the skill of `branch` that agents follow; `tests` lists the path prefixes of the
+ * tests that guard the work, whose changes the reviewer is told of.
+ */
+export type PlanConfig = { branch: string; path: string; skill: string | null; tests: string[] };
 
 /** `allowedDomains` adds to the hosts the sandbox lets through by default. */
 export type SandboxConfig = { enabled: boolean; allowedDomains: string[] };
@@ -34,6 +42,7 @@ const NONE: AgentConfig = {
   seedEnvFile: false,
   sandbox: { enabled: true, allowedDomains: [] },
   checks: null,
+  plan: null,
 };
 
 /** `$XDG_CONFIG_HOME/kaizen/agents.json`, with `~/.config` when that variable is unset or relative. */
@@ -45,7 +54,7 @@ export function agentConfigPath(): string {
 /**
  * Reads the config at `path` for `owner/repo`: its top-level keys, then those under `repos["owner/repo"]`, whose servers
  * replace top-level ones of the same name, whose tools, env names and sandbox domains add, and whose `seedEnvFile` and
- * `sandbox.enabled` win. `checks` is read under `repos` alone. A missing file gives none, with the sandbox on.
+ * `sandbox.enabled` win. `checks` and `plan` are read under `repos` alone. A missing file gives none, with the sandbox on.
  * `problems` names each stdio server left out because its command, an argument or its `cwd` is a relative path.
  * Throws when the file is not JSON or not in this shape, naming the file.
  */
@@ -98,6 +107,7 @@ export async function loadAgentConfig(
         allowedDomains: [...new Set([...global.allowedDomains, ...local.allowedDomains])],
       },
       checks: scoped.checks === undefined ? null : checksOf(scoped.checks, `repos.${scope}.checks`, invalid),
+      plan: scoped.plan === undefined ? null : planOf(scoped.plan, `repos.${scope}.plan`, invalid),
     },
     problems,
   };
@@ -146,7 +156,7 @@ function section(
   value: Record<string, unknown>,
   at: string,
   invalid: (why: string) => Error,
-): Omit<AgentConfig, "seedEnvFile" | "sandbox" | "checks"> & { seedEnvFile?: boolean; enabled?: boolean; allowedDomains: string[] } {
+): Omit<AgentConfig, "seedEnvFile" | "sandbox" | "checks" | "plan"> & { seedEnvFile?: boolean; enabled?: boolean; allowedDomains: string[] } {
   const { mcpServers = {}, allowedTools = [], env = [], seedEnvFile, sandbox = {} } = value;
   if (!isObject(mcpServers) || !Object.values(mcpServers).every(isObject)) {
     throw invalid(`"${at}mcpServers" must map names to server objects`);
@@ -183,6 +193,43 @@ function checksOf(value: unknown, at: string, invalid: (why: string) => Error): 
     throw invalid(`"${at}.env" must be an array of environment variable names`);
   }
   return { compose, steps, env };
+}
+
+// Neither a branch nor a path may read as an option or a revision range to git.
+const BRANCH = /^(?!-)(?!.*\.\.)[\w./-]+$/;
+const REPO_PATH = /^(?![-/])(?!(?:.*\/)?\.\.(?:\/|$))[^\0:]+$/;
+const SKILL = /^[\w-]+$/;
+
+function planOf(value: unknown, at: string, invalid: (why: string) => Error): PlanConfig {
+  if (!isObject(value)) throw invalid(`"${at}" must be an object`);
+  const { branch, path, skill = null, tests = [] } = value;
+  if (typeof branch !== "string" || !BRANCH.test(branch)) throw invalid(`"${at}.branch" must be a branch name`);
+  if (typeof path !== "string" || !REPO_PATH.test(path)) throw invalid(`"${at}.path" must be a path in the repository`);
+  if (skill !== null && (typeof skill !== "string" || !SKILL.test(skill))) throw invalid(`"${at}.skill" must be a skill's name`);
+  if (!Array.isArray(tests) || !tests.every((t) => typeof t === "string" && REPO_PATH.test(t))) {
+    throw invalid(`"${at}.tests" must be an array of paths in the repository`);
+  }
+  return { branch, path, skill, tests };
+}
+
+/** Returns the `owner/repo` keys of the config at `path` that have a `plan`; none when the file is missing. */
+export async function reposWithPlan(path = agentConfigPath()): Promise<{ owner: string; repo: string }[]> {
+  const text = await readFile(path, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return "{}";
+    throw e;
+  });
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`${path} is not a valid Kaizen agent config: ${(e as Error).message}`);
+  }
+  const repos = isObject(root) && isObject(root.repos) ? root.repos : {};
+  return Object.entries(repos)
+    .filter(([, scoped]) => isObject(scoped) && scoped.plan !== undefined)
+    .map(([name]) => name.split("/"))
+    .filter((parts) => parts.length === 2)
+    .map(([owner, repo]) => ({ owner: owner!, repo: repo! }));
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

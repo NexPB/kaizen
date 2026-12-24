@@ -1,0 +1,373 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { agentEnv, ALLOWED_TOOLS, openSession, runClaude } from "./agent.ts";
+import { loadAgentConfig, type AgentConfig, type PlanConfig } from "./agentconfig.ts";
+import { runSteps, TIMEOUT_MS } from "./checks.ts";
+import {
+  appendSliceEvent,
+  dataDir,
+  getRepo,
+  getSlice,
+  insertSlice,
+  listSliceEvents,
+  STOPPED_SLICE,
+  updateSlice,
+  upsertPullRequest,
+} from "./db.ts";
+import { fetchBase, git, headSha, seedIgnored, uncommittedPaths, withoutGitHooks } from "./git.ts";
+import { createDraftPullRequest, fetchPullRequestMeta } from "./github.ts";
+import { miseConfigChange } from "./mise.ts";
+import { readPlan } from "./plan.ts";
+import { canonicalUrl, parsePullRequestUrl } from "./prurl.ts";
+import { sandboxNote } from "./sandbox.ts";
+import type { CheckStep, Plan, PullRequest, Repo, Slice, SliceDetail } from "./types.ts";
+
+const ATTEMPTS = 3;
+const FEEDBACK_LINES = 80;
+
+/** The slice cannot do what was asked in the state it is in. */
+export class SliceError extends Error {}
+
+const stops = new Map<number, AbortController>();
+const closing = new Set<number>();
+
+/** Returns the worktree the repo's current slice is worked on in. */
+export function sliceWorktree({ owner, repo, number }: Pick<Slice, "owner" | "repo" | "number">): string {
+  return resolve(dataDir, "slices", owner, repo, String(number));
+}
+
+function branchOf(plan: PlanConfig, number: number, name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${plan.branch}-${String(number).padStart(2, "0")}-${slug}`;
+}
+
+/**
+ * Starts an agent on slice `number` of the repo's plan, on a new branch from the plan's branch, and returns the slice
+ * without waiting. Throws `SliceError` when the plan's next slice is another one or cannot start.
+ */
+export async function startSlice(repo: Repo, number: number): Promise<Slice> {
+  const { config } = await loadAgentConfig(repo.owner, repo.repo);
+  if (!config.plan) throw new SliceError(`agents.json names no plan for ${repo.owner}/${repo.repo}`);
+  const plan = await readPlan(repo, config.plan, true);
+  if (plan.error) throw new SliceError(plan.error);
+  if (plan.next !== number) throw new SliceError(plan.blocker ?? `The next slice is ${plan.next}, not ${number}`);
+  const { name } = plan.items.find((i) => i.number === number)!;
+  const branch = branchOf(config.plan, number, name);
+  if (await git(repo.clonePath, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`])) {
+    throw new SliceError(`${branch} is already on GitHub. Delete it, or finish the slice there`);
+  }
+  const slice = insertSlice({
+    owner: repo.owner,
+    repo: repo.repo,
+    number,
+    name,
+    baseRef: config.plan.branch,
+    branch,
+    sessionId: crypto.randomUUID(),
+  });
+  if (!slice) throw new SliceError("Finish or discard the repository's current slice first");
+  run(slice, repo, startPrompt(slice, config, plan), false);
+  return getSlice(slice.id)!;
+}
+
+/**
+ * Sends `body` to the agent of slice `id` in the session it worked in, then checks its work again, and returns the
+ * slice without waiting. Throws `SliceError` while the agent works, or once the slice is opened or discarded.
+ */
+export function replyToSlice(id: number, body: string): Slice {
+  const slice = requireOpen(id);
+  const events = listSliceEvents(id);
+  appendSliceEvent(id, "user", body);
+  updateSlice(id, { status: "running", error: null });
+  // A slice that failed in setup has no session to resume, so its next run starts over with the reply in the prompt.
+  const resume = events.some((e) => e.kind === "tool" || e.kind === "text");
+  const repo = getRepo(slice.owner, slice.repo)!;
+  if (resume) {
+    run(slice, repo, body, true);
+  } else {
+    const again = async () => {
+      const { config } = await loadAgentConfig(slice.owner, slice.repo);
+      if (!config.plan) throw new SliceError(`agents.json names no plan for ${slice.owner}/${slice.repo}`);
+      const plan = await readPlan(repo, config.plan, false);
+      return `${startPrompt(slice, config, plan)}\n\nThe reviewer adds:\n${body}`;
+    };
+    run(slice, repo, again, false);
+  }
+  return getSlice(id)!;
+}
+
+/** Stops the agent or the checks of slice `id`; false when neither runs. */
+export function stopSlice(id: number): boolean {
+  const stop = stops.get(id);
+  stop?.abort();
+  return stop !== undefined;
+}
+
+/** Returns slice `id` with its events and what it changed in the plan's tests; null when there is none. */
+export async function showSlice(id: number): Promise<SliceDetail | null> {
+  const stored = getSlice(id);
+  if (!stored) return null;
+  const { sessionId: _, ...slice } = stored;
+  return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice) };
+}
+
+async function testsChanged(slice: Slice): Promise<string[]> {
+  if (!slice.startSha || !slice.endSha || slice.startSha === slice.endSha) return [];
+  const { config } = await loadAgentConfig(slice.owner, slice.repo);
+  const paths = config.plan?.tests ?? [];
+  const repo = getRepo(slice.owner, slice.repo);
+  if (paths.length === 0 || !repo) return [];
+  const range = [slice.startSha, slice.endSha];
+  const args = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=a", ...range, "--"];
+  const listed = await git(repo.clonePath, [...args, ...paths.map((p) => `:(literal)${p}`)]).catch(() => "");
+  return listed.split("\0").filter(Boolean);
+}
+
+/**
+ * Pushes the branch of slice `id`, opens a draft pull request for it and adds that to Kaizen, whose rounds take over.
+ * The slice's worktree goes. Throws `SliceError` when the slice has no commits or its agent works.
+ */
+export function openSlicePullRequest(id: number, create = createDraftPullRequest, fetchMeta = fetchPullRequestMeta): Promise<PullRequest> {
+  return closeSlice(id, async (slice, repo) => {
+    if (!slice.endSha || slice.endSha === slice.startSha) throw new SliceError("The slice has no commits");
+    await git(repo.clonePath, ["push", "origin", `${slice.endSha}:refs/heads/${slice.branch}`]);
+    const url = await create(repo, {
+      base: slice.baseRef,
+      head: slice.branch,
+      title: slice.title ?? `Slice ${slice.number}: ${slice.name}`,
+      body: slice.summary ?? "",
+    });
+    const ref = parsePullRequestUrl(url);
+    if (!ref) throw new Error(`gh did not answer with a pull request URL: ${url}`);
+    const pr = upsertPullRequest(canonicalUrl(ref), ref, await fetchMeta(ref));
+    updateSlice(id, { status: "opened", prId: pr.id, error: null });
+    await removeWorktree(repo, slice);
+    return pr;
+  });
+}
+
+/** Removes the worktree and the local branch of slice `id`, with its commits, so that the plan can start it again. */
+export function discardSlice(id: number): Promise<void> {
+  return closeSlice(id, async (slice, repo) => {
+    await removeWorktree(repo, slice);
+    await git(repo.clonePath, ["branch", "-D", slice.branch]).catch(() => {});
+    updateSlice(id, { status: "discarded" });
+  });
+}
+
+async function closeSlice<T>(id: number, close: (slice: Slice, repo: Repo) => Promise<T>): Promise<T> {
+  const slice = requireOpen(id);
+  closing.add(id);
+  try {
+    return await close(slice, getRepo(slice.owner, slice.repo)!);
+  } finally {
+    closing.delete(id);
+  }
+}
+
+function requireOpen(id: number) {
+  const slice = getSlice(id);
+  if (!slice) throw new SliceError("Slice not found");
+  if (slice.status === "opened" || slice.status === "discarded") throw new SliceError(`The slice was already ${slice.status}`);
+  if (slice.status === "running" || stops.has(id)) throw new SliceError("The agent is still working on the slice");
+  if (closing.has(id)) throw new SliceError("The slice is being opened or discarded");
+  return slice;
+}
+
+async function removeWorktree(repo: Repo, slice: Slice): Promise<void> {
+  const worktree = sliceWorktree(slice);
+  if (existsSync(worktree)) await git(repo.clonePath, ["worktree", "remove", "--force", worktree]);
+}
+
+type StoredSlice = NonNullable<ReturnType<typeof getSlice>>;
+
+function run(slice: StoredSlice, repo: Repo, prompt: string | (() => Promise<string>), resume: boolean): void {
+  const stop = new AbortController();
+  stops.set(slice.id, stop);
+  void (async () => work(slice, repo, typeof prompt === "string" ? prompt : await prompt(), resume, stop.signal))()
+    .catch(async (e: Error) => {
+      const endSha = await headSha(sliceWorktree(slice)).catch(() => slice.endSha);
+      updateSlice(slice.id, { status: "failed", endSha, error: stop.signal.aborted ? STOPPED_SLICE : e.message });
+    })
+    .finally(() => stops.delete(slice.id));
+}
+
+async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume: boolean, signal: AbortSignal): Promise<void> {
+  const { id } = slice;
+  const cwd = sliceWorktree(slice);
+  const setup = (label: string) => {
+    appendSliceEvent(id, "setup", label);
+    signal.throwIfAborted();
+  };
+  const loaded = await loadAgentConfig(slice.owner, slice.repo);
+  const { config } = loaded;
+  await sandboxNote(config.sandbox);
+  if (!existsSync(cwd)) {
+    setup(`Create ${slice.branch} from ${slice.baseRef}`);
+    const base = resume ? slice.branch : await fetchBase(repo.clonePath, slice.baseRef, signal);
+    await git(repo.clonePath, ["worktree", "prune"], signal);
+    await git(repo.clonePath, ["worktree", "add", ...(resume ? [] : ["--no-track", "-B", slice.branch]), cwd, base], signal);
+  }
+  const startSha = slice.startSha ?? (await headSha(cwd));
+  updateSlice(id, { startSha });
+  const mise = await miseConfigChange(cwd, startSha, signal);
+  if (mise) throw new Error("The slice changed the mise config, which runs commands. Open the draft pull request to approve it there");
+  setup("Copy ignored dependencies from the clone");
+  await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
+  setup("Install tools with mise");
+  const env = withoutGitHooks(await agentEnv(cwd, config, signal));
+  setup("Start the agent");
+
+  let prompt = firstPrompt;
+  let resumed = resume;
+  for (let attempt = 1; ; attempt++) {
+    const report = await runAgent(slice, cwd, repo, env, loaded, prompt, resumed, signal);
+    const endSha = await headSha(cwd);
+    updateSlice(id, { endSha, title: report.title, summary: report.summary });
+    if (!report.done) {
+      updateSlice(id, { status: "asking" });
+      return;
+    }
+    const problem = await findProblem(slice, repo, config, startSha, endSha, cwd, signal);
+    if (!problem) {
+      updateSlice(id, { status: "ready" });
+      return;
+    }
+    if (attempt === ATTEMPTS) {
+      throw new Error(`${problem.title} after ${ATTEMPTS} attempts. Reply to the agent, or open the draft pull request as it is`);
+    }
+    prompt = problem.prompt;
+    resumed = true;
+  }
+}
+
+type Problem = { title: string; prompt: string };
+
+/** Returns what the agent must fix before the slice is ready, null when its commits pass the repo's checks. */
+async function findProblem(
+  slice: Slice,
+  repo: Repo,
+  config: AgentConfig,
+  startSha: string,
+  endSha: string,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<Problem | null> {
+  const loose = await uncommittedPaths(cwd);
+  if (loose.length > 0) {
+    const prompt = `These paths have changes that no commit holds:\n${loose.join("\n")}\nCommit what belongs to the slice and undo the rest.`;
+    return { title: "Changes are still not committed", prompt };
+  }
+  if (startSha === endSha) {
+    return { title: "The slice still has no commits", prompt: "You reported the slice as done, but made no commits. Do the work and commit it." };
+  }
+  if (!config.checks) return null;
+  await refuseRegistryChange(repo, config.checks.env, startSha, endSha);
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
+  const record = (step: CheckStep) => appendSliceEvent(slice.id, "check", JSON.stringify(step));
+  const failed = await runSteps({ ...repo, name: "slice", sha: endSha }, config.checks, record, limit);
+  if (!failed) return null;
+  const output = failed.output!.split("\n").slice(-FEEDBACK_LINES).join("\n");
+  return {
+    title: `The ${failed.name} check still fails`,
+    prompt: [
+      `Kaizen ran the checks on your commits, and "${failed.name}" failed. The end of its output:`,
+      "",
+      output,
+      "",
+      "Find the cause, fix it and commit. Do not weaken, skip or delete a test or a rule to make the check pass: if the",
+      "check itself is wrong, stop with `done` false and say why.",
+    ].join("\n"),
+  };
+}
+
+const REGISTRY_CONFIG = /(?:^|\/)(?:\.npmrc|\.yarnrc(?:\.yml)?|pnpm-workspace\.yaml|\.pnpmfile\.c?js|bunfig\.toml|auth\.json)$/;
+
+// The checks run on commits nobody reviewed yet, and such a file can send a step's token to another host.
+async function refuseRegistryChange(repo: Repo, tokens: string[], startSha: string, endSha: string): Promise<void> {
+  if (tokens.length === 0) return;
+  const listed = await git(repo.clonePath, ["diff", "--name-only", "-z", "--no-renames", startSha, endSha]);
+  const changed = listed.split("\0").filter((path) => REGISTRY_CONFIG.test(path));
+  if (changed.length > 0) {
+    throw new Error(
+      `The checks did not run: the slice changed ${changed.join(", ")}, which can send ${tokens.join(", ")} to another ` +
+        "host. Review that file, then open the draft pull request and run its checks",
+    );
+  }
+}
+
+type Report = { done: boolean; title: string; summary: string };
+
+const REPORT_SCHEMA = {
+  type: "object",
+  properties: {
+    done: { type: "boolean", description: "True when the slice is finished and committed; false when you need the reviewer" },
+    title: { type: "string", description: "The pull request's title" },
+    summary: {
+      type: "string",
+      description: "Markdown. When done: the pull request's description. When not: your questions, each with your recommendation",
+    },
+  },
+  required: ["done", "title", "summary"],
+  additionalProperties: false,
+};
+
+async function runAgent(
+  slice: StoredSlice,
+  cwd: string,
+  repo: Repo,
+  env: Record<string, string>,
+  loaded: Awaited<ReturnType<typeof loadAgentConfig>>,
+  prompt: string,
+  resume: boolean,
+  signal: AbortSignal,
+): Promise<Report> {
+  const session = await openSession(repo.clonePath, slice, loaded, signal);
+  for (const problem of session.problems) appendSliceEvent(slice.id, "setup", problem);
+  const outcome = await runClaude({
+    cwd,
+    env,
+    args: [
+      ...session.args,
+      resume ? "--resume" : "--session-id", slice.sessionId,
+      "--json-schema", JSON.stringify(REPORT_SCHEMA),
+    ],
+    allowedTools: [...ALLOWED_TOOLS, "Skill", "TodoWrite", "Bash(git mv:*)", "Bash(git rm:*)", ...session.allowedTools],
+    prompt,
+    onEvent: (event) => appendSliceEvent(slice.id, event.kind, event.text),
+    signal,
+  }).finally(session.dispose);
+  signal.throwIfAborted();
+  if (!outcome.ok) throw new Error(outcome.error);
+  const report = outcome.report as Partial<Report> | undefined;
+  if (typeof report?.done !== "boolean" || typeof report.title !== "string" || typeof report.summary !== "string") {
+    throw new Error("The agent ended without a report");
+  }
+  return { done: report.done, title: report.title.trim(), summary: report.summary.trim() };
+}
+
+export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): string {
+  const { path, skill } = config.plan!;
+  const merged = plan.items.filter((i) => i.state === "done" && i.status !== "done" && i.number !== null);
+  return [
+    `Do slice ${slice.number}, "${slice.name}", of the plan in ${path}.`,
+    ...(skill ? [`Follow the \`${skill}\` skill, except where this message differs.`] : []),
+    "",
+    `The working directory is a worktree on ${slice.branch}, just created from ${slice.baseRef}: the branch is ready, so`,
+    "create no other branch or worktree and merge nothing.",
+    ...(merged.length > 0
+      ? [`The pull requests of these slices are merged, so set them to done in the plan: ${merged.map((i) => i.number).join(", ")}.`]
+      : []),
+    "",
+    "Commit as you go, with a message that says what changed. Pass it with `-m`, never `-F` or `-t`; for several lines,",
+    "use `-m \"$(cat <<'EOF' ... EOF)\"`. Do not push or open a pull request: the reviewer does that in Kaizen.",
+    config.checks
+      ? `Do not install packages. When you report the slice as done, Kaizen runs these checks on your commits and sends you what fails: ${config.checks.steps.join(", ")}.`
+      : "State in the summary which checks you ran.",
+    "",
+    "Stop with `done` false when a decision is the reviewer's to make, before you build on a guess. They answer here.",
+    "When the slice is done, commit the plan's update with it, and write `title` and `summary` as the pull request's title",
+    "and description, following the repository's pull request template if it has one.",
+  ].join("\n");
+}
+
