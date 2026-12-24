@@ -352,6 +352,8 @@ export type PullRequestDetail = {
   testCheck: TestCheck;
   /** Why Kaizen refuses to push a round to the PR's head branch; null when it can push. */
   pushRefusal: string | null;
+  /** The open slice this PR came from, whose agent the reviewer can reply to; null when there is none. */
+  slice: { id: number; number: number } | null;
   cached: boolean;
 };
 
@@ -506,8 +508,8 @@ export type PlanDraftDetail = PlanDraft & {
 
 /**
  * `asking`: the agent stopped with a question. `ready`: the work is committed and passed the checks. `failed`: it
- * stopped before that. `terminal`: the reviewer works with the agent in a terminal. `opened`: `prId` is its pull
- * request.
+ * stopped before that. `terminal`: the reviewer works with the agent in a terminal. `opened`: its pull request `prId`
+ * has all its commits; the other states can have a `prId` too, once the reviewer replies after that.
  */
 export type SliceStatus = "running" | "asking" | "ready" | "failed" | "terminal" | "opened" | "discarded";
 
@@ -546,7 +548,11 @@ export type SliceDetail = Slice & {
   testsChanged: string[];
   packages: PackageChange[];
   pr: PullRequest | null;
+  mise: MiseChange | null;
 };
+
+/** The slice's mise config, which the reviewer must approve by `digest` before mise runs on it. */
+export type MiseChange = { digest: string; details: ApprovalDetails["mise-config"] };
 
 /** The version ranges a manifest had and has for a package; null where it does not name it. */
 export type PackageChange = { name: string; from: string | null; to: string | null };

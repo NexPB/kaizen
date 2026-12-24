@@ -6,7 +6,7 @@ import { agentConfigPath } from "./agentconfig.ts";
 import { getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts";
 import { git } from "./git.ts";
 import { runtime } from "./sandbox.ts";
-import { continueInTerminal, discardSlice, handBack, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
+import { approveSliceMise, continueInTerminal, discardSlice, handBack, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
 import type { CheckStep, Repo } from "./types.ts";
 
 Object.assign(process.env, {
@@ -247,6 +247,60 @@ test("opening pushes the branch, adds the draft to Kaizen and removes the worktr
   expect((await showSlice(slice.id, false, merged))!.pr).toMatchObject({ number: 5, state: "OPEN", isDraft: true });
   expect((await showSlice(slice.id, true, merged))!.pr).toMatchObject({ state: "MERGED", isDraft: false });
   expect((await showSlice(slice.id))!.pr).toMatchObject({ state: "MERGED" });
+});
+
+test("a reply after the pull request is opened goes on in the same session and is pushed to it", async () => {
+  const more = `${commit("more")}; ${report(true, "both")}`;
+  const repo = await repoWithPlan([`${commit("good")}; ${report(true, "first")}`, more, report(true, "nothing to do")]);
+  const { id, branch } = await settled((await startSlice(repo, 1)).id);
+  const url = `https://github.com/o/${repo.repo}/pull/6`;
+  const github = { state: "OPEN", body: "first" };
+  const fetchMeta = async () => ({
+    title: "T", author: "a", isDraft: true, baseRef: "work", headRef: branch, headSha: (await git(repo.origin, ["rev-parse", branch])).trim(),
+    isCrossRepository: false, headRepo: `o/${repo.repo}`, maintainerCanModify: false, ...github,
+  });
+  const describe = async (_: unknown, __: string, body: string) => void (github.body = body);
+  await openSlicePullRequest(id, async () => url, fetchMeta);
+  await git(repo.origin, ["checkout", "-q", branch]);
+  await git(repo.origin, ["commit", "-q", "--allow-empty", "-m", "on GitHub"]);
+  await git(repo.origin, ["checkout", "-q", "main"]);
+
+  replyToSlice(id, "add more");
+  const ready = await settled(id);
+  expect(ready).toMatchObject({ status: "ready", summary: "both" });
+  expect(args(2)).toContain("--resume");
+  expect(prompt(2)).toBe("add more");
+  expect(await git(repo.clonePath, ["log", "--format=%s", "-2", branch])).toBe("more\non GitHub\n");
+  expect(discardSlice(id)).rejects.toThrow("has a pull request");
+
+  await openSlicePullRequest(id, async () => "no second one", fetchMeta, describe);
+  expect(await showSlice(id)).toMatchObject({ status: "opened", pr: { url, headSha: ready.endSha } });
+  expect(github.body).toBe("both");
+
+  replyToSlice(id, "anything else?");
+  expect((await settled(id)).status).toBe("opened");
+  expect(existsSync(sliceWorktree(ready))).toBe(false);
+
+  github.state = "MERGED";
+  await showSlice(id, true, fetchMeta);
+  expect(() => replyToSlice(id, "x")).toThrow("pull request is merged");
+});
+
+test("a changed mise config waits for approval, and the reply it held back then goes to the agent", async () => {
+  const tools = `printf '[tools]\\nnode = "24"\\n' > mise.toml; git add . >&2; git commit -qm tools >&2`;
+  const repo = await repoWithPlan([`${tools}; ${report(false, "A or B?")}`, `${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  const { mise } = await settled(id);
+  expect(mise!.details.files.map((f) => f.path)).toEqual(["mise.toml"]);
+
+  replyToSlice(id, "B");
+  expect(await settled(id)).toMatchObject({ status: "failed", error: expect.stringContaining("Approve the change") });
+  expect(readFileSync(join(turns, "count"), "utf8").trim()).toBe("1");
+  expect(approveSliceMise(id, "other")).rejects.toThrow("changed since you opened this page");
+
+  await approveSliceMise(id, mise!.digest);
+  expect(await settled(id)).toMatchObject({ status: "ready", mise: null });
+  expect(prompt(2)).toBe("B");
 });
 
 test("a terminal resumes the session without the server's variables, and handing back reports and checks again", async () => {

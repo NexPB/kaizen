@@ -26,6 +26,7 @@ import {
   listUnseenDiscussions,
   listUnsentComments,
   getSlice,
+  getSliceOfPullRequest,
   listWaitingRounds,
   listWaitingSlices,
   markDiscussionSeen,
@@ -66,6 +67,7 @@ import {
 } from "./review.ts";
 import {
   continueInTerminal,
+  approveSliceMise,
   discardSlice,
   handBack,
   openSlicePullRequest,
@@ -238,6 +240,7 @@ async function showPullRequest(id: number, refresh: boolean): Promise<Response> 
     grouping: groupingState(id),
     testCheck: testCheckState(pr, repo),
     pushRefusal: pushRefusal(pr),
+    slice: pr.state === "OPEN" ? getSliceOfPullRequest(id) : null,
     cached,
   } satisfies PullRequestDetail);
 }
@@ -754,6 +757,13 @@ const server = Bun.serve({
         const { body } = (await req.json()) as { body?: unknown };
         if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
         return onPlanWork(() => replyToSlice(Number(req.params.id), body.trim()), 202);
+      },
+    },
+    "/api/slices/:id/mise": {
+      POST: async (req) => {
+        const { digest } = (await req.json()) as { digest?: unknown };
+        if (typeof digest !== "string") return error(400, "Expected the digest of the mise config");
+        return onPlanWork(() => approveSliceMise(Number(req.params.id), digest), 202);
       },
     },
     "/api/slices/:id/editor": {

@@ -248,6 +248,12 @@ export async function createDraftPullRequest(
   return out.trim().split("\n").at(-1)!;
 }
 
+/** Sets the title and the description of pull request `ref`. */
+export async function describePullRequest({ owner, repo, number }: PullRequestRef, title: string, body: string): Promise<void> {
+  const input = JSON.stringify({ title, body });
+  await exec(["gh", "api", "--method", "PATCH", `repos/${owner}/${repo}/pulls/${number}`, "--input", "-"], { stdin: input });
+}
+
 /** A link to lines `startLine` (null for one line) to `line` of `path` at `commitSha`, which GitHub shows as a snippet. */
 export function permalink(ref: PullRequestRef, comment: Omit<LineComment, "body">): string {
   const { commitSha, path, startLine, line } = comment;

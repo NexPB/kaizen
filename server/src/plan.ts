@@ -44,7 +44,7 @@ export function planItems(rows: PlanRow[], slices: Slice[], prState: (row: PlanR
     const pr = prState(row, slice);
     const state = (): PlanItem["state"] => {
       if (row.status === "done" || pr === "MERGED") return "done";
-      if (slice && slice.status !== "opened") return "active";
+      if (slice && slice.status !== "opened" && pr !== "CLOSED") return "active";
       if (pr === "OPEN" || (row.status === "in review" && pr === null)) return "review";
       return "todo";
     };

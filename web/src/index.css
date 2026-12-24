@@ -739,6 +739,7 @@ a.plan-active { font-weight: var(--base-text-weight-semibold); }
 .slice-status { display: inline-flex; align-items: center; gap: var(--base-size-4); }
 .pr-meta a.slice-status > strong { color: inherit; }
 .slice-timeline { margin-bottom: var(--base-size-16); }
+.slice-approval { max-width: none; margin-bottom: var(--base-size-16); }
 .pr-meta .slice-actions-end { flex: 1 1 240px; justify-content: flex-end; align-items: center; min-width: 0; }
 .pr-meta .slice-actions-end:has(.btn + .btn) { flex-basis: 420px; }
 .pr-meta .slice-actions-end .btn { flex: none; }

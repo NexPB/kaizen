@@ -335,6 +335,9 @@ db.run(`
 addColumn("slices", "terminal_block", "TEXT");
 // The commit the slice became ready on; null once its agent works again.
 addColumn("slices", "ready_sha", "TEXT");
+addColumn("slices", "approved_mise", "TEXT");
+addColumn("slices", "described", "TEXT");
+db.run("UPDATE slices SET described = summary WHERE pr_id IS NOT NULL AND described IS NULL");
 
 db.run(`
   CREATE TABLE IF NOT EXISTS slice_events (
@@ -1280,12 +1283,28 @@ export function appendDiscussionEvent(discussionId: number, kind: DiscussionEven
   );
 }
 
-/** `terminalBlock` is the Rex block the slice was last opened in; `readySha` is null unless its agent last left it ready. */
-type StoredSlice = Slice & { sessionId: string; terminalBlock: string | null; readySha: string | null };
+/**
+ * `terminalBlock` is the Rex block the slice was last opened in; `readySha` is null unless its agent last left it ready;
+ * `approvedMise` is the digest of the mise config the reviewer approved; `described` is the summary Kaizen last gave the
+ * slice's pull request as its description.
+ */
+type StoredSlice = Slice & {
+  sessionId: string;
+  terminalBlock: string | null;
+  readySha: string | null;
+  approvedMise: string | null;
+  described: string | null;
+};
+
+/** Returns `slice` without what only the server uses. */
+export function publicSlice({ sessionId: _, terminalBlock: __, readySha: ___, approvedMise: ____, described: _____, ...slice }: StoredSlice): Slice {
+  return slice;
+}
 
 const SLICE_COLUMNS = `id, owner, repo, number, name, base_ref AS baseRef, branch, session_id AS sessionId, status,
   start_sha AS startSha, end_sha AS endSha, title, summary, error, pr_id AS prId, started_at AS startedAt,
-  updated_at AS updatedAt, terminal_block AS terminalBlock, ready_sha AS readySha`;
+  updated_at AS updatedAt, terminal_block AS terminalBlock, ready_sha AS readySha,
+  approved_mise AS approvedMise, described`;
 
 /** Records a new running slice, or returns null while the repo has one that is not opened or discarded. */
 export const insertSlice = db.transaction(
@@ -1303,6 +1322,11 @@ export const insertSlice = db.transaction(
 
 export function getSlice(id: number): StoredSlice | null {
   return db.query<StoredSlice, [number]>(`SELECT ${SLICE_COLUMNS} FROM slices WHERE id = ?`).get(id);
+}
+
+/** Returns the slice opened as pull request `prId`, null when there is none. */
+export function getSliceOfPullRequest(prId: number): Pick<Slice, "id" | "number"> | null {
+  return db.query<Pick<Slice, "id" | "number">, [number]>("SELECT id, number FROM slices WHERE pr_id = ? ORDER BY id DESC").get(prId);
 }
 
 /** Lists the repo's slices that were not discarded, oldest first. */
@@ -1323,20 +1347,21 @@ export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
     )
     .all(STOPPED_SLICE);
   const personal = (s: Slice) => s.owner.toLowerCase() === login.toLowerCase();
-  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, terminalBlock: __, readySha: ___, ...slice }) => slice);
+  return slices.filter((s) => personal(s) === (workspace === "personal")).map(publicSlice);
 }
 
 /** Sets the given fields of slice `id`; the others keep their value. */
 export function updateSlice(
   id: number,
   change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> &
-    Partial<Pick<StoredSlice, "readySha">> & { status?: SliceStatus; terminalBlock?: string },
+    Partial<Pick<StoredSlice, "readySha" | "approvedMise" | "described">> & { status?: SliceStatus; terminalBlock?: string },
 ): void {
   const next = { ...getSlice(id)!, ...change };
   db.run(
     `UPDATE slices SET status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
-       terminal_block = ?, ready_sha = ?, updated_at = datetime('now') WHERE id = ?`,
-    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha, id],
+       terminal_block = ?, ready_sha = ?, approved_mise = ?, described = ?, updated_at = datetime('now') WHERE id = ?`,
+    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha,
+      next.approvedMise, next.described, id],
   );
 }
 

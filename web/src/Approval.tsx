@@ -87,7 +87,7 @@ export function ApprovalRequest({ approval, reason, runs = true, onDecided }: Pr
   )
 }
 
-function MiseConfigDetails({ details }: { details: ApprovalDetails['mise-config'] }) {
+export function MiseConfigDetails({ details }: { details: ApprovalDetails['mise-config'] }) {
   return (
     <>
       <p className="approval-reason">

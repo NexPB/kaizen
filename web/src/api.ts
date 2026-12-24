@@ -154,7 +154,10 @@ export const api = {
   /** Closes the slice's tab; its agent reports, then the checks run. */
   handBackSlice: (id: number) => request<Slice>(`/slices/${id}/hand-back`, { method: 'POST' }),
   stopSlice: (id: number) => request<void>(`/slices/${id}/stop`, { method: 'POST' }),
-  /** Pushes the slice's branch and opens a draft pull request on GitHub. */
+  /** Approves the slice's mise config that `digest` names; the agent then gets the replies that waited for it. */
+  approveSliceMise: (id: number, digest: string) =>
+    request<Slice>(`/slices/${id}/mise`, { method: 'POST', body: JSON.stringify({ digest }) }),
+  /** Pushes the slice's branch and opens a draft pull request on GitHub, unless the slice has one. */
   openSlicePullRequest: (id: number) => request<PullRequest>(`/slices/${id}/open`, { method: 'POST' }),
   /** Deletes the slice's worktree and branch, with its commits. */
   discardSlice: (id: number) => request<null>(`/slices/${id}/discard`, { method: 'POST' }),

@@ -6,6 +6,8 @@ import {
   GitPullRequestDraftIcon,
   LinkExternalIcon,
   QuestionIcon,
+  ShieldCheckIcon,
+  ShieldIcon,
   StopIcon,
   TerminalIcon,
   TrashIcon,
@@ -15,6 +17,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from './api.ts'
+import { MiseConfigDetails } from './Approval.tsx'
 import type { Crumb } from './App.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { Markdown } from './Markdown.tsx'
@@ -65,7 +68,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<{ sha: string; list: FileDiff[] } | null>(null)
   const [reply, setReply] = useState('')
-  const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | null>(null)
+  const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | 'approve' | null>(null)
   const [discarding, setDiscarding] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [terminal, setTerminal] = useState(CONNECTING)
@@ -197,11 +200,18 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
       await load()
       if (terminalOpen) location.replace(`#/slices/${id}`)
     })
+  const hasPr = slice.pr !== null
   const openPullRequest = () =>
     act('open', async () => {
       const pr = await api.openSlicePullRequest(id)
       location.hash = `#/prs/${pr.id}`
-      toast(`Draft pull request #${pr.number} is open on GitHub`, 'success')
+      toast(hasPr ? `The new commits are in pull request #${pr.number}` : `Draft pull request #${pr.number} is open on GitHub`, 'success')
+    })
+  const approve = (digest: string) =>
+    act('approve', async () => {
+      askToNotify()
+      await api.approveSliceMise(id, digest)
+      await load()
     })
   const discard = () =>
     act('discard', async () => {
@@ -217,7 +227,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     toast('Added to your reply to the agent', 'attention')
   }
 
-  const discardButtons = discarding ? (
+  const discardButtons = hasPr ? null : discarding ? (
     <>
       <span>Discard the slice and its commits?</span>
       <button className="btn" disabled={busy !== null} onClick={() => setDiscarding(false)}>Cancel</button>
@@ -243,6 +253,8 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
   )
   const lost = terminal.connection === 'closed' || terminal.connection === 'failed'
   const settled = slice.status === 'asking' || slice.status === 'ready' || slice.status === 'failed'
+  const canReply = settled || (opened && slice.pr?.state === 'OPEN')
+  const toPush = changed && settled && slice.status !== 'asking' && slice.pr?.headSha !== changed
   return (
     <>
     {inTerminalNow && headerEnd && createPortal(
@@ -282,7 +294,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           {slice.name} <span className="pr-number">Slice {slice.number}</span>
         </h1>
         <div className="pr-meta">
-          {slice.pr ? (
+          {opened && slice.pr ? (
             <a className="slice-status" href={`#/prs/${slice.pr.id}`} title={`Show pull request #${slice.pr.number}`}>
               <PullRequestStateIcon pr={slice.pr} />
               <strong>{PR_LABEL[stateOf(slice.pr)]}</strong>
@@ -296,6 +308,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           <span>
             <span className="ref">{slice.branch}</span> into <span className="ref">{slice.baseRef}</span>
           </span>
+          {!opened && slice.pr && <a href={`#/prs/${slice.pr.id}`}>#{slice.pr.number}</a>}
           <span className="slice-actions-end">
             <SliceStanding slice={slice} open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
             {running && (
@@ -316,7 +329,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
 
       <SliceHistory slice={slice} open={historyOpen} />
 
-      {slice.error && !stoppedByCheck(slice) && (
+      {slice.error && !stoppedByCheck(slice) && !(canReply && slice.mise) && (
         <p className="flash flash-danger">
           <AlertIcon size={16} />
           <span className="flash-message slice-error">{slice.error}</span>
@@ -331,6 +344,21 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           </header>
           <div className="comment-body markdown"><Markdown>{slice.summary}</Markdown></div>
         </article>
+      )}
+      {canReply && slice.mise && (
+        <div className="box approval slice-approval">
+          <div className="box-header approval-header">
+            <ShieldIcon size={16} />
+            <span>The mise config needs your approval before the agent goes on</span>
+          </div>
+          <MiseConfigDetails details={slice.mise.details} />
+          <div className="approval-actions">
+            <button className="btn btn-sm" disabled={busy !== null} title="Trust exactly this content in this slice; a reply that waited for it goes to the agent" onClick={() => approve(slice.mise!.digest)}>
+              <ShieldCheckIcon size={16} />
+              {busy === 'approve' ? 'Approving…' : 'Approve'}
+            </button>
+          </div>
+        </div>
       )}
       {settled && slice.testsChanged.length > 0 && (
         <div className="flash flash-attention">
@@ -372,40 +400,41 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           </div>
         </div>
       )}
-      {settled && (
+      {canReply && (
         <div className="slice-reply">
           <textarea
             className="form-control"
             aria-label="Reply to the agent"
-            placeholder={slice.status === 'asking' ? 'Answer the agent' : 'Ask the agent for a change, or comment on lines below'}
+            placeholder={slice.status === 'asking' ? 'Answer the agent' : opened ? 'Ask the agent for a change to its pull request' : 'Ask the agent for a change, or comment on lines below'}
             value={reply}
             onChange={(e) => setReply(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reply.trim() && !busy) void send()
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reply.trim() && !busy && !slice.mise) void send()
             }}
           />
           <div className="slice-actions">
             {discardButtons}
             <span className="slice-actions-end">
-              <button className="btn" disabled={busy !== null} title="Open the agent's session in a Rex tab" onClick={inTerminal}>
+              <button className="btn" disabled={busy !== null || slice.mise !== null} title={slice.mise ? 'Approve the mise config first' : "Open the agent's session in a Rex tab"} onClick={inTerminal}>
                 <TerminalIcon size={16} />
                 {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
               </button>
               <button
                 className={`btn${slice.status === 'asking' ? ' btn-primary' : ''}`}
-                disabled={busy !== null || !reply.trim()}
+                disabled={busy !== null || !reply.trim() || slice.mise !== null}
+                title={slice.mise ? 'Approve the mise config first' : undefined}
                 onClick={send}
               >
                 {busy === 'reply' ? 'Sending…' : 'Send to agent'}
               </button>
-              {changed && slice.status !== 'asking' && (
+              {toPush && (
                 <button
                   className={`btn${slice.status === 'ready' ? ' btn-primary' : ''}`}
                   disabled={busy !== null}
-                  title={`Push ${slice.branch} and open a draft pull request`}
+                  title={hasPr ? `Push the new commits to ${slice.branch}` : `Push ${slice.branch} and open a draft pull request`}
                   onClick={openPullRequest}
                 >
-                  {busy === 'open' ? 'Opening…' : 'Open draft pull request'}
+                  {hasPr ? (busy === 'open' ? 'Pushing…' : 'Push to pull request') : busy === 'open' ? 'Opening…' : 'Open draft pull request'}
                 </button>
               )}
             </span>
