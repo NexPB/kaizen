@@ -120,7 +120,7 @@ The sandbox does not apply to these containers. The compose file sets their limi
 
 ## Plan
 
-With `plan`, the home page shows a *Plans* tab, where **Start slice** gives the plan's next slice to an agent.
+With `plan`, *Plans* in the top bar lists the plan's slices, where **Start slice** gives the next one to an agent.
 
 ```json
 {

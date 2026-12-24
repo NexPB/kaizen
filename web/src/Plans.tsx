@@ -13,43 +13,54 @@ import { useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { askToNotify } from './notify.ts'
 import { toast } from './toast.ts'
+import { getWorkspace, setWorkspace as saveWorkspace } from './workspace.ts'
+import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
 
-/** The plans of `workspace` as the clones last fetched them, then, with `refresh`, as GitHub has them; null until the first answer. */
-export function usePlans(workspace: Workspace, refresh: boolean): Plan[] | null {
-  const [plans, setPlans] = useState<{ workspace: Workspace; list: Plan[] } | null>(null)
+/** The plans of the workspace last picked, as the clones last fetched them, then as GitHub has them. */
+export function Plans() {
+  const [workspace, setWorkspace] = useState(getWorkspace)
+  const [fetched, setFetched] = useState<{ workspace: Workspace; list: Plan[] } | null>(null)
 
   useEffect(() => {
     let current = true
-    const show = (list: Plan[]) => current && setPlans({ workspace, list })
+    const show = (list: Plan[]) => current && setFetched({ workspace, list })
     api.listPlans(workspace, false).then(
       (list) => {
         show(list)
-        if (current && refresh && list.length > 0) api.listPlans(workspace, true).then(show, () => {})
+        if (current && list.length > 0) api.listPlans(workspace, true).then(show, () => {})
       },
       (e: Error) => current && toast(e.message),
     )
     return () => {
       current = false
     }
-  }, [workspace, refresh])
+  }, [workspace])
 
-  return plans?.workspace === workspace ? plans.list : null
-}
-
-export function Plans({ plans }: { plans: Plan[] | null }) {
-  if (!plans) return <div className="skeleton skeleton-row" aria-busy="true" />
-  if (plans.length === 0) {
-    return (
-      <div className="box">
-        <div className="box-empty">
-          <TasklistIcon size={24} />
-          <h2>No plans</h2>
-          <p className="muted">Name a repository's plan in agents.json, and an agent can work through its slices.</p>
-        </div>
-      </div>
-    )
+  function changeWorkspace(next: Workspace) {
+    saveWorkspace(next)
+    setWorkspace(next)
   }
-  return plans.map((plan) => <PlanBox key={`${plan.owner}/${plan.repo}`} plan={plan} />)
+
+  const plans = fetched?.workspace === workspace ? fetched.list : null
+  return (
+    <section>
+      <header className="plans-head">
+        <h1>Plans</h1>
+        <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
+      </header>
+      {!plans && <div className="skeleton skeleton-row" aria-busy="true" aria-label="Loading plans" />}
+      {plans?.length === 0 && (
+        <div className="box">
+          <div className="box-empty">
+            <TasklistIcon size={24} />
+            <h2>No plans</h2>
+            <p className="muted">Name a repository's plan in agents.json, and an agent can work through its slices.</p>
+          </div>
+        </div>
+      )}
+      {plans?.map((plan) => <PlanBox key={`${plan.owner}/${plan.repo}`} plan={plan} />)}
+    </section>
+  )
 }
 
 function PlanBox({ plan }: { plan: Plan }) {

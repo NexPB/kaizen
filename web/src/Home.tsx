@@ -1,19 +1,19 @@
 import { parsePullRequestUrl } from '@kaizen/server/prurl'
 import type { Dashboard, DashboardSection, KaizenWaiting, Workspace } from '@kaizen/server/types'
-import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon, TasklistIcon } from '@primer/octicons-react'
+import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { needsYou } from './needs.ts'
 import { NeedsYou } from './NeedsYou.tsx'
-import { Plans, usePlans } from './Plans.tsx'
 import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
 import { toast } from './toast.ts'
+import { getWorkspace, setWorkspace as saveWorkspace } from './workspace.ts'
+import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
 
-export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen' | 'plans'
+export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen'
 
-const WORKSPACE_KEY = 'kaizen.workspace'
 const dashboardKey = (workspace: Workspace) => `kaizen.dashboard.${workspace}`
 
 // GitHub's search takes seconds, so the page renders the last answer at once and asks again behind it.
@@ -90,15 +90,13 @@ function Section({ section, tab }: { section: DashboardSection; tab: 'created' |
 
 /** The home page: what waits for the user, their open PRs on GitHub, and the PRs opened in Kaizen (`list`), in the workspace last picked. */
 export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; page: number; search: string } }) {
-  const [workspace, setWorkspace] = useState<Workspace>(() =>
-    localStorage.getItem(WORKSPACE_KEY) === 'personal' ? 'personal' : 'work',
-  )
+  const [workspace, setWorkspace] = useState(getWorkspace)
   const [dashboard, setDashboard] = useState(() => lastDashboard(workspace))
   const [error, setError] = useState<string | null>(null)
   const [waiting, setWaiting] = useState<KaizenWaiting | null>(null)
 
   function changeWorkspace(next: Workspace) {
-    localStorage.setItem(WORKSPACE_KEY, next)
+    saveWorkspace(next)
     setWorkspace(next)
     setDashboard(lastDashboard(next))
     setWaiting(null)
@@ -129,7 +127,6 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
   }, [workspace])
 
   const section = tab === 'created' ? dashboard?.created : dashboard?.reviewRequested
-  const plans = usePlans(workspace, tab === 'plans')
   const needs = waiting && needsYou(dashboard, waiting)
 
   return (
@@ -150,25 +147,12 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
           <EyeIcon size={16} /> Review requests
           {dashboard && <span className="counter">{dashboard.reviewRequested.total}</span>}
         </a>
-        {(tab === 'plans' || !!plans?.length) && (
-          <a className="tab" href="#/plans" aria-current={tab === 'plans' ? 'page' : undefined}>
-            <TasklistIcon size={16} /> Plans
-          </a>
-        )}
         <div className="tabs-actions">
-          <div className="segmented" role="group" aria-label="Workspace">
-            {(['work', 'personal'] as const).map((w) => (
-              <button key={w} className="segmented-item" aria-pressed={workspace === w} onClick={() => changeWorkspace(w)}>
-                {w === 'work' ? 'Work' : 'Personal'}
-              </button>
-            ))}
-          </div>
+          <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
         </div>
       </nav>
 
-      {tab === 'plans' ? (
-        <Plans plans={plans} />
-      ) : tab === 'kaizen' ? (
+      {tab === 'kaizen' ? (
         <PullRequestList {...list} workspace={workspace} />
       ) : tab === 'needs-you' ? (
         <>

@@ -77,7 +77,7 @@ export function SliceView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs: Cru
   const { repo, name, number } = slice ?? {}
   useEffect(() => {
     if (!name) return
-    onCrumbs([{ label: 'Plans', href: '#/plans' }, { label: `${repo} slice ${number}` }])
+    onCrumbs([{ label: `${repo} slice ${number}` }])
     document.title = `${name} · Slice ${number} · Kaizen`
   }, [repo, name, number, onCrumbs])
 

@@ -1,5 +1,7 @@
+import { GitPullRequestIcon, TasklistIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
+import { Plans } from './Plans.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
 import { SliceView } from './SliceView.tsx'
 import { Toaster } from './Toaster.tsx'
@@ -32,6 +34,7 @@ export default function App() {
   const [path, query] = useHashRoute().split('?')
   const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
   const sliceId = Number(path.match(/^#\/slices\/(\d+)$/)?.[1]) || null
+  const inPlans = path === '#/plans' || sliceId !== null
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
   const tab: Tab =
@@ -42,15 +45,15 @@ export default function App() {
   const focusComment = Number(params.get('comment')) || null
   const focusThread = params.get('thread')
   const focusRound = Number(params.get('round')) || null
-  const homeTabs: Record<string, HomeTab> = { '#/created': 'created', '#/review-requests': 'review-requests', '#/kaizen': 'kaizen', '#/plans': 'plans' }
+  const homeTabs: Record<string, HomeTab> = { '#/created': 'created', '#/review-requests': 'review-requests', '#/kaizen': 'kaizen' }
   const homeTab = homeTabs[path] ?? 'needs-you'
 
   useEffect(() => {
     if (prId === null && sliceId === null) {
       setCrumbs([])
-      document.title = 'Pull requests · Kaizen'
+      document.title = inPlans ? 'Plans · Kaizen' : 'Pull requests · Kaizen'
     }
-  }, [prId, sliceId])
+  }, [prId, sliceId, inPlans])
 
   return (
     <>
@@ -58,23 +61,36 @@ export default function App() {
         <a href="#/" className="app-mark" aria-label="Kaizen home">
           <KaizenMark />
         </a>
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <a className="crumb" href="#/">Pull requests</a>
-          {crumbs.map((c) => [
-            <span key={`${c.label}/`} className="sep" aria-hidden="true">/</span>,
-            c.href ? (
-              <a key={c.label} className="crumb" href={c.href}>{c.label}</a>
-            ) : (
-              <span key={c.label} className="crumb">{c.label}</span>
-            ),
-          ])}
+        <nav className="app-nav" aria-label="Kaizen">
+          <a className="app-nav-item" href="#/" aria-label="Pull requests" aria-current={inPlans ? undefined : 'true'}>
+            <GitPullRequestIcon size={16} />
+            <span>Pull requests</span>
+          </a>
+          <a className="app-nav-item" href="#/plans" aria-label="Plans" aria-current={inPlans ? 'true' : undefined}>
+            <TasklistIcon size={16} />
+            <span>Plans</span>
+          </a>
         </nav>
+        {crumbs.length > 0 && (
+          <nav className="crumbs" aria-label="Breadcrumb">
+            {crumbs.map((c, i) => [
+              i > 0 && <span key={`${c.label}/`} className="sep" aria-hidden="true">/</span>,
+              c.href ? (
+                <a key={c.label} className="crumb" href={c.href}>{c.label}</a>
+              ) : (
+                <span key={c.label} className="crumb">{c.label}</span>
+              ),
+            ])}
+          </nav>
+        )}
       </header>
       <main>
         {prId !== null ? (
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
         ) : sliceId !== null ? (
           <SliceView key={sliceId} id={sliceId} onCrumbs={setCrumbs} />
+        ) : path === '#/plans' ? (
+          <Plans />
         ) : path === '#/open' && params.get('url') ? (
           <OpenPullRequest key={params.get('url')} url={params.get('url')!} />
         ) : (

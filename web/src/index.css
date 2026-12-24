@@ -47,6 +47,20 @@ code, .mono { font-family: var(--fontStack-monospace); }
 }
 .app-mark { display: inline-flex; flex-shrink: 0; color: var(--fgColor-default); border-radius: 50%; }
 .app-mark:hover { color: var(--fgColor-muted); }
+.app-nav { display: flex; flex-shrink: 0; gap: var(--base-size-4); }
+.app-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--base-size-8);
+  height: var(--base-size-32);
+  padding: 0 var(--base-size-8);
+  color: var(--fgColor-default);
+  border-radius: var(--borderRadius-medium);
+}
+.app-nav-item svg { color: var(--fgColor-muted); }
+.app-nav-item:hover { text-decoration: none; background: var(--bgColor-neutral-muted); }
+.app-nav-item[aria-current] { font-weight: var(--base-text-weight-semibold); background: var(--bgColor-neutral-muted); }
+.app-nav + .crumbs { padding-left: var(--base-size-12); border-left: var(--borderWidth-thin) solid var(--borderColor-default); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-2); font-weight: var(--base-text-weight-semibold); }
 .crumb { white-space: nowrap; color: var(--fgColor-default); padding: var(--base-size-4) var(--base-size-6); border-radius: var(--borderRadius-medium); }
 a.crumb:hover { text-decoration: none; background: var(--bgColor-neutral-muted); }
@@ -681,6 +695,8 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .pr-checks-error { padding-top: var(--base-size-8); }
 .check-waiting { color: var(--fgColor-muted); }
 
+.plans-head { display: flex; align-items: center; justify-content: space-between; margin: var(--base-size-16) 0 var(--base-size-24); }
+.plans-head h1 { font: var(--text-title-shorthand-medium); }
 .plan-row .pr-row-main { display: flex; align-items: center; min-height: var(--control-small-size); }
 .plan-row .btn { margin-left: auto; }
 .plan-row .pr-row-icon { display: flex; align-items: center; padding: 0; }
@@ -1205,8 +1221,9 @@ main:has(.files-side) {
   main:has(.files-side) { margin-left: 0; }
   .files-side { display: none; }
   .crumbs { flex-wrap: nowrap; min-width: 0; }
-  .crumbs > .crumb:first-child:not(:last-child), .crumbs > .crumb:first-child:not(:last-child) + .sep { display: none; }
+  .app-nav:has(+ .crumbs) span { display: none; }
   .crumb { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .crumbs > .crumb:last-child:not(:first-child) { flex-shrink: 0; }
 }
 
 /* Loading */
