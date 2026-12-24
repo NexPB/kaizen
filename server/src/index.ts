@@ -131,7 +131,7 @@ function parseNewComment(input: unknown): NewReviewComment | null {
   return { path, side, line, startSide, startLine: startLine as number | null, body: body.trim(), githubThreadId };
 }
 
-// Bun closes a request that is silent for 10 seconds, and mise may install tools first.
+// Bun closes a request that is silent for 10 seconds; mise may install tools, and a push or a worktree's removal can be slow.
 const SETUP_SECONDS = 255;
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -730,6 +730,7 @@ const server = Bun.serve({
         if (!isLine(number)) return error(400, "Expected a slice number");
         const clone = getRepo(owner, repo);
         if (!clone) return error(409, `Set a local clone for ${owner}/${repo} first`);
+        server.timeout(req, SETUP_SECONDS);
         return onPlanWork(() => startSlice(clone, number), 202);
       },
     },
@@ -798,7 +799,10 @@ const server = Bun.serve({
           headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
         });
       },
-      POST: (req) => onPlanWork(() => continueInTerminal(Number(req.params.id))),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => continueInTerminal(Number(req.params.id)));
+      },
     },
     "/api/slices/:id/terminal/input": {
       POST: async (req) => {
@@ -821,10 +825,16 @@ const server = Bun.serve({
       POST: (req) => onPlanWork(() => handBack(Number(req.params.id)), 202),
     },
     "/api/slices/:id/open": {
-      POST: (req) => onPlanWork(() => openSlicePullRequest(Number(req.params.id)), 201),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => openSlicePullRequest(Number(req.params.id)), 201);
+      },
     },
     "/api/slices/:id/discard": {
-      POST: (req) => onPlanWork(() => discardSlice(Number(req.params.id))),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => discardSlice(Number(req.params.id)));
+      },
     },
     "/api/approvals/:id/approve": {
       POST: (req) => decideRoute(Number(req.params.id), true),
