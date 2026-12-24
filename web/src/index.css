@@ -747,6 +747,8 @@ a.plan-active { font-weight: var(--base-text-weight-semibold); }
 }
 /* The page behind does not scroll, and its scrollbar's strip would be light. */
 html:has(.slice-terminal:not([inert])) { overflow: hidden; scrollbar-gutter: auto; }
+/* The page keeps its scroll position, which can be past the header. */
+html:has(.slice-terminal:not([inert])) .app-header { position: sticky; z-index: 11; top: 0; }
 @media (prefers-reduced-motion: reduce) { .slice-terminal { transition: none; } }
 
 .terminal-strip { display: flex; align-items: center; gap: var(--base-size-16); padding: var(--base-size-16); border-radius: var(--borderRadius-medium); }
