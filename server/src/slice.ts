@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { copyFile, lstat, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { agentEnv, ALLOWED_TOOLS, DISALLOWED_TOOLS, NO_PROJECT_CONFIG, openSession, runClaude } from "./agent.ts";
+import { agentEnv, AUTO_MODE, NO_PROJECT_CONFIG, openSession, runClaude } from "./agent.ts";
 import { loadAgentConfig, type AgentConfig, type PlanConfig } from "./agentconfig.ts";
 import { checkoutOf, runSteps, TIMEOUT_MS, type ChecksTarget } from "./checks.ts";
 import {
@@ -20,16 +20,14 @@ import {
 } from "./db.ts";
 import { fetchBase, git, headSha, seedIgnored, uncommittedPaths, withoutGitHooks } from "./git.ts";
 import { createDraftPullRequest, describePullRequest, fetchPullRequestMeta } from "./github.ts";
-import { committedMiseConfigChange, miseConfigChange } from "./mise.ts";
+import { committedMiseConfigChange, miseConfigChange, setsOnlyVersions } from "./mise.ts";
 import { readPlan } from "./plan.ts";
 import { canonicalUrl, parsePullRequestUrl } from "./prurl.ts";
-import { sandboxNote } from "./sandbox.ts";
 import { rex, type Terminal } from "./terminal.ts";
 import type { CheckStep, MiseChange, PackageChange, Plan, PullRequest, Repo, Slice, SliceDetail } from "./types.ts";
 
 const ATTEMPTS = 3;
 const FEEDBACK_LINES = 80;
-const SLICE_TOOLS = [...ALLOWED_TOOLS, "Skill", "TodoWrite", "Bash(git mv:*)", "Bash(git rm:*)"];
 
 /** The slice cannot do what was asked in the state it is in. */
 export class SliceError extends Error {}
@@ -148,6 +146,7 @@ async function miseChange(slice: StoredSlice): Promise<MiseChange | null> {
   if (!repo || !slice.startSha || !slice.endSha || slice.startSha === slice.endSha) return null;
   const need = await committedMiseConfigChange(repo.clonePath, slice.endSha, slice.startSha);
   if (need?.kind !== "mise-config" || need.digest === slice.approvedMise) return null;
+  if (await setsOnlyVersions(repo.clonePath, slice.endSha, slice.startSha)) return null;
   return { digest: need.digest, details: { ...need.details, baseRef: slice.baseRef } };
 }
 
@@ -173,15 +172,14 @@ export async function continueInTerminal(id: number, terminal: Terminal = rex): 
       throw new SliceError("The agent has not started on this slice yet. Reply to it instead");
     }
     const { cwd, env, loaded } = await prepare(slice, repo, true, () => {}, new AbortController().signal);
-    const session = await openSession(repo.clonePath, slice, loaded);
+    const session = await openSession(repo.clonePath, slice, loaded, undefined, { auto: true });
     const argv = [
       "claude",
       ...NO_PROJECT_CONFIG,
       ...session.args,
       "--resume", slice.sessionId,
-      "--permission-mode", "acceptEdits",
-      "--disallowedTools", ...DISALLOWED_TOOLS,
-      "--allowedTools", ...SLICE_TOOLS, ...session.allowedTools,
+      ...AUTO_MODE,
+      ...allowed(session.allowedTools),
     ];
     const terminalBlock = await terminal.open(`Slice ${slice.number}: ${slice.name}`, cwd, env, argv);
     updateSlice(id, { status: "terminal", error: null, terminalBlock });
@@ -417,7 +415,6 @@ async function prepare(slice: StoredSlice, repo: Repo, resume: boolean, onStep: 
   const cwd = sliceWorktree(slice);
   const loaded = await loadAgentConfig(slice.owner, slice.repo);
   const { config } = loaded;
-  await sandboxNote(config.sandbox);
   if (!existsSync(cwd)) {
     onStep(`Create ${slice.branch} from ${slice.baseRef}`);
     const base = resume ? slice.branch : await fetchBase(repo.clonePath, slice.baseRef, signal);
@@ -433,11 +430,15 @@ async function prepare(slice: StoredSlice, repo: Repo, resume: boolean, onStep: 
     signal.throwIfAborted();
   }
   const mise = await miseConfigChange(cwd, startSha, signal);
-  if (mise && mise.digest !== slice.approvedMise) throw new Error(MISE_CHANGED);
+  if (mise && mise.digest !== slice.approvedMise) {
+    // mise also reads files no commit holds, which `setsOnlyVersions` does not see.
+    const committed = await committedMiseConfigChange(cwd, "HEAD", startSha, signal);
+    if (committed?.digest !== mise.digest || !(await setsOnlyVersions(cwd, "HEAD", startSha, signal))) throw new Error(MISE_CHANGED);
+  }
   onStep("Copy ignored dependencies from the clone");
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
   onStep("Install tools with mise");
-  const env = withoutGitHooks(await agentEnv(cwd, config, signal));
+  const env = withoutGitHooks(await agentEnv(cwd, { env: config.env, sandbox: { ...config.sandbox, enabled: false } }, signal));
   return { cwd, startSha, env, loaded };
 }
 
@@ -596,7 +597,7 @@ async function runAgent(
   resume: boolean,
   signal: AbortSignal,
 ): Promise<Report> {
-  const session = await openSession(repo.clonePath, slice, loaded, signal);
+  const session = await openSession(repo.clonePath, slice, loaded, signal, { auto: true });
   for (const problem of session.problems) appendSliceEvent(slice.id, "setup", problem);
   const outcome = await runClaude({
     cwd,
@@ -606,8 +607,8 @@ async function runAgent(
       resume ? "--resume" : "--session-id", slice.sessionId,
       "--json-schema", JSON.stringify(REPORT_SCHEMA),
     ],
-    allowedTools: [...SLICE_TOOLS, ...session.allowedTools],
-    prompt,
+    permissionArgs: [...AUTO_MODE, "--permission-prompts", "none", ...allowed(session.allowedTools)],
+    prompt: resume ? `${prompt}\n\n(${PERMISSIONS} This replaces what you were told before.)` : prompt,
     onEvent: (event) => appendSliceEvent(slice.id, event.kind, event.text),
     signal,
   }).finally(session.dispose);
@@ -619,6 +620,14 @@ async function runAgent(
   }
   return { done: report.done, title: report.title.trim(), summary: report.summary.trim() };
 }
+
+function allowed(tools: string[]): string[] {
+  return tools.length === 0 ? [] : ["--allowedTools", ...tools];
+}
+
+const PERMISSIONS =
+  "You run in auto mode: you can run the project's commands and read the web. Nobody is there to answer a permission " +
+  "prompt, so when a call you need is refused, stop with `done` false and say what you need.";
 
 export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): string {
   const { path, skill } = config.plan!;
@@ -633,12 +642,12 @@ export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): stri
       ? [`The pull requests of these slices are merged, so set them to done in the plan: ${merged.map((i) => i.number).join(", ")}.`]
       : []),
     "",
-    "Read and change files with the file tools: the shell runs git, and refuses most other commands.",
-    "Commit as you go, with a message that says what changed. Pass it with `-m`, never `-F` or `-t`; for several lines,",
-    "use `-m \"$(cat <<'EOF' ... EOF)\"`. Do not push or open a pull request: the reviewer does that in Kaizen.",
-    config.checks?.lock
-      ? `To add, upgrade or remove a package, edit ${config.checks.lock.manifest} alone: Kaizen then updates and commits ${config.checks.lock.lockfile}. You cannot install packages, so their files are not here to read.`
-      : "Do not install packages.",
+    PERMISSIONS,
+    "Commit as you go, with a message that says what changed. Do not push or open a pull request: the reviewer does that",
+    "in Kaizen.",
+    ...(config.checks?.lock
+      ? [`When ${config.checks.lock.manifest} changes, Kaizen updates and commits ${config.checks.lock.lockfile} before the checks, if you have not.`]
+      : []),
     config.checks
       ? `When you report the slice as done, Kaizen runs these checks on your commits and sends you what fails: ${config.checks.steps.join(", ")}.`
       : "State in the summary which checks you ran.",

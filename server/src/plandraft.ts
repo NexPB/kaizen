@@ -1,14 +1,13 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { agentEnv, ALLOWED_TOOLS, DISALLOWED_TOOLS, NO_PROJECT_CONFIG, openSession } from "./agent.ts";
+import { agentEnv, AUTO_MODE, NO_PROJECT_CONFIG, openSession } from "./agent.ts";
 import { loadAgentConfig, parsePlanConfig, setPlanConfig, type PlanConfig } from "./agentconfig.ts";
 import { dataDir, getPlanDraft, getRepo, insertPlanDraft, updatePlanDraft, type StoredPlanDraft } from "./db.ts";
 import { baseRefOf, fetchBase, git, uncommittedPaths, withoutGitHooks } from "./git.ts";
 import { miseConfigChange } from "./mise.ts";
 import { defaultBranch, nextSlice, parsePlan, planItems, readPlan } from "./plan.ts";
 import { draftPrompt, planFiles, templates, UNFILLED } from "./plantemplate.ts";
-import { sandboxNote } from "./sandbox.ts";
 import { rex, type Terminal } from "./terminal.ts";
 import type { PlanDraft, PlanDraftDetail, Repo } from "./types.ts";
 
@@ -189,11 +188,10 @@ async function refuseUnfinishedPlan(repo: Repo): Promise<void> {
 async function openTerminal(draft: StoredPlanDraft, repo: Repo, terminal: Terminal): Promise<PlanDraft> {
   const cwd = draftWorktree(draft);
   const loaded = await loadAgentConfig(draft.owner, draft.repo);
-  await sandboxNote(loaded.config.sandbox);
   const base = (await git(repo.clonePath, ["merge-base", baseRefOf(draft.baseRef), `refs/heads/${draft.branch}`])).trim();
   if (await miseConfigChange(cwd, base)) throw new PlanDraftError("The draft changed the mise config, which runs commands. Undo that change first");
-  const env = withoutGitHooks(await agentEnv(cwd, loaded.config));
-  const session = await openSession(repo.clonePath, draft, loaded);
+  const env = withoutGitHooks(await agentEnv(cwd, { env: loaded.config.env, sandbox: { ...loaded.config.sandbox, enabled: false } }));
+  const session = await openSession(repo.clonePath, draft, loaded, undefined, { auto: true });
   // Only a draft that never had a terminal has no session to resume. The prompt goes first: tool lists take what follows.
   const start = draft.terminalBlock === null
     ? [draftPrompt(draft), "--session-id", draft.sessionId]
@@ -203,9 +201,8 @@ async function openTerminal(draft: StoredPlanDraft, repo: Repo, terminal: Termin
     ...start,
     ...NO_PROJECT_CONFIG,
     ...session.args,
-    "--permission-mode", "acceptEdits",
-    "--disallowedTools", ...DISALLOWED_TOOLS,
-    "--allowedTools", ...ALLOWED_TOOLS, "Skill", "TodoWrite", ...session.allowedTools,
+    ...AUTO_MODE,
+    ...(session.allowedTools.length === 0 ? [] : ["--allowedTools", ...session.allowedTools]),
   ]);
   updatePlanDraft(draft.id, { status: "terminal", terminalBlock });
   return publicDraft(getPlanDraft(draft.id)!);

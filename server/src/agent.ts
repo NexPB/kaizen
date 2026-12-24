@@ -91,6 +91,14 @@ export const DISALLOWED_TOOLS = [
   "Bash(git commit *--tem*)",
 ];
 
+const CONFINED = ["--permission-mode", "acceptEdits", "--disallowedTools", ...DISALLOWED_TOOLS];
+
+/** The flags of an agent of a plan: Claude Code's auto mode, less what puts work on GitHub, which the reviewer does. */
+export const AUTO_MODE = [
+  "--permission-mode", "auto",
+  "--disallowedTools", "Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)",
+];
+
 // Without these, `claude -p` runs the hooks and MCP servers a checkout's `.claude/settings.json` and `.mcp.json` name,
 // even in a folder never trusted.
 export const NO_PROJECT_CONFIG = ["--setting-sources", "user", "--strict-mcp-config"];
@@ -104,7 +112,8 @@ export type Session = { args: string[]; allowedTools: string[]; problems: string
 /**
  * Fetches `pr`'s base branch into the clone `cwd` belongs to and returns its permissions, skills, agents and commands
  * as a `Session`, with the MCP servers, tools and sandbox of `loaded`, a `loadAgentConfig` result for `pr`'s repo.
- * Bash runs in that sandbox, apart from `excludedCommands`.
+ * Bash runs in that sandbox, apart from `excludedCommands`; with `auto`, for a session with `AUTO_MODE`, there is no
+ * sandbox and file tools leave the working directory.
  * Throws `SandboxUnavailableError` when the sandbox is on and cannot start.
  */
 export async function openSession(
@@ -112,15 +121,15 @@ export async function openSession(
   pr: Pick<PullRequest, "baseRef">,
   { config, problems }: { config: AgentConfig; problems: string[] },
   signal?: AbortSignal,
-  excludedCommands: string[] = [],
+  { excludedCommands = [], auto = false }: { excludedCommands?: string[]; auto?: boolean } = {},
 ): Promise<Session> {
-  const note = await sandboxNote(config.sandbox);
-  const sandbox = config.sandbox.enabled ? claudeSandbox(config.sandbox, await gitCommonDir(cwd), excludedCommands) : null;
+  const note = auto ? null : await sandboxNote(config.sandbox);
+  const sandbox = !auto && config.sandbox.enabled ? claudeSandbox(config.sandbox, await gitCommonDir(cwd), excludedCommands) : null;
   const permissions = await basePermissions(cwd, pr.baseRef, signal);
   const plugin = await basePlugin(cwd, pr.baseRef, signal);
   return {
     args: [
-      ...settingsArgs(permissions, sandbox),
+      ...(auto ? ["--settings", JSON.stringify({ permissions: permissions ?? {} })] : settingsArgs(permissions, sandbox)),
       ...(plugin.dir === null ? [] : ["--plugin-dir", plugin.dir]),
       ...mcpConfigArgs(config),
     ],
@@ -256,7 +265,7 @@ async function execute(
       cwd: run.worktreePath,
       env,
       args: [...session.args, "--json-schema", JSON.stringify(REPORT_SCHEMA)],
-      allowedTools: [...ALLOWED_TOOLS, ...session.allowedTools],
+      permissionArgs: [...CONFINED, "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools],
       prompt: buildPrompt(pr, comments),
       onEvent: (event) => appendRunEvent(run.id, event.kind, event.text),
       signal,
@@ -483,14 +492,15 @@ type ClaudeRun = {
   cwd: string;
   env: Record<string, string>;
   args: string[];
-  allowedTools: string[];
+  /** The permission mode, and the tools allowed and refused. */
+  permissionArgs: string[];
   prompt: string;
   onEvent: (event: AgentEvent) => void;
   signal: AbortSignal;
 };
 
-/** Runs `claude -p` in `cwd` until it exits, with edits accepted there and every tool in `DISALLOWED_TOOLS` refused. */
-export async function runClaude({ cwd, env, args, allowedTools, prompt, onEvent, signal }: ClaudeRun): Promise<Outcome> {
+/** Runs `claude -p` in `cwd` until it exits. */
+export async function runClaude({ cwd, env, args, permissionArgs, prompt, onEvent, signal }: ClaudeRun): Promise<Outcome> {
   const proc = Bun.spawn(
     [
       "claude",
@@ -499,9 +509,7 @@ export async function runClaude({ cwd, env, args, allowedTools, prompt, onEvent,
       ...args,
       "--output-format", "stream-json",
       "--verbose",
-      "--permission-mode", "acceptEdits",
-      "--disallowedTools", ...DISALLOWED_TOOLS,
-      "--allowedTools", ...allowedTools,
+      ...permissionArgs,
     ],
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe", signal },
   );

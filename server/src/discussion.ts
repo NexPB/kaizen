@@ -159,7 +159,7 @@ async function reply(
   }
   const loaded = await loadAgentConfig(pr.owner, pr.repo);
   const env = withoutGitHooks(allowedEnv(loaded.config.env));
-  const session = await openSession(cwd, pr, loaded, undefined, UNSANDBOXED);
+  const session = await openSession(cwd, pr, loaded, undefined, { excludedCommands: UNSANDBOXED });
   try {
     for (const problem of session.problems) appendDiscussionEvent(discussion.id, "text", problem);
     await converse(discussion, cwd, env, session, prompt, resume);

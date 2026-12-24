@@ -64,7 +64,7 @@ Checkouts get the clone's ignored `deps`, `_build` and `node_modules`. They get 
 
 ## Sandbox
 
-The agents' Bash commands, mise and the test check run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime):
+The agents' Bash commands, mise and the test check of pull requests run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime). The agents of a [plan](#plan) do not: they work in Claude Code's auto mode.
 
 - **Writes** go only to the checkout, temp folders, mise's folders and Kaizen's package cache in `<KAIZEN_DATA>/cache`. Kaizen points the Hex, npm, Bun, Yarn, pip and Go caches there.
 - **Reads** of credentials are refused, for example `~/.ssh`, `~/.config/gh`, `~/.claude`, `~/.aws`, `~/.netrc`, shell history and this config file.
@@ -167,13 +167,15 @@ The plan needs a table with the columns `Slice` and `Status`, and `#` for the sl
 
 Slices go in order, one at a time. A slice is done when its status is `done` or its pull request is merged. A row without a number stops the plan until its status is `done`.
 
-The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. While that pull request is open you can still reply to the agent on the slice's page, and **Push to pull request** adds its new commits. When the slice changes a mise config, the page asks for your approval before the agent goes on. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
+The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. While that pull request is open you can still reply to the agent on the slice's page, and **Push to pull request** adds its new commits. When the slice changes more in a mise config than versions of tools in mise's registry, the page asks for your approval before the agent goes on. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
 
-**Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It has the same sandbox and allowed tools, but asks you where the agent on its own is refused. The slice's page shows that tab live under **Terminal**, and you can work in either: the terminal takes the size of the one you use. **Hand back** closes the tab, and the agent and the checks go on from there.
+The agent runs in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes), without the sandbox: it can run commands and read files and the web as you, and a classifier refuses what looks unsafe. It cannot `git push`, `gh pr create` or `gh pr merge`. It gets no tokens beyond the names in `env`.
+
+**Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It is in auto mode too, but can ask you. The slice's page shows that tab live under **Terminal**, and you can work in either: the terminal takes the size of the one you use. **Hand back** closes the tab, and the agent and the checks go on from there.
 
 ### Write a plan
 
-**New plan** on *Plans* asks for a repository with a local clone, a new branch and a goal. Kaizen creates the branch from the default branch and opens a Claude Code session in a tab of the Rex session that runs Kaizen, with the same sandbox and allowed tools as a slice. There you write these files with the agent, for a branch `me/checkout`:
+**New plan** on *Plans* asks for a repository with a local clone, a new branch and a goal. Kaizen creates the branch from the default branch and opens a Claude Code session in a tab of the Rex session that runs Kaizen, in auto mode, as for a slice. There you write these files with the agent, for a branch `me/checkout`:
 
 - `docs/plans/checkout/PLAN.md`: the slices. Its line `Tests that guard the work:` gives the entry's `tests`, as path prefixes in backticks.
 - `docs/plans/checkout/NOTES.md`: decisions and findings.

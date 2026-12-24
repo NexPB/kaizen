@@ -144,7 +144,7 @@ test("a question waits for the reviewer, whose reply resumes the session", async
   replyToSlice(id, "B");
   expect(() => replyToSlice(id, "again")).toThrow("still working");
   expect((await settled(id)).status).toBe("ready");
-  expect(prompt(2)).toBe("B");
+  expect(prompt(2)).toStartWith("B");
   expect(listSliceEvents(id).filter((e) => e.kind === "user").map((e) => e.text)).toEqual(["B"]);
 });
 
@@ -184,7 +184,7 @@ test("a slice that changes packages gets its lockfile updated, committed and che
     { name: "react", from: "^18", to: "^19" },
     { name: "vite", from: null, to: "^8" },
   ]);
-  expect(prompt(1)).toContain("edit package.json alone");
+  expect(prompt(1)).toContain("Kaizen updates and commits app.lock");
   expect(prompt(2)).toContain("no such package");
   const cwd = sliceWorktree(slice);
   expect((await git(cwd, ["log", "-1", "--format=%s", "--name-only"])).trim()).toBe("chore: update app.lock\n\napp.lock");
@@ -269,7 +269,7 @@ test("a reply after the pull request is opened goes on in the same session and i
   const ready = await settled(id);
   expect(ready).toMatchObject({ status: "ready", summary: "both" });
   expect(args(2)).toContain("--resume");
-  expect(prompt(2)).toBe("add more");
+  expect(prompt(2)).toStartWith("add more");
   expect(await git(repo.clonePath, ["log", "--format=%s", "-2", branch])).toBe("more\non GitHub\n");
   expect(discardSlice(id)).rejects.toThrow("has a pull request");
 
@@ -286,8 +286,21 @@ test("a reply after the pull request is opened goes on in the same session and i
   expect(() => replyToSlice(id, "x")).toThrow("pull request is merged");
 });
 
+test("a slice's agent runs in auto mode without a sandbox, and a plain tool version needs no approval", async () => {
+  const tools = `printf '[tools]\\ncaddy = "2.10.2"\\n' > mise.toml; git add . >&2; git commit -qm tools >&2`;
+  const repo = await repoWithPlan([`${tools}; ${report(false, "A or B?")}`, `${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  expect((await settled(id)).mise).toBeNull();
+  expect(args(1)[args(1).indexOf("--permission-mode") + 1]).toBe("auto");
+  expect(args(1)).toContain("Bash(git push:*)");
+  expect(args(1)[args(1).indexOf("--permission-prompts") + 1]).toBe("none");
+  expect(JSON.parse(args(1)[args(1).indexOf("--settings") + 1]!)).toEqual({ permissions: {} });
+  replyToSlice(id, "B");
+  expect((await settled(id)).status).toBe("ready");
+});
+
 test("a changed mise config waits for approval, and the reply it held back then goes to the agent", async () => {
-  const tools = `printf '[tools]\\nnode = "24"\\n' > mise.toml; git add . >&2; git commit -qm tools >&2`;
+  const tools = `printf '[env]\\n_.source = "./x.sh"\\n' > mise.toml; git add . >&2; git commit -qm tools >&2`;
   const repo = await repoWithPlan([`${tools}; ${report(false, "A or B?")}`, `${commit("good")}; ${report(true)}`]);
   const { id } = await startSlice(repo, 1);
   const { mise } = await settled(id);
@@ -300,7 +313,7 @@ test("a changed mise config waits for approval, and the reply it held back then 
 
   await approveSliceMise(id, mise!.digest);
   expect(await settled(id)).toMatchObject({ status: "ready", mise: null });
-  expect(prompt(2)).toBe("B");
+  expect(prompt(2)).toStartWith("B");
 });
 
 test("a terminal resumes the session without the server's variables, and handing back reports and checks again", async () => {
