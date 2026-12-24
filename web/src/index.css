@@ -673,6 +673,14 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   overflow-wrap: anywhere;
 }
 
+.pr-checks { max-width: 920px; margin-bottom: var(--base-size-16); padding: var(--base-size-8) var(--base-size-16); }
+.pr-checks-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); }
+.pr-checks-head > svg, .pr-checks-summary { color: var(--fgColor-muted); }
+.pr-checks-head .btn { margin-left: auto; }
+.pr-checks .approval, .pr-checks-steps { margin-top: var(--base-size-8); }
+.pr-checks-error { padding-top: var(--base-size-8); }
+.check-waiting { color: var(--fgColor-muted); }
+
 .commits { margin: 0; padding: 0; list-style: none; }
 .commit-row { display: flex; align-items: center; gap: var(--base-size-8); padding: var(--base-size-4) 0; color: var(--fgColor-default); }
 .commit-row > svg { flex: none; color: var(--fgColor-muted); }

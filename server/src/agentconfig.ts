@@ -15,7 +15,14 @@ export type AgentConfig = {
   env: string[];
   seedEnvFile: boolean;
   sandbox: SandboxConfig;
+  checks: ChecksConfig | null;
 };
+
+/**
+ * The checks of a repo's pull requests: `steps` names services of the compose file at absolute path `compose`, in the
+ * order they run, and `env` the server's variables the compose file gets, which agents do not.
+ */
+export type ChecksConfig = { compose: string; steps: string[]; env: string[] };
 
 /** `allowedDomains` adds to the hosts the sandbox lets through by default. */
 export type SandboxConfig = { enabled: boolean; allowedDomains: string[] };
@@ -26,6 +33,7 @@ const NONE: AgentConfig = {
   env: [],
   seedEnvFile: false,
   sandbox: { enabled: true, allowedDomains: [] },
+  checks: null,
 };
 
 /** `$XDG_CONFIG_HOME/kaizen/agents.json`, with `~/.config` when that variable is unset or relative. */
@@ -37,7 +45,7 @@ export function agentConfigPath(): string {
 /**
  * Reads the config at `path` for `owner/repo`: its top-level keys, then those under `repos["owner/repo"]`, whose servers
  * replace top-level ones of the same name, whose tools, env names and sandbox domains add, and whose `seedEnvFile` and
- * `sandbox.enabled` win. A missing file gives none, with the sandbox on.
+ * `sandbox.enabled` win. `checks` is read under `repos` alone. A missing file gives none, with the sandbox on.
  * `problems` names each stdio server left out because its command, an argument or its `cwd` is a relative path.
  * Throws when the file is not JSON or not in this shape, naming the file.
  */
@@ -89,6 +97,7 @@ export async function loadAgentConfig(
         enabled: local.enabled ?? global.enabled ?? NONE.sandbox.enabled,
         allowedDomains: [...new Set([...global.allowedDomains, ...local.allowedDomains])],
       },
+      checks: scoped.checks === undefined ? null : checksOf(scoped.checks, `repos.${scope}.checks`, invalid),
     },
     problems,
   };
@@ -137,7 +146,7 @@ function section(
   value: Record<string, unknown>,
   at: string,
   invalid: (why: string) => Error,
-): Omit<AgentConfig, "seedEnvFile" | "sandbox"> & { seedEnvFile?: boolean; enabled?: boolean; allowedDomains: string[] } {
+): Omit<AgentConfig, "seedEnvFile" | "sandbox" | "checks"> & { seedEnvFile?: boolean; enabled?: boolean; allowedDomains: string[] } {
   const { mcpServers = {}, allowedTools = [], env = [], seedEnvFile, sandbox = {} } = value;
   if (!isObject(mcpServers) || !Object.values(mcpServers).every(isObject)) {
     throw invalid(`"${at}mcpServers" must map names to server objects`);
@@ -158,6 +167,22 @@ function section(
     throw invalid(`"${at}sandbox.allowedDomains" must be an array of strings`);
   }
   return { mcpServers: mcpServers as Servers, allowedTools, env, seedEnvFile, enabled, allowedDomains };
+}
+
+const SERVICE_NAME = /^[A-Za-z0-9_][\w.-]*$/;
+
+function checksOf(value: unknown, at: string, invalid: (why: string) => Error): ChecksConfig {
+  if (!isObject(value)) throw invalid(`"${at}" must be an object`);
+  const { compose, steps, env = [] } = value;
+  if (typeof compose !== "string" || !isAbsolute(compose)) throw invalid(`"${at}.compose" must be the absolute path of a compose file`);
+  if (!Array.isArray(steps) || steps.length === 0 || !steps.every((s) => typeof s === "string" && SERVICE_NAME.test(s))) {
+    throw invalid(`"${at}.steps" must be an array of one or more service names`);
+  }
+  if (new Set(steps).size !== steps.length) throw invalid(`"${at}.steps" names a service twice`);
+  if (!Array.isArray(env) || !env.every((name) => typeof name === "string" && ENV_NAME.test(name))) {
+    throw invalid(`"${at}.env" must be an array of environment variable names`);
+  }
+  return { compose, steps, env };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

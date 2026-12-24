@@ -2,7 +2,9 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { roundApprovals, sendToAgent, stopRun, worktreePathFor } from "./agent.ts";
+import { agentConfigPath, loadAgentConfig } from "./agentconfig.ts";
 import { decide, trustAuthorOf } from "./approvals.ts";
+import { checksState, startChecks, stopChecks } from "./checks.ts";
 import {
   dataDir,
   deleteComment,
@@ -358,6 +360,40 @@ const server = Bun.serve({
         if (!pr) return error(404, "Pull request not found");
         if (!stopTestCheck(pr.id)) return error(409, "No check is running");
         return Response.json(testCheckState(pr, getRepo(pr.owner, pr.repo)), { status: 202 });
+      },
+    },
+    "/api/prs/:id/checks": {
+      GET: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        try {
+          const { checks } = (await loadAgentConfig(pr.owner, pr.repo)).config;
+          return Response.json(checks && checksState(pr, checks));
+        } catch (e) {
+          return error(409, (e as Error).message);
+        }
+      },
+      POST: async (req) => {
+        const pr = getPullRequest(Number(req.params.id));
+        if (!pr) return error(404, "Pull request not found");
+        const repo = getRepo(pr.owner, pr.repo);
+        if (!repo) return error(409, `Set a local clone for ${pr.owner}/${pr.repo} first`);
+        try {
+          const { checks } = (await loadAgentConfig(pr.owner, pr.repo)).config;
+          if (!checks) return error(409, `${agentConfigPath()} names no checks for ${pr.owner}/${pr.repo}`);
+          if (!startChecks(pr, repo, checks)) return error(409, "The checks are already running");
+          return Response.json(checksState(pr, checks), { status: 202 });
+        } catch (e) {
+          return error(409, (e as Error).message);
+        }
+      },
+    },
+    "/api/prs/:id/checks/stop": {
+      POST: (req) => {
+        const id = Number(req.params.id);
+        if (!getPullRequest(id)) return error(404, "Pull request not found");
+        if (!stopChecks(id)) return error(409, "No checks are running");
+        return new Response(null, { status: 204 });
       },
     },
     "/api/prs/:id/triage": {

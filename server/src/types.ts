@@ -438,3 +438,20 @@ export type TestCheck = {
   /** Whether the last check ran its commands outside the sandbox, because agents.json turns it off. */
   unsandboxed: boolean;
 };
+
+/** `output` is the end of what the step printed. A `waiting` step has not run at the PR's head. */
+export type CheckStep = {
+  name: string;
+  status: "waiting" | "running" | "passed" | "failed";
+  seconds: number | null;
+  output: string | null;
+};
+
+/** The checks agents.json names for the PR's repo, in containers. */
+export type Checks = {
+  running: boolean;
+  steps: CheckStep[];
+  error: string | null;
+  /** The request that stopped the last checks before they ran anything, null otherwise. */
+  approval: Approval | null;
+};

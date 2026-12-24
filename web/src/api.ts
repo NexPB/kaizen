@@ -3,6 +3,7 @@ import type {
   AgentRunDetail,
   Approval,
   ApprovalAsked,
+  Checks,
   CommentReply,
   CommitDetail,
   Dashboard,
@@ -110,6 +111,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...lines, body }),
     }),
+  /** Null when agents.json names no checks for the PR's repo. */
+  getChecks: (prId: number) => request<Checks | null>(`/prs/${prId}/checks`),
+  /** Starts the checks at the PR's head; they run on after this returns. */
+  startChecks: (prId: number) => request<Checks>(`/prs/${prId}/checks`, { method: 'POST' }),
+  stopChecks: (prId: number) => request<void>(`/prs/${prId}/checks/stop`, { method: 'POST' }),
   getTestCheck: (prId: number) => request<TestCheck>(`/prs/${prId}/test-check`),
   /** Starts undoing each hunk of the PR's diff and running the repo's tests; the check runs on after this returns. */
   startTestCheck: (prId: number) => request<TestCheck>(`/prs/${prId}/test-check`, { method: 'POST' }),

@@ -30,6 +30,7 @@ A file that is not valid JSON, or not in this shape, fails the run with `<path> 
 | `seedEnvFile` | `false` | worktrees, test checkouts | `true` copies the clone's ignored `.env` files into each checkout. |
 | `sandbox.enabled` | `true` | agents' Bash, mise, test check | `false` runs them without the sandbox. Each run then logs "Not sandboxed". |
 | `sandbox.allowedDomains` | none | agents' Bash, mise, test check | Hosts added to the sandbox's network allowlist. |
+| `checks` | none | checks | Only under `repos`. The steps **Run checks** runs. See [Checks](#checks). |
 | `repos` | none | one repository | Keys for one repository, under `"owner/repo"` (case is ignored). |
 
 ## Per-repository entries
@@ -83,3 +84,35 @@ sudo apt-get install bubblewrap socat ripgrep
 ```
 
 macOS needs nothing. When the sandbox cannot start, Kaizen refuses the run and names what to install, unless `"sandbox": { "enabled": false }` is set.
+
+## Checks
+
+With `checks`, a pull request's *Rounds* tab shows **Run checks**. It needs Docker with Compose.
+
+```json
+{
+  "repos": {
+    "acme/app": {
+      "checks": {
+        "compose": "/Users/me/.config/kaizen/checks/app/compose.yml",
+        "steps": ["install", "lint", "e2e"],
+        "env": ["NPM_TOKEN"]
+      }
+    }
+  }
+}
+```
+
+| Key | Effect |
+|---|---|
+| `compose` | Absolute path of a compose file. Keep it outside the repository, so that a pull request cannot change it. |
+| `steps` | Services of that file. Kaizen runs each with `docker compose run`, in this order, and stops at the first that fails. |
+| `env` | Names of environment variables the compose file gets. Agents do not get them. |
+
+The compose file gets the path of an export of the PR's head, without `.git`, as `CHECKOUT`. Kaizen removes the containers when the checks end and keeps the volumes, so use volumes for caches. After you change a Dockerfile, build its image again with `docker compose build`.
+
+The sandbox does not apply to these containers. The compose file sets their limits:
+
+- Put the steps that run the PR's code on a network with `internal: true`, which has no internet access.
+- Give a token only to a step that runs no code of the PR or its packages, for example `pnpm install --ignore-scripts --ignore-pnpmfile`.
+- Mount only `CHECKOUT` and volumes.

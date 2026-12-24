@@ -29,7 +29,7 @@ test("a missing config gives no MCP server, no extra tool and the sandbox on", a
   const missing = join(mkdtempSync(join(tmpdir(), "kaizen-config-")), "agents.json");
   const loaded = await loadAgentConfig("o", "r", missing);
   expect(loaded).toEqual({
-    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] } },
+    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] }, checks: null },
     problems: [],
   });
   expect(mcpConfigArgs(loaded.config)).toEqual([]);
@@ -52,6 +52,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     env: [],
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
+    checks: null,
   });
   expect(mcpConfigArgs(app.config)).toEqual(["--mcp-config", JSON.stringify({ mcpServers: app.config.mcpServers })]);
 
@@ -62,6 +63,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     env: [],
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
+    checks: null,
   });
 });
 
@@ -181,4 +183,17 @@ test("a config that is not JSON or not in shape fails, naming the file", async (
   await expect(loadAgentConfig("o", "r", configFile({ repos: { "o/r": { sandbox: { allowedDomains: "x" } } } }))).rejects.toThrow(
     '"repos.o/r.sandbox.allowedDomains" must be an array of strings',
   );
+});
+
+test("checks come from the repo's own entry, and one that a PR could change or docker would misread is refused", async () => {
+  const checks = { compose: "/c/checks.yml", steps: ["install", "e2e"], env: ["TOKEN"] };
+  const load = (value: unknown) => loadAgentConfig("o", "r", configFile({ repos: { "o/r": { checks: value } } }));
+
+  expect((await load(checks)).config).toMatchObject({ checks, env: [] });
+  expect((await load({ compose: "/c/checks.yml", steps: ["e2e"] })).config.checks?.env).toEqual([]);
+  expect(load({ ...checks, compose: "checks.yml" })).rejects.toThrow('"repos.o/r.checks.compose" must be the absolute path');
+  expect(load({ ...checks, steps: [] })).rejects.toThrow('"repos.o/r.checks.steps" must be an array of one or more');
+  expect(load({ ...checks, steps: ["--privileged"] })).rejects.toThrow('"repos.o/r.checks.steps" must be an array of one or more');
+  expect(load({ ...checks, steps: ["e2e", "e2e"] })).rejects.toThrow("names a service twice");
+  expect(load({ ...checks, env: ["A=1"] })).rejects.toThrow('"repos.o/r.checks.env" must be an array of environment');
 });

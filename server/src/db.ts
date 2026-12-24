@@ -12,6 +12,7 @@ import type {
   ApprovalDetails,
   ApprovalKind,
   ApprovalStatus,
+  CheckStep,
   CommentReply,
   Discussion,
   DiscussionEvent,
@@ -256,6 +257,19 @@ db.run(`
     path TEXT NOT NULL,
     coverage TEXT NOT NULL,
     PRIMARY KEY (pr_id, head_sha, path)
+  )
+`);
+
+// The result of each step of the PR's checks at `head_sha`, in the order they ran.
+db.run(`
+  CREATE TABLE IF NOT EXISTS check_steps (
+    pr_id INTEGER NOT NULL REFERENCES pull_requests (id) ON DELETE CASCADE,
+    head_sha TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('passed', 'failed')),
+    seconds INTEGER NOT NULL,
+    output TEXT NOT NULL,
+    PRIMARY KEY (pr_id, head_sha, name)
   )
 `);
 
@@ -519,6 +533,31 @@ export function listHunkChecks(prId: number, headSha: string): HunkCheck[] {
       tests: JSON.parse(r.tests) as FailedTest[],
       coveredBy: covered_by === null ? null : (JSON.parse(covered_by) as string[]),
     }));
+}
+
+/** The check steps that ended at `headSha`, in the order they ran. */
+export function listCheckSteps(prId: number, headSha: string): CheckStep[] {
+  return db
+    .query<CheckStep, [number, string]>(
+      "SELECT name, status, seconds, output FROM check_steps WHERE pr_id = ? AND head_sha = ? ORDER BY rowid",
+    )
+    .all(prId, headSha);
+}
+
+export function clearCheckSteps(prId: number, headSha: string): void {
+  db.run("DELETE FROM check_steps WHERE pr_id = ? AND head_sha = ?", [prId, headSha]);
+}
+
+/** Records a step that `passed` or `failed`. */
+export function recordCheckStep(prId: number, headSha: string, step: CheckStep): void {
+  db.run("INSERT INTO check_steps (pr_id, head_sha, name, status, seconds, output) VALUES (?, ?, ?, ?, ?, ?)", [
+    prId,
+    headSha,
+    step.name,
+    step.status,
+    step.seconds,
+    step.output,
+  ]);
 }
 
 /** Deletes the hunk checks and line coverage of the PR's diff at `headSha`. */

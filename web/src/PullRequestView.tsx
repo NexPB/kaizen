@@ -31,6 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ActionMenu } from './ActionMenu.tsx'
 import { Description } from './Description.tsx'
 import { api } from './api.ts'
+import { Checks } from './Checks.tsx'
 import type { Crumb } from './App.tsx'
 import type { GitHubReply } from './Comment.tsx'
 import { Discussion } from './Discussion.tsx'
@@ -94,6 +95,7 @@ export function PullRequestView(props: Props) {
   )
   const onReviewEnded = useCallback((ok: boolean) => onEnded('Code review', ok), [onEnded])
   const onTestCheckEnded = useCallback((ok: boolean) => onEnded('Test check', ok), [onEnded])
+  const onChecksEnded = useCallback((ok: boolean) => onEnded('Checks', ok), [onEnded])
   const testCheck = useTestCheck(id, detail?.testCheck ?? null, onTestCheckEnded)
 
   const applyRuns = useCallback(
@@ -473,6 +475,9 @@ export function PullRequestView(props: Props) {
         </div>
       </nav>
 
+      {tab === 'rounds' && (
+        <Checks key={`${id}-${pr.headSha}`} prId={id} blocker={repo ? undefined : 'Set a local clone first'} onEnded={onChecksEnded} />
+      )}
       {tab === 'rounds' ? (
         <Rounds
           prId={id}
