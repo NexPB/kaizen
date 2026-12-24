@@ -333,6 +333,8 @@ db.run(`
 `);
 
 addColumn("slices", "terminal_block", "TEXT");
+// The commit the slice became ready on; null once its agent works again.
+addColumn("slices", "ready_sha", "TEXT");
 
 db.run(`
   CREATE TABLE IF NOT EXISTS slice_events (
@@ -1278,12 +1280,12 @@ export function appendDiscussionEvent(discussionId: number, kind: DiscussionEven
   );
 }
 
-/** `terminalBlock` is the Rex block the slice was last opened in. */
-type StoredSlice = Slice & { sessionId: string; terminalBlock: string | null };
+/** `terminalBlock` is the Rex block the slice was last opened in; `readySha` is null unless its agent last left it ready. */
+type StoredSlice = Slice & { sessionId: string; terminalBlock: string | null; readySha: string | null };
 
 const SLICE_COLUMNS = `id, owner, repo, number, name, base_ref AS baseRef, branch, session_id AS sessionId, status,
   start_sha AS startSha, end_sha AS endSha, title, summary, error, pr_id AS prId, started_at AS startedAt,
-  updated_at AS updatedAt, terminal_block AS terminalBlock`;
+  updated_at AS updatedAt, terminal_block AS terminalBlock, ready_sha AS readySha`;
 
 /** Records a new running slice, or returns null while the repo has one that is not opened or discarded. */
 export const insertSlice = db.transaction(
@@ -1321,19 +1323,20 @@ export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
     )
     .all(STOPPED_SLICE);
   const personal = (s: Slice) => s.owner.toLowerCase() === login.toLowerCase();
-  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, terminalBlock: __, ...slice }) => slice);
+  return slices.filter((s) => personal(s) === (workspace === "personal")).map(({ sessionId: _, terminalBlock: __, readySha: ___, ...slice }) => slice);
 }
 
 /** Sets the given fields of slice `id`; the others keep their value. */
 export function updateSlice(
   id: number,
-  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> & { status?: SliceStatus; terminalBlock?: string },
+  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> &
+    Partial<Pick<StoredSlice, "readySha">> & { status?: SliceStatus; terminalBlock?: string },
 ): void {
   const next = { ...getSlice(id)!, ...change };
   db.run(
     `UPDATE slices SET status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
-       terminal_block = ?, updated_at = datetime('now') WHERE id = ?`,
-    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, id],
+       terminal_block = ?, ready_sha = ?, updated_at = datetime('now') WHERE id = ?`,
+    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha, id],
   );
 }
 

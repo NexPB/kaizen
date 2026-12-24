@@ -231,6 +231,32 @@ test("a terminal resumes the session without the server's variables, and handing
   expect(handBack(id)).rejects.toThrow("not open in a terminal");
 });
 
+test("handing back a ready slice that did not change leaves it ready without another run", async () => {
+  const repo = await repoWithPlan([`${commit("good")}; ${report(true)}`, report(true, "again"), report(false, "?")]);
+  const { id } = await startSlice(repo, 1);
+  const { summary, ...ready } = await settled(id);
+  const checked = listSliceEvents(id).filter((e) => e.kind === "check").length;
+  const cwd = sliceWorktree(ready);
+
+  await continueInTerminal(id);
+  expect(await handBack(id)).toMatchObject({ status: "ready", summary });
+  expect(readFileSync(join(turns, "count"), "utf8").trim()).toBe("1");
+  expect(listSliceEvents(id).filter((e) => e.kind === "check")).toHaveLength(checked);
+
+  await continueInTerminal(id);
+  await git(cwd, ["commit", "-q", "--allow-empty", "-m", "by hand"]);
+  await handBack(id);
+  expect(await settled(id)).toMatchObject({ status: "ready", summary: "again" });
+  expect(listSliceEvents(id).filter((e) => e.kind === "terminal").at(-1)!.text).toBe("You handed the slice back with 1 new commit");
+
+  replyToSlice(id, "x");
+  expect((await settled(id)).status).toBe("asking");
+  writeFileSync(join(turns, "4.sh"), report(true, "answered"));
+  await continueInTerminal(id);
+  await handBack(id);
+  expect(await settled(id)).toMatchObject({ status: "ready", summary: "answered" });
+});
+
 test("continuing in a terminal stops the agent first, and a closed terminal opens again", async () => {
   const repo = await repoWithPlan(["exec sleep 30"]);
   const { id } = await startSlice(repo, 1);

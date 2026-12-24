@@ -136,7 +136,10 @@ export async function continueInTerminal(id: number, terminal: Terminal = rex): 
   });
 }
 
-/** Closes the terminal of slice `id` and resumes its agent, which reports on the slice; the checks then run again. */
+/**
+ * Closes the terminal of slice `id` and resumes its agent, which reports on the slice; the checks then run again. A
+ * slice that was ready and did not change is ready at once.
+ */
 export async function handBack(id: number, terminal: Terminal = rex): Promise<Slice> {
   const slice = getSlice(id);
   if (slice?.status !== "terminal") throw new SliceError("The slice is not open in a terminal");
@@ -147,9 +150,22 @@ export async function handBack(id: number, terminal: Terminal = rex): Promise<Sl
     updateSlice(id, { status: "terminal" });
     throw e;
   }
-  appendSliceEvent(id, "terminal", "You handed the slice back");
+  const cwd = sliceWorktree(slice);
+  const head = await headSha(cwd).catch(() => null);
+  const commits = head && slice.endSha ? Number(await git(cwd, ["rev-list", "--count", `${slice.endSha}..${head}`]).catch(() => 0)) : 0;
+  const added = commits > 0 ? ` with ${commits} new ${commits === 1 ? "commit" : "commits"}` : "";
+  appendSliceEvent(id, "terminal", `You handed the slice back${added}`);
+  if (head !== null && head === slice.readySha && (await isClean(cwd))) {
+    updateSlice(id, { status: "ready" });
+    return publicSlice(getSlice(id)!);
+  }
   run(slice, getRepo(slice.owner, slice.repo)!, HAND_BACK, true);
   return publicSlice(getSlice(id)!);
+}
+
+async function isClean(cwd: string): Promise<boolean> {
+  const loose = await uncommittedPaths(cwd).catch(() => null);
+  return loose?.length === 0;
 }
 
 /** Stops the agent or the checks of slice `id`; false when neither runs. */
@@ -243,11 +259,12 @@ async function removeWorktree(repo: Repo, slice: Slice): Promise<void> {
 
 type StoredSlice = NonNullable<ReturnType<typeof getSlice>>;
 
-function publicSlice({ sessionId: _, terminalBlock: __, ...slice }: StoredSlice): Slice {
+function publicSlice({ sessionId: _, terminalBlock: __, readySha: ___, ...slice }: StoredSlice): Slice {
   return slice;
 }
 
 function run(slice: StoredSlice, repo: Repo, prompt: string | (() => Promise<string>), resume: boolean): void {
+  updateSlice(slice.id, { readySha: null });
   const stop = new AbortController();
   const settled = (async () => work(slice, repo, typeof prompt === "string" ? prompt : await prompt(), resume, stop.signal))()
     .catch(async (e: Error) => {
@@ -310,7 +327,7 @@ async function work(slice: StoredSlice, repo: Repo, firstPrompt: string, resume:
     }
     const problem = await findProblem(slice, repo, config, startSha, endSha, cwd, signal);
     if (!problem) {
-      updateSlice(id, { status: "ready" });
+      updateSlice(id, { status: "ready", readySha: endSha });
       return;
     }
     if (attempt === ATTEMPTS) {
