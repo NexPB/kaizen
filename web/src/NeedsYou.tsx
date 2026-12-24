@@ -1,11 +1,30 @@
-import { CheckCircleIcon, LinkExternalIcon } from '@primer/octicons-react'
-import { buckets, type Need } from './needs.ts'
+import type { Slice } from '@kaizen/server/types'
+import { CheckCircleIcon, HubotIcon, LinkExternalIcon, TasklistIcon } from '@primer/octicons-react'
+import { buckets, sliceReason, type Need } from './needs.ts'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 
-/** `needs` grouped by bucket; `loading` while GitHub has not answered, `waiting` as `needsYou` counts it. */
-export function NeedsYou({ needs, waiting, loading }: { needs: Need[]; waiting: number; loading: boolean }) {
+/** `slices` first, then `needs` grouped by bucket; `loading` while GitHub has not answered, `waiting` as `needsYou` counts it. */
+export function NeedsYou({ slices, needs, waiting, loading }: { slices: Slice[]; needs: Need[]; waiting: number; loading: boolean }) {
   return (
     <>
+      {slices.length > 0 && (
+        <div className="box needs-box">
+          <h2 className="box-header needs-header">
+            <TasklistIcon size={16} className="icon-accent" />
+            Slices
+            <span className="counter">{slices.length}</span>
+          </h2>
+          {slices.map((slice) => (
+            <div key={slice.id} className="box-row pr-row">
+              <span className="pr-row-icon"><HubotIcon size={16} className="icon-muted" /></span>
+              <div className="pr-row-main">
+                <a href={`#/slices/${slice.id}`} className="pr-row-title">{slice.number}. {slice.name}</a>
+                <p className="pr-row-meta">{slice.owner}/{slice.repo} · {sliceReason(slice)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {buckets.map(({ key, title, Icon, className }) => {
         const rows = needs.filter((n) => n.bucket === key)
         if (rows.length === 0) return null
@@ -50,7 +69,7 @@ export function NeedsYou({ needs, waiting, loading }: { needs: Need[]; waiting: 
           </div>
         </div>
       )}
-      {!loading && needs.length === 0 && (
+      {!loading && needs.length === 0 && slices.length === 0 && (
         <div className="box">
           <div className="box-empty">
             <CheckCircleIcon size={24} />

@@ -1,4 +1,4 @@
-import type { Dashboard, GitHubPullRequest, KaizenWaiting, UnseenDiscussion, UnsentComments, WaitingRound } from '@kaizen/server/types'
+import type { Dashboard, GitHubPullRequest, KaizenWaiting, Slice, SliceStatus, UnseenDiscussion, UnsentComments, WaitingRound } from '@kaizen/server/types'
 import {
   CodeReviewIcon,
   CommentDiscussionIcon,
@@ -23,6 +23,16 @@ export const buckets: { key: Bucket; title: string; Icon: Icon; className: strin
   { key: 'checks', title: 'Failing checks', Icon: XCircleIcon, className: 'icon-danger' },
   { key: 'merge', title: 'Ready to merge', Icon: GitMergeIcon, className: 'icon-success' },
 ]
+
+const SLICE_REASONS: Partial<Record<SliceStatus, string>> = {
+  asking: 'The agent asks for your answer',
+  ready: 'Ready for your review',
+  failed: 'Stopped before it was ready',
+}
+
+export function sliceReason(slice: Slice): string {
+  return `${SLICE_REASONS[slice.status] ?? slice.status} · ${timeAgo(slice.updatedAt)}`
+}
 
 export type Need = {
   bucket: Bucket

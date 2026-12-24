@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
+import { SliceView } from './SliceView.tsx'
 import { Toaster } from './Toaster.tsx'
 
 function useHashRoute(): string {
@@ -30,6 +31,7 @@ export type Crumb = { label: string; href?: string }
 export default function App() {
   const [path, query] = useHashRoute().split('?')
   const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
+  const sliceId = Number(path.match(/^#\/slices\/(\d+)$/)?.[1]) || null
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
   const tab: Tab =
@@ -40,15 +42,15 @@ export default function App() {
   const focusComment = Number(params.get('comment')) || null
   const focusThread = params.get('thread')
   const focusRound = Number(params.get('round')) || null
-  const homeTabs: Record<string, HomeTab> = { '#/created': 'created', '#/review-requests': 'review-requests', '#/kaizen': 'kaizen' }
+  const homeTabs: Record<string, HomeTab> = { '#/created': 'created', '#/review-requests': 'review-requests', '#/kaizen': 'kaizen', '#/plans': 'plans' }
   const homeTab = homeTabs[path] ?? 'needs-you'
 
   useEffect(() => {
-    if (prId === null) {
+    if (prId === null && sliceId === null) {
       setCrumbs([])
       document.title = 'Pull requests · Kaizen'
     }
-  }, [prId])
+  }, [prId, sliceId])
 
   return (
     <>
@@ -71,6 +73,8 @@ export default function App() {
       <main>
         {prId !== null ? (
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
+        ) : sliceId !== null ? (
+          <SliceView key={sliceId} id={sliceId} onCrumbs={setCrumbs} />
         ) : path === '#/open' && params.get('url') ? (
           <OpenPullRequest key={params.get('url')} url={params.get('url')!} />
         ) : (

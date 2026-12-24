@@ -16,8 +16,11 @@ import type {
   PullRequest,
   PullRequestDetail,
   PullRequestPage,
+  Plan,
   Repo,
   ReviewComment,
+  Slice,
+  SliceDetail,
   TestCheck,
   TriageStatus,
   ViewedChange,
@@ -111,6 +114,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...lines, body }),
     }),
+  /** The plans agents.json names, from the clones; `refresh` asks GitHub first, which takes seconds. */
+  listPlans: (workspace: Workspace, refresh: boolean) => request<Plan[]>(`/plans?workspace=${workspace}${refresh ? '&refresh' : ''}`),
+  /** Starts an agent on the plan's next slice, which `number` must be; it works on after this returns. */
+  startSlice: (owner: string, repo: string, number: number) =>
+    request<Slice>('/slices', { method: 'POST', body: JSON.stringify({ owner, repo, number }) }),
+  getSlice: (id: number) => request<SliceDetail>(`/slices/${id}`),
+  getSliceFiles: (id: number) => request<FileDiff[]>(`/slices/${id}/files`),
+  /** Sends `body` to the slice's agent, which works on after this returns. */
+  replyToSlice: (id: number, body: string) =>
+    request<Slice>(`/slices/${id}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
+  stopSlice: (id: number) => request<void>(`/slices/${id}/stop`, { method: 'POST' }),
+  /** Pushes the slice's branch and opens a draft pull request on GitHub. */
+  openSlicePullRequest: (id: number) => request<PullRequest>(`/slices/${id}/open`, { method: 'POST' }),
+  /** Deletes the slice's worktree and branch, with its commits. */
+  discardSlice: (id: number) => request<null>(`/slices/${id}/discard`, { method: 'POST' }),
+  openSliceInEditor: (id: number, path: string, line?: number) =>
+    request<void>(`/slices/${id}/editor`, { method: 'POST', body: JSON.stringify({ path, line }) }),
   /** Null when agents.json names no checks for the PR's repo. */
   getChecks: (prId: number) => request<Checks | null>(`/prs/${prId}/checks`),
   /** Starts the checks at the PR's head; they run on after this returns. */

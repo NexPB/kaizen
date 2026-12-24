@@ -66,6 +66,7 @@ import {
   replyToSlice,
   showSlice,
   SliceError,
+  sliceWorktree,
   startSlice,
   stopSlice,
 } from "./slice.ts";
@@ -682,6 +683,20 @@ const server = Bun.serve({
         const { body } = (await req.json()) as { body?: unknown };
         if (typeof body !== "string" || !body.trim()) return error(400, "Expected a body");
         return onSlice(() => replyToSlice(Number(req.params.id), body.trim()), 202);
+      },
+    },
+    "/api/slices/:id/editor": {
+      POST: async (req) => {
+        const slice = getSlice(Number(req.params.id));
+        if (!slice) return error(404, "Slice not found");
+        const { path, line } = (await req.json()) as { path?: unknown; line?: unknown };
+        if (typeof path !== "string" || (line !== undefined && !isLine(line))) return error(400, "Expected a path and an optional line");
+        try {
+          await openInEditor(sliceWorktree(slice), path, line ?? null);
+        } catch (e) {
+          return error(e instanceof EditorError ? e.status : 502, (e as Error).message);
+        }
+        return new Response(null, { status: 204 });
       },
     },
     "/api/slices/:id/stop": {

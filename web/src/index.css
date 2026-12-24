@@ -681,6 +681,22 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
 .pr-checks-error { padding-top: var(--base-size-8); }
 .check-waiting { color: var(--fgColor-muted); }
 
+.plan-row .pr-row-main { display: flex; align-items: center; min-height: var(--control-small-size); }
+.plan-row .btn { margin-left: auto; }
+.plan-row .pr-row-icon { display: flex; align-items: center; padding: 0; }
+.plan-name { font-size: var(--text-body-size-medium); font-weight: var(--base-text-weight-normal); }
+a.plan-active { font-weight: var(--base-text-weight-semibold); }
+.plan-note { align-items: flex-start; background: var(--bgColor-attention-muted); }
+.plan-note:hover { background: var(--bgColor-attention-muted); }
+.plan-note > svg { flex: none; margin-top: var(--base-size-2); color: var(--fgColor-attention); }
+
+.slice-status { display: inline-flex; align-items: center; gap: var(--base-size-4); }
+.slice-timeline { margin-bottom: var(--base-size-16); }
+.slice-summary, .slice-reply { margin-bottom: var(--base-size-16); }
+.slice-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+.slice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--base-size-8); margin-top: var(--base-size-8); }
+.slice-actions-end { display: flex; gap: var(--base-size-8); margin-left: auto; }
+
 .commits { margin: 0; padding: 0; list-style: none; }
 .commit-row { display: flex; align-items: center; gap: var(--base-size-8); padding: var(--base-size-4) 0; color: var(--fgColor-default); }
 .commit-row > svg { flex: none; color: var(--fgColor-muted); }

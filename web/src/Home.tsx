@@ -1,16 +1,17 @@
 import { parsePullRequestUrl } from '@kaizen/server/prurl'
 import type { Dashboard, DashboardSection, KaizenWaiting, Workspace } from '@kaizen/server/types'
-import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon } from '@primer/octicons-react'
+import { EyeIcon, GitPullRequestIcon, InboxIcon, IterationsIcon, LinkExternalIcon, TasklistIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
 import { needsYou } from './needs.ts'
 import { NeedsYou } from './NeedsYou.tsx'
+import { Plans, usePlans } from './Plans.tsx'
 import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
 import { toast } from './toast.ts'
 
-export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen'
+export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen' | 'plans'
 
 const WORKSPACE_KEY = 'kaizen.workspace'
 const dashboardKey = (workspace: Workspace) => `kaizen.dashboard.${workspace}`
@@ -128,6 +129,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
   }, [workspace])
 
   const section = tab === 'created' ? dashboard?.created : dashboard?.reviewRequested
+  const plans = usePlans(workspace, tab === 'plans')
   const needs = waiting && needsYou(dashboard, waiting)
 
   return (
@@ -135,7 +137,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
       <nav className="tabs" aria-label="Pull requests">
         <a className="tab" href="#/" aria-current={tab === 'needs-you' ? 'page' : undefined}>
           <InboxIcon size={16} /> Needs you
-          {needs && dashboard && <span className="counter">{needs.needs.length}</span>}
+          {needs && dashboard && <span className="counter">{needs.needs.length + waiting.slices.length}</span>}
         </a>
         <a className="tab" href="#/kaizen" aria-current={tab === 'kaizen' ? 'page' : undefined}>
           <IterationsIcon size={16} /> Opened in Kaizen
@@ -148,6 +150,11 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
           <EyeIcon size={16} /> Review requests
           {dashboard && <span className="counter">{dashboard.reviewRequested.total}</span>}
         </a>
+        {(tab === 'plans' || !!plans?.length) && (
+          <a className="tab" href="#/plans" aria-current={tab === 'plans' ? 'page' : undefined}>
+            <TasklistIcon size={16} /> Plans
+          </a>
+        )}
         <div className="tabs-actions">
           <div className="segmented" role="group" aria-label="Workspace">
             {(['work', 'personal'] as const).map((w) => (
@@ -159,13 +166,15 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
         </div>
       </nav>
 
-      {tab === 'kaizen' ? (
+      {tab === 'plans' ? (
+        <Plans plans={plans} />
+      ) : tab === 'kaizen' ? (
         <PullRequestList {...list} workspace={workspace} />
       ) : tab === 'needs-you' ? (
         <>
           {error && <p className="flash flash-danger">Could not load what needs you: {error}</p>}
           {needs ? (
-            <NeedsYou {...needs} loading={!dashboard && !error} />
+            <NeedsYou slices={waiting!.slices} {...needs} loading={!dashboard && !error} />
           ) : (
             !error && (
               <div className="box" aria-busy="true">

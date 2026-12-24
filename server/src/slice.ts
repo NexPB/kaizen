@@ -67,7 +67,7 @@ export async function startSlice(repo: Repo, number: number): Promise<Slice> {
   });
   if (!slice) throw new SliceError("Finish or discard the repository's current slice first");
   run(slice, repo, startPrompt(slice, config, plan), false);
-  return getSlice(slice.id)!;
+  return publicSlice(getSlice(slice.id)!);
 }
 
 /**
@@ -93,7 +93,7 @@ export function replyToSlice(id: number, body: string): Slice {
     };
     run(slice, repo, again, false);
   }
-  return getSlice(id)!;
+  return publicSlice(getSlice(id)!);
 }
 
 /** Stops the agent or the checks of slice `id`; false when neither runs. */
@@ -107,7 +107,7 @@ export function stopSlice(id: number): boolean {
 export async function showSlice(id: number): Promise<SliceDetail | null> {
   const stored = getSlice(id);
   if (!stored) return null;
-  const { sessionId: _, ...slice } = stored;
+  const slice = publicSlice(stored);
   return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice) };
 }
 
@@ -180,6 +180,10 @@ async function removeWorktree(repo: Repo, slice: Slice): Promise<void> {
 }
 
 type StoredSlice = NonNullable<ReturnType<typeof getSlice>>;
+
+function publicSlice({ sessionId: _, ...slice }: StoredSlice): Slice {
+  return slice;
+}
 
 function run(slice: StoredSlice, repo: Repo, prompt: string | (() => Promise<string>), resume: boolean): void {
   const stop = new AbortController();
@@ -359,6 +363,7 @@ export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): stri
       ? [`The pull requests of these slices are merged, so set them to done in the plan: ${merged.map((i) => i.number).join(", ")}.`]
       : []),
     "",
+    "Read and change files with the file tools: the shell runs git, and refuses most other commands.",
     "Commit as you go, with a message that says what changed. Pass it with `-m`, never `-F` or `-t`; for several lines,",
     "use `-m \"$(cat <<'EOF' ... EOF)\"`. Do not push or open a pull request: the reviewer does that in Kaizen.",
     config.checks
@@ -367,7 +372,8 @@ export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): stri
     "",
     "Stop with `done` false when a decision is the reviewer's to make, before you build on a guess. They answer here.",
     "When the slice is done, commit the plan's update with it, and write `title` and `summary` as the pull request's title",
-    "and description, following the repository's pull request template if it has one.",
+    "and description, following the repository's pull request template if it has one. Leave Kaizen's checks and what you",
+    "could not run out of the description: it is read after the checks.",
   ].join("\n");
 }
 

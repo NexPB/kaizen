@@ -31,6 +31,7 @@ A file that is not valid JSON, or not in this shape, fails the run with `<path> 
 | `sandbox.enabled` | `true` | agents' Bash, mise, test check | `false` runs them without the sandbox. Each run then logs "Not sandboxed". |
 | `sandbox.allowedDomains` | none | agents' Bash, mise, test check | Hosts added to the sandbox's network allowlist. |
 | `checks` | none | checks | Only under `repos`. The steps **Run checks** runs. See [Checks](#checks). |
+| `plan` | none | plans | Only under `repos`. The plan whose slices agents work through. See [Plan](#plan). |
 | `repos` | none | one repository | Keys for one repository, under `"owner/repo"` (case is ignored). |
 
 ## Per-repository entries
@@ -116,3 +117,43 @@ The sandbox does not apply to these containers. The compose file sets their limi
 - Put the steps that run the PR's code on a network with `internal: true`, which has no internet access.
 - Give a token only to a step that runs no code of the PR or its packages, for example `pnpm install --ignore-scripts --ignore-pnpmfile`.
 - Mount only `CHECKOUT` and volumes.
+
+## Plan
+
+With `plan`, the home page shows a *Plans* tab, where **Start slice** gives the plan's next slice to an agent.
+
+```json
+{
+  "repos": {
+    "acme/app": {
+      "plan": {
+        "branch": "me/migration",
+        "path": "docs/PLAN.md",
+        "skill": "migration",
+        "tests": ["tests/"]
+      }
+    }
+  }
+}
+```
+
+| Key | Effect |
+|---|---|
+| `branch` | Each slice's branch starts from this branch, and its pull request merges into it. |
+| `path` | The plan, a Markdown file on that branch. |
+| `skill` | Optional. A skill in `.claude/skills` of that branch that the agent follows. |
+| `tests` | Optional. Path prefixes of the tests that guard the work. Kaizen warns you when a slice changes or deletes one that existed before. |
+
+The plan needs a table with the columns `Slice` and `Status`, and `#` for the slice's number. A `PR` column can link to the slice's pull request.
+
+```markdown
+| # | Slice | Status | PR |
+|---|---|---|---|
+| 1 | Type safety | done | [#12](https://github.com/acme/app/pull/12) |
+| 2 | Navigation | todo | |
+| | **Release** | todo | |
+```
+
+Slices go in order, one at a time. A slice is done when its status is `done` or its pull request is merged. A row without a number stops the plan until its status is `done`.
+
+The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.

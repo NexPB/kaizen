@@ -71,8 +71,12 @@ export function nextSlice(items: PlanItem[]): Pick<Plan, "next" | "blocker"> {
 export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean): Promise<Plan> {
   const { owner, repo: name, clonePath } = repo;
   const plan = { owner, repo: name, branch: config.branch, url: `https://github.com/${owner}/${name}/blob/${config.branch}/${config.path}` };
-  if (refresh) await fetchBase(clonePath, config.branch);
   const ref = baseRefOf(config.branch);
+  const main = await defaultRef(clonePath);
+  if (refresh) {
+    const branches = [config.branch, ...(main ? [main.replace("refs/remotes/origin/", "")] : [])];
+    await Promise.all(branches.map((branch) => fetchBase(clonePath, branch)));
+  }
   const text = await git(clonePath, ["show", `${ref}:${config.path}`]).catch(() => null);
   if (text === null) {
     const error = `${config.path} is not on ${config.branch}, or that branch was never fetched`;
@@ -80,31 +84,31 @@ export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean)
   }
   const rows = parsePlan(text);
   const slices = listSlices(owner, name);
-  const states = new Map<string, PrState>();
-  const known = pullRequestIdsByUrl(rows.flatMap((r) => r.prUrl ?? []));
-  const urls = [...rows.map((r) => r.prUrl), ...slices.map((s) => (s.prId === null ? null : getPullRequest(s.prId)!.url))];
-  const waiting = new Set(rows.filter((r) => r.status !== "done").map((r) => r.number));
-  const done = new Set(rows.filter((r) => !waiting.has(r.number)).map((r) => r.prUrl));
-  for (const url of new Set(urls)) {
-    if (!url || done.has(url)) continue;
-    const id = known.get(url) ?? slices.find((s) => s.prId !== null && getPullRequest(s.prId)!.url === url)?.prId;
-    const stored = id ? getPullRequest(id)!.state : null;
-    const fetched = refresh ? await fetchPullRequestMeta(parsePullRequestUrl(url)!).then((m) => m.state, () => null) : null;
-    states.set(url, (fetched ?? stored) as PrState);
-  }
+  const sliceUrls = slices.flatMap((s) => (s.prId === null ? [] : getPullRequest(s.prId)!.url));
+  const rowUrls = rows.filter((r) => r.status !== "done").flatMap((r) => r.prUrl ?? []);
+  const urls = [...new Set([...rowUrls, ...sliceUrls])];
+  const ids = pullRequestIdsByUrl(urls);
+  const states = new Map(
+    await Promise.all(
+      urls.map(async (url): Promise<[string, PrState]> => {
+        const stored = ids.has(url) ? getPullRequest(ids.get(url)!)!.state : null;
+        const fetched = refresh ? await fetchPullRequestMeta(parsePullRequestUrl(url)!).then((m) => m.state, () => null) : null;
+        return [url, (fetched ?? stored) as PrState];
+      }),
+    ),
+  );
   const items = planItems(rows, slices, (row, slice) => {
     const url = slice?.prId ? getPullRequest(slice.prId)!.url : row.prUrl;
     return url ? (states.get(url) ?? null) : null;
   });
-  return { ...plan, items, ...nextSlice(items), behind: await behindDefault(clonePath, ref, refresh), error: null };
+  return { ...plan, items, ...nextSlice(items), behind: main === null ? null : await behindOf(clonePath, ref, main), error: null };
 }
 
-async function behindDefault(clonePath: string, ref: string, refresh: boolean): Promise<number | null> {
-  try {
-    const head = (await git(clonePath, ["symbolic-ref", "refs/remotes/origin/HEAD"])).trim();
-    if (refresh) await fetchBase(clonePath, head.replace("refs/remotes/origin/", ""));
-    return Number(await git(clonePath, ["rev-list", "--count", `${ref}..${head}`]));
-  } catch {
-    return null;
-  }
+/** The remote-tracking ref of the clone's default branch, null when the clone does not record one. */
+async function defaultRef(clonePath: string): Promise<string | null> {
+  return git(clonePath, ["symbolic-ref", "refs/remotes/origin/HEAD"]).then((ref) => ref.trim(), () => null);
+}
+
+async function behindOf(clonePath: string, ref: string, main: string): Promise<number | null> {
+  return git(clonePath, ["rev-list", "--count", `${ref}..${main}`]).then(Number, () => null);
 }
