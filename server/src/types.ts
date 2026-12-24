@@ -537,8 +537,11 @@ export type Slice = {
  */
 export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"] | "user" | "check" | "terminal"; at: string };
 
-/** `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted. */
-export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[] };
+/**
+ * `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted; `pr`
+ * is the pull request the slice was opened as, null before that.
+ */
+export type SliceDetail = Slice & { events: SliceEvent[]; testsChanged: string[]; pr: PullRequest | null };
 
 /**
  * What a mirrored terminal does; `data` is base64 of terminal output. `screen` replaces all that came before it,

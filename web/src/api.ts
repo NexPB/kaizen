@@ -137,7 +137,8 @@ export const api = {
   /** Starts an agent on the plan's next slice, which `number` must be; it works on after this returns. */
   startSlice: (owner: string, repo: string, number: number) =>
     request<Slice>('/slices', { method: 'POST', body: JSON.stringify({ owner, repo, number }) }),
-  getSlice: (id: number) => request<SliceDetail>(`/slices/${id}`),
+  /** `refresh` asks GitHub for the state of the slice's pull request first. */
+  getSlice: (id: number, refresh = false) => request<SliceDetail>(`/slices/${id}${refresh ? '?refresh' : ''}`),
   getSliceFiles: (id: number) => request<FileDiff[]>(`/slices/${id}/files`),
   /** Sends `body` to the slice's agent, which works on after this returns. */
   replyToSlice: (id: number, body: string) =>

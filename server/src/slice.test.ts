@@ -201,6 +201,11 @@ test("opening pushes the branch, adds the draft to Kaizen and removes the worktr
   expect(getSlice(slice.id)).toMatchObject({ status: "opened", prId: pr.id });
   expect(existsSync(sliceWorktree(slice))).toBe(false);
   expect(openSlicePullRequest(slice.id)).rejects.toThrow("already opened");
+
+  const merged = async () => ({ ...meta, state: "MERGED", isDraft: false });
+  expect((await showSlice(slice.id, false, merged))!.pr).toMatchObject({ number: 5, state: "OPEN", isDraft: true });
+  expect((await showSlice(slice.id, true, merged))!.pr).toMatchObject({ state: "MERGED", isDraft: false });
+  expect((await showSlice(slice.id))!.pr).toMatchObject({ state: "MERGED" });
 });
 
 test("a terminal resumes the session without the server's variables, and handing back reports and checks again", async () => {

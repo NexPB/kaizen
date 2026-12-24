@@ -6,6 +6,7 @@ import { runSteps, TIMEOUT_MS } from "./checks.ts";
 import {
   appendSliceEvent,
   dataDir,
+  getPullRequest,
   getRepo,
   getSlice,
   insertSlice,
@@ -175,12 +176,17 @@ export function stopSlice(id: number): boolean {
   return running !== undefined;
 }
 
-/** Returns slice `id` with its events and what it changed in the plan's tests; null when there is none. */
-export async function showSlice(id: number): Promise<SliceDetail | null> {
+/**
+ * Returns slice `id` with its events, what it changed in the plan's tests and its pull request as Kaizen last fetched
+ * it, or with `refresh` as GitHub has it now; null when there is no such slice.
+ */
+export async function showSlice(id: number, refresh = false, fetchMeta = fetchPullRequestMeta): Promise<SliceDetail | null> {
   const stored = getSlice(id);
   if (!stored) return null;
   const slice = publicSlice(stored);
-  return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice) };
+  const known = slice.prId === null ? null : getPullRequest(slice.prId);
+  const pr = known && refresh ? upsertPullRequest(known.url, known, await fetchMeta(known)) : known;
+  return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice), pr };
 }
 
 async function testsChanged(slice: Slice): Promise<string[]> {

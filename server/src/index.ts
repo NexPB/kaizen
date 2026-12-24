@@ -736,7 +736,7 @@ const server = Bun.serve({
     },
     "/api/slices/:id": {
       GET: async (req) => {
-        const slice = await showSlice(Number(req.params.id)).catch((e: Error) => e);
+        const slice = await showSlice(Number(req.params.id), new URL(req.url).searchParams.has("refresh")).catch((e: Error) => e);
         if (slice instanceof Error) return error(409, slice.message);
         return slice ? Response.json(slice) : error(404, "Slice not found");
       },

@@ -19,6 +19,7 @@ import type { Crumb } from './App.tsx'
 import { FilesChanged } from './FilesChanged.tsx'
 import { Markdown } from './Markdown.tsx'
 import { askToNotify, notify } from './notify.ts'
+import { PullRequestStateIcon, stateOf } from './PullRequestState.tsx'
 import { SliceHistory, SliceStanding, stoppedByCheck } from './SliceHistory.tsx'
 import { CONNECTING, type TerminalState } from './terminal.ts'
 import { TerminalMirror } from './TerminalMirror.tsx'
@@ -32,6 +33,13 @@ const STATUS: Record<SliceStatus, { label: string; Icon: Icon; className: string
   terminal: { label: 'With you in a terminal', Icon: TerminalIcon, className: 'icon-attention' },
   opened: { label: 'Pull request opened', Icon: GitPullRequestDraftIcon, className: 'icon-muted' },
   discarded: { label: 'Discarded', Icon: TrashIcon, className: 'icon-muted' },
+}
+
+const PR_LABEL = {
+  draft: 'Draft pull request open',
+  open: 'Pull request open',
+  merged: 'Pull request merged',
+  closed: 'Pull request closed',
 }
 
 const noop = async () => {}
@@ -92,17 +100,20 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     }
   }, [id, running])
 
-  // Another window, or a page left before its request ended, can move the slice on.
+  const opened = slice?.status === 'opened'
+  const merged = slice?.pr?.state === 'MERGED'
+  // Another window, or a page left before its request ended, can move the slice on; GitHub, its pull request.
   useEffect(() => {
-    if (running) return
+    if (running || merged) return
     let current = true
-    const onFocus = () => void api.getSlice(id).then((next) => current && setSlice(next), () => {})
+    const onFocus = () => void api.getSlice(id, opened).then((next) => current && setSlice(next), () => {})
+    if (opened) onFocus()
     addEventListener('focus', onFocus)
     return () => {
       current = false
       removeEventListener('focus', onFocus)
     }
-  }, [id, running])
+  }, [id, running, opened, merged])
 
   const inTerminalNow = slice?.status === 'terminal'
   const open = inTerminalNow && terminalOpen
@@ -271,14 +282,20 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           {slice.name} <span className="pr-number">Slice {slice.number}</span>
         </h1>
         <div className="pr-meta">
-          <span className="slice-status">
-            <StatusIcon size={16} className={className} />
-            <strong>{label}</strong>
-          </span>
+          {slice.pr ? (
+            <a className="slice-status" href={`#/prs/${slice.pr.id}`} title={`Show pull request #${slice.pr.number}`}>
+              <PullRequestStateIcon pr={slice.pr} />
+              <strong>{PR_LABEL[stateOf(slice.pr)]}</strong>
+            </a>
+          ) : (
+            <span className="slice-status">
+              <StatusIcon size={16} className={className} />
+              <strong>{label}</strong>
+            </span>
+          )}
           <span>
             <span className="ref">{slice.branch}</span> into <span className="ref">{slice.baseRef}</span>
           </span>
-          {slice.prId !== null && <a href={`#/prs/${slice.prId}`}>Show the pull request</a>}
           <span className="slice-actions-end">
             <SliceStanding slice={slice} open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
             {running && (
