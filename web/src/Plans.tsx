@@ -1,4 +1,4 @@
-import type { Plan, PlanItem, Workspace } from '@kaizen/server/types'
+import type { Plan, PlanDraft, PlanItem, Workspace } from '@kaizen/server/types'
 import {
   AlertIcon,
   CheckCircleFillIcon,
@@ -11,7 +11,9 @@ import {
 } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { api } from './api.ts'
+import { NewPlan } from './NewPlan.tsx'
 import { askToNotify } from './notify.ts'
+import { DRAFT_STATUS } from './PlanDraftView.tsx'
 import { toast } from './toast.ts'
 import { getWorkspace, setWorkspace as saveWorkspace } from './workspace.ts'
 import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
@@ -20,10 +22,16 @@ import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
 export function Plans() {
   const [workspace, setWorkspace] = useState(getWorkspace)
   const [fetched, setFetched] = useState<{ workspace: Workspace; list: Plan[] } | null>(null)
+  const [drafts, setDrafts] = useState<{ workspace: Workspace; list: PlanDraft[] } | null>(null)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     let current = true
     const show = (list: Plan[]) => current && setFetched({ workspace, list })
+    api.listPlanDrafts(workspace).then(
+      (list) => current && setDrafts({ workspace, list }),
+      (e: Error) => current && toast(e.message),
+    )
     api.listPlans(workspace, false).then(
       (list) => {
         show(list)
@@ -42,24 +50,53 @@ export function Plans() {
   }
 
   const plans = fetched?.workspace === workspace ? fetched.list : null
+  const open = drafts?.workspace === workspace ? drafts.list : null
   return (
     <section>
       <header className="plans-head">
         <h1>Plans</h1>
-        <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
+        <div className="plans-head-end">
+          <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
+          <button className="btn" disabled={adding} onClick={() => setAdding(true)}>New plan</button>
+        </div>
       </header>
+      {adding && <NewPlan key={workspace} workspace={workspace} onCancel={() => setAdding(false)} />}
+      {open && open.length > 0 && <Drafts drafts={open} />}
       {!plans && <div className="skeleton skeleton-row" aria-busy="true" aria-label="Loading plans" />}
-      {plans?.length === 0 && (
+      {plans?.length === 0 && open?.length === 0 && !adding && (
         <div className="box">
           <div className="box-empty">
             <TasklistIcon size={24} />
             <h2>No plans</h2>
-            <p className="muted">Name a repository's plan in agents.json, and an agent can work through its slices.</p>
+            <p className="muted">Write one with an agent, and agents can then work through its slices one pull request at a time.</p>
           </div>
         </div>
       )}
       {plans?.map((plan) => <PlanBox key={`${plan.owner}/${plan.repo}`} plan={plan} />)}
     </section>
+  )
+}
+
+function Drafts({ drafts }: { drafts: PlanDraft[] }) {
+  return (
+    <div className="box needs-box">
+      <h2 className="box-header needs-header">
+        <TasklistIcon size={16} />
+        Being written
+      </h2>
+      {drafts.map((draft) => {
+        const { label, Icon, className } = DRAFT_STATUS[draft.status]
+        return (
+          <div key={draft.id} className="box-row pr-row plan-row">
+            <span className="pr-row-icon"><Icon size={16} className={className} aria-label={label} /></span>
+            <div className="pr-row-main">
+              <a href={`#/plans/drafts/${draft.id}`} className="pr-row-title plan-name plan-active">{draft.branch}</a>
+              <span className="muted plan-draft-repo">{draft.owner}/{draft.repo}</span>
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 

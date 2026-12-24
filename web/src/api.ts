@@ -17,6 +17,8 @@ import type {
   PullRequestDetail,
   PullRequestPage,
   Plan,
+  PlanDraft,
+  PlanDraftDetail,
   Repo,
   ReviewComment,
   Slice,
@@ -116,6 +118,22 @@ export const api = {
     }),
   /** The plans agents.json names, from the clones; `refresh` asks GitHub first, which takes seconds. */
   listPlans: (workspace: Workspace, refresh: boolean) => request<Plan[]>(`/plans?workspace=${workspace}${refresh ? '&refresh' : ''}`),
+  /** The repositories with a local clone. */
+  listRepos: (workspace: Workspace) => request<Repo[]>(`/repos?workspace=${workspace}`),
+  /** The plans being written, not yet created or discarded. */
+  listPlanDrafts: (workspace: Workspace) => request<PlanDraft[]>(`/plan-drafts?workspace=${workspace}`),
+  /** Makes `branch` and opens an agent in a Rex tab to write a plan there. */
+  startPlanDraft: (owner: string, repo: string, branch: string, goal: string) =>
+    request<PlanDraft>('/plan-drafts', { method: 'POST', body: JSON.stringify({ owner, repo, branch, goal }) }),
+  getPlanDraft: (id: number) => request<PlanDraftDetail>(`/plan-drafts/${id}`),
+  /** Opens the draft's session in a Rex tab, or shows the tab it is open in. */
+  continuePlanDraft: (id: number) => request<PlanDraft>(`/plan-drafts/${id}/terminal`, { method: 'POST' }),
+  handBackPlanDraft: (id: number) => request<PlanDraft>(`/plan-drafts/${id}/hand-back`, { method: 'POST' }),
+  /** Pushes the plan's branch at `sha`, the commit on screen, and adds the plan to agents.json. */
+  createPlan: (id: number, sha: string) =>
+    request<PlanDraft>(`/plan-drafts/${id}/create`, { method: 'POST', body: JSON.stringify({ sha }) }),
+  /** Deletes the draft's worktree and branch, with its commits. */
+  discardPlanDraft: (id: number) => request<null>(`/plan-drafts/${id}/discard`, { method: 'POST' }),
   /** Starts an agent on the plan's next slice, which `number` must be; it works on after this returns. */
   startSlice: (owner: string, repo: string, number: number) =>
     request<Slice>('/slices', { method: 'POST', body: JSON.stringify({ owner, repo, number }) }),

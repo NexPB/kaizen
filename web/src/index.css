@@ -707,6 +707,19 @@ a.plan-active { font-weight: var(--base-text-weight-semibold); }
 .plan-note:hover { background: var(--bgColor-attention-muted); }
 .plan-note > svg { flex: none; margin-top: var(--base-size-2); color: var(--fgColor-attention); }
 
+.plans-head-end { display: flex; align-items: center; gap: var(--base-size-8); }
+.new-plan { margin-bottom: var(--base-size-24); }
+.new-plan-fields { display: flex; flex-direction: column; gap: var(--base-size-8); padding: var(--base-size-16); }
+.new-plan-where { display: flex; flex-wrap: wrap; gap: var(--base-size-16); }
+.new-plan-where label { flex: 1 1 240px; }
+.new-plan label { display: flex; flex-direction: column; gap: var(--base-size-4); font-weight: var(--base-text-weight-semibold); }
+.new-plan .form-control { width: 100%; font-weight: var(--base-text-weight-normal); }
+.plan-draft-repo { margin-left: var(--base-size-8); }
+.plan-draft-hint { margin-bottom: var(--base-size-16); }
+.plan-draft-box { margin-bottom: var(--base-size-16); }
+.plan-draft-text { padding: var(--base-size-16); overflow-x: auto; }
+.plan-draft-source { margin: 0; white-space: pre-wrap; padding: var(--base-size-16); overflow-x: auto; font-family: var(--fontStack-monospace); font-size: var(--text-body-size-small); }
+
 .slice-status { display: inline-flex; align-items: center; gap: var(--base-size-4); }
 .slice-timeline { margin-bottom: var(--base-size-16); }
 .slice-summary, .slice-reply { margin-bottom: var(--base-size-16); }

@@ -1,6 +1,7 @@
 import { GitPullRequestIcon, TasklistIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
+import { PlanDraftView } from './PlanDraftView.tsx'
 import { Plans } from './Plans.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
 import { SliceView } from './SliceView.tsx'
@@ -34,7 +35,8 @@ export default function App() {
   const [path, query] = useHashRoute().split('?')
   const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
   const sliceId = Number(path.match(/^#\/slices\/(\d+)$/)?.[1]) || null
-  const inPlans = path === '#/plans' || sliceId !== null
+  const draftId = Number(path.match(/^#\/plans\/drafts\/(\d+)$/)?.[1]) || null
+  const inPlans = path === '#/plans' || sliceId !== null || draftId !== null
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
   const prId = route ? Number(route[1]) : null
   const tab: Tab =
@@ -49,11 +51,11 @@ export default function App() {
   const homeTab = homeTabs[path] ?? 'needs-you'
 
   useEffect(() => {
-    if (prId === null && sliceId === null) {
+    if (prId === null && sliceId === null && draftId === null) {
       setCrumbs([])
       document.title = inPlans ? 'Plans · Kaizen' : 'Pull requests · Kaizen'
     }
-  }, [prId, sliceId, inPlans])
+  }, [prId, sliceId, draftId, inPlans])
 
   return (
     <>
@@ -89,6 +91,8 @@ export default function App() {
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
         ) : sliceId !== null ? (
           <SliceView key={sliceId} id={sliceId} onCrumbs={setCrumbs} />
+        ) : draftId !== null ? (
+          <PlanDraftView key={draftId} id={draftId} onCrumbs={setCrumbs} />
         ) : path === '#/plans' ? (
           <Plans />
         ) : path === '#/open' && params.get('url') ? (
