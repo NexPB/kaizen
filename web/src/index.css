@@ -356,6 +356,7 @@ textarea.form-control:focus-visible { background: var(--bgColor-default); }
   transition: transform 300ms cubic-bezier(0.33, 1, 0.68, 1), opacity 300ms, height 300ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 .toast-danger { background: var(--bgColor-danger-emphasis); }
+.toast-success { background: var(--bgColor-success-emphasis); }
 .toast-body {
   display: flex;
   align-items: flex-start;

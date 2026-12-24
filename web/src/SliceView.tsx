@@ -92,6 +92,18 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     }
   }, [id, running])
 
+  // Another window, or a page left before its request ended, can move the slice on.
+  useEffect(() => {
+    if (running) return
+    let current = true
+    const onFocus = () => void api.getSlice(id).then((next) => current && setSlice(next), () => {})
+    addEventListener('focus', onFocus)
+    return () => {
+      current = false
+      removeEventListener('focus', onFocus)
+    }
+  }, [id, running])
+
   const inTerminalNow = slice?.status === 'terminal'
   const open = inTerminalNow && terminalOpen
   useEffect(() => {
@@ -178,6 +190,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     act('open', async () => {
       const pr = await api.openSlicePullRequest(id)
       location.hash = `#/prs/${pr.id}`
+      toast(`Draft pull request #${pr.number} is open on GitHub`, 'success')
     })
   const discard = () =>
     act('discard', async () => {

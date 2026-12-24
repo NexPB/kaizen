@@ -190,7 +190,7 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 ### Containers
 - **Box:** 1px border, 6px radius, muted 16px header, rows separated by muted borders; rows tint on hover.
 - **Flash:** full 1px border with a tinted fill and a leading Octicon. Attention for setup steps that need input, danger for a load failure that leaves nothing else to show.
-- **Toast:** the failure of an action, or a warning that arrives after the page has rendered, never pushes content down. It floats bottom-centre on `--bgColor-emphasis` (danger: `--bgColor-danger-emphasis`) with white text, a leading `alert` Octicon and a close button, at 12px radius. Up to 3 stack as a deck, the newest in front and the older ones peeking above it; hovering or focusing the deck fans them out and pauses them. Each closes itself after 6s (attention) or 8s (danger), and a message already shown is not repeated.
+- **Toast:** the failure of an action, a warning that arrives after the page has rendered, or the success of an action on GitHub that moves to another page, never pushes content down. It floats bottom-centre on `--bgColor-emphasis` (danger: `--bgColor-danger-emphasis`, success: `--bgColor-success-emphasis`) with white text, a leading `alert` Octicon (success: `check-circle`) and a close button, at 12px radius. Up to 3 stack as a deck, the newest in front and the older ones peeking above it; hovering or focusing the deck fans them out and pauses them. Each closes itself after 6s (attention, success) or 8s (danger), and a message already shown is not repeated.
 
 ### Inputs
 - **Style:** 32px, 1px control border, inset shadow, 6px radius. Textareas sit on the muted canvas and turn white on focus.

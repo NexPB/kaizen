@@ -1,4 +1,4 @@
-export type Tone = 'danger' | 'attention'
+export type Tone = 'danger' | 'attention' | 'success'
 export type Toast = { id: number; tone: Tone; message: string }
 
 export const MAX_SHOWN = 3
