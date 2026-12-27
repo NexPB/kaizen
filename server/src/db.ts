@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { PullRequestMeta } from "./github.ts";
 import type { PullRequestRef } from "./prurl.ts";
 import { searchCondition } from "./search.ts";

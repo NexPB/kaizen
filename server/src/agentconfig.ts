@@ -27,7 +27,7 @@ export type AgentConfig = {
 export type ChecksConfig = { compose: string; steps: string[]; env: string[]; lock: LockConfig | null };
 
 /** The service `step` updates `lockfile` to match `manifest`, a `package.json`; both are paths in the repository. */
-export type LockConfig = { step: string; manifest: string; lockfile: string };
+type LockConfig = { step: string; manifest: string; lockfile: string };
 
 /**
  * The plan a repo's slices come from: the Markdown file `path` on `branch`, which each slice's branch starts from and

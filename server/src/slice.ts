@@ -629,7 +629,7 @@ const PERMISSIONS =
   "You run in auto mode: you can run the project's commands and read the web. Nobody is there to answer a permission " +
   "prompt, so when a call you need is refused, stop with `done` false and say what you need.";
 
-export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): string {
+function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): string {
   const { path, skill } = config.plan!;
   const merged = plan.items.filter((i) => i.state === "done" && i.status !== "done" && i.number !== null);
   return [
