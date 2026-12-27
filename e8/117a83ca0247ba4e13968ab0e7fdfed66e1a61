@@ -1,0 +1,44 @@
+server/src/terminal.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 1,3,8-9,25,33-37
+server/src/plandraft.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 27,30,77,213-215
+  s_d15326bc6a0a6c::t_f07e6a3b0cdb19 216-217
+web/src/Plans.tsx
+  s_d15326bc6a0a6c::t_403ec76171659b 18,28,62
+server/src/plandraft.test.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 49,219-224
+  s_d15326bc6a0a6c::t_84b4efefa6ba6c 225-226
+web/src/api.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 166-167
+server/src/terminal.test.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 1-29
+web/src/SliceView.tsx
+  s_d15326bc6a0a6c::t_403ec76171659b 30,75,318,420
+web/src/useTerminalProblem.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 1-18
+server/src/index.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 81,859-860
+  s_d15326bc6a0a6c::t_00ab760a7d04b1 861
+web/src/PlanDraftView.tsx
+  s_d15326bc6a0a6c::t_403ec76171659b 19,34,169
+server/src/slice.test.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 10,405-412
+server/src/slice.ts
+  s_d15326bc6a0a6c::t_403ec76171659b 161,164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e8117a83ca0247ba4e13968ab0e7fdfed66e1a61",
+  "prompts": {},
+  "sessions": {
+    "s_d15326bc6a0a6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78872a28-72b6-4fe7-9d68-9e7a2a66ef10",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
