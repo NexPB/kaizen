@@ -1,0 +1,25 @@
+server/src/plan.ts
+  s_d15326bc6a0a6c::t_0505e066992251 2,69,71,96-98
+  s_d15326bc6a0a6c::t_0240414c9e5c3b 99
+server/src/slice.test.ts
+  s_d15326bc6a0a6c::t_0505e066992251 289-290,292-307
+  s_d15326bc6a0a6c::t_7116e9ccb17161 291
+server/src/slice.ts
+  s_d15326bc6a0a6c::t_0505e066992251 52,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aa93e4f5010bb1eac3d2f2c5f0d63e95af8a7305",
+  "prompts": {},
+  "sessions": {
+    "s_d15326bc6a0a6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78872a28-72b6-4fe7-9d68-9e7a2a66ef10",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
