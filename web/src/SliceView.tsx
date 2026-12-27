@@ -27,6 +27,7 @@ import { SliceHistory, SliceStanding, stoppedByCheck } from './SliceHistory.tsx'
 import { CONNECTING, type TerminalState } from './terminal.ts'
 import { TerminalMirror } from './TerminalMirror.tsx'
 import { toast } from './toast.ts'
+import { useTerminalProblem } from './useTerminalProblem.ts'
 
 const STATUS: Record<SliceStatus, { label: string; Icon: Icon; className: string }> = {
   running: { label: 'Agent working', Icon: DotFillIcon, className: 'icon-attention' },
@@ -71,6 +72,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
   const [busy, setBusy] = useState<'reply' | 'terminal' | 'handback' | 'open' | 'discard' | 'stop' | 'approve' | null>(null)
   const [discarding, setDiscarding] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const terminalProblem = useTerminalProblem()
   const [terminal, setTerminal] = useState(CONNECTING)
   const onTerminal = useCallback((change: Partial<TerminalState>) => setTerminal((state) => ({ ...state, ...change })), [])
 
@@ -313,7 +315,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
             <SliceStanding slice={slice} open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
             {running && (
               <>
-                <button className="btn btn-sm" disabled={busy !== null} title="Stop the agent and open its session in a Rex tab" onClick={inTerminal}>
+                <button className="btn btn-sm" disabled={busy !== null || terminalProblem !== null} title={terminalProblem ?? 'Stop the agent and open its session in a Rex tab'} onClick={inTerminal}>
                   <TerminalIcon size={16} />
                   {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
                 </button>
@@ -415,7 +417,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           <div className="slice-actions">
             {discardButtons}
             <span className="slice-actions-end">
-              <button className="btn" disabled={busy !== null || slice.mise !== null} title={slice.mise ? 'Approve the mise config first' : "Open the agent's session in a Rex tab"} onClick={inTerminal}>
+              <button className="btn" disabled={busy !== null || slice.mise !== null || terminalProblem !== null} title={terminalProblem ?? (slice.mise ? 'Approve the mise config first' : "Open the agent's session in a Rex tab")} onClick={inTerminal}>
                 <TerminalIcon size={16} />
                 {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
               </button>

@@ -163,6 +163,8 @@ export const api = {
   discardSlice: (id: number) => request<null>(`/slices/${id}/discard`, { method: 'POST' }),
   openSliceInEditor: (id: number, path: string, line?: number) =>
     request<void>(`/slices/${id}/editor`, { method: 'POST', body: JSON.stringify({ path, line }) }),
+  /** `problem` says why the server cannot open terminals, null when it can. */
+  getTerminalProblem: () => request<{ problem: string | null }>('/terminal'),
   /** Null when agents.json names no checks for the PR's repo. */
   getChecks: (prId: number) => request<Checks | null>(`/prs/${prId}/checks`),
   /** Starts the checks at the PR's head; they run on after this returns. */

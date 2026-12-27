@@ -15,6 +15,7 @@ import { NewPlan } from './NewPlan.tsx'
 import { askToNotify } from './notify.ts'
 import { DRAFT_STATUS } from './PlanDraftView.tsx'
 import { toast } from './toast.ts'
+import { useTerminalProblem } from './useTerminalProblem.ts'
 import { getWorkspace, setWorkspace as saveWorkspace } from './workspace.ts'
 import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
 
@@ -24,6 +25,7 @@ export function Plans() {
   const [fetched, setFetched] = useState<{ workspace: Workspace; list: Plan[] } | null>(null)
   const [drafts, setDrafts] = useState<{ workspace: Workspace; list: PlanDraft[] } | null>(null)
   const [adding, setAdding] = useState(false)
+  const terminalProblem = useTerminalProblem()
 
   useEffect(() => {
     let current = true
@@ -57,7 +59,7 @@ export function Plans() {
         <h1>Plans</h1>
         <div className="plans-head-end">
           <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
-          <button className="btn" disabled={adding} onClick={() => setAdding(true)}>New plan</button>
+          <button className="btn" disabled={adding || terminalProblem !== null} title={terminalProblem ?? undefined} onClick={() => setAdding(true)}>New plan</button>
         </div>
       </header>
       {adding && <NewPlan key={workspace} workspace={workspace} onCancel={() => setAdding(false)} />}

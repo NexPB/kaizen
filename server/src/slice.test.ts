@@ -7,6 +7,7 @@ import { getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts"
 import { git } from "./git.ts";
 import { runtime } from "./sandbox.ts";
 import { approveSliceMise, continueInTerminal, discardSlice, handBack, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
+import { rex } from "./terminal.ts";
 import type { CheckStep, Repo } from "./types.ts";
 
 Object.assign(process.env, {
@@ -401,3 +402,11 @@ test("continuing in a terminal stops the agent first, and a closed terminal open
   await discardSlice(id);
   expect(existsSync(join(bin, "closed"))).toBe(true);
 }, 15_000);
+
+test("the agent works on when no terminal can open", async () => {
+  const repo = await repoWithPlan([`sleep 1; ${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  while (!listSliceEvents(id).some((e) => e.kind === "text")) await Bun.sleep(20);
+  await expect(continueInTerminal(id, { ...rex, problem: () => "no Rex" })).rejects.toThrow("no Rex");
+  expect((await settled(id)).status).toBe("ready");
+});

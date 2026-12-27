@@ -78,6 +78,7 @@ import {
   startSlice,
   stopSlice,
 } from "./slice.ts";
+import { rex } from "./terminal.ts";
 import { startTestCheck, stopTestCheck, testCheckState } from "./testcheck.ts";
 import { startTriage, triageState } from "./triage.ts";
 import type {
@@ -854,6 +855,9 @@ const server = Bun.serve({
     },
     "/api/approvals/:id/trust": {
       POST: (req) => trustRoute(Number(req.params.id)),
+    },
+    "/api/terminal": {
+      GET: () => Response.json({ problem: rex.problem() }),
     },
     "/api/repos": {
       GET: async (req) => {

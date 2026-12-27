@@ -158,9 +158,11 @@ const HAND_BACK =
 
 /**
  * Opens the agent's session of slice `id` in a terminal in its worktree, after stopping the agent if it works, or
- * shows the terminal it is already open in. Throws `SliceError` when the agent never started.
+ * shows the terminal it is already open in. Throws `SliceError` when the agent never started, or no terminal can open.
  */
 export async function continueInTerminal(id: number, terminal: Terminal = rex): Promise<Slice> {
+  const problem = terminal.problem();
+  if (problem) throw new SliceError(problem);
   const running = stops.get(id);
   running?.stop.abort();
   await running?.settled;

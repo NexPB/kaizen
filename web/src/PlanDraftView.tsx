@@ -16,6 +16,7 @@ import { api } from './api.ts'
 import type { Crumb } from './App.tsx'
 import { Markdown } from './Markdown.tsx'
 import { toast } from './toast.ts'
+import { useTerminalProblem } from './useTerminalProblem.ts'
 
 export const DRAFT_STATUS: Record<PlanDraftStatus, { label: string; Icon: Icon; className: string }> = {
   terminal: { label: 'With you in a terminal', Icon: TerminalIcon, className: 'icon-attention' },
@@ -30,6 +31,7 @@ export function PlanDraftView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs:
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<'terminal' | 'handback' | 'create' | 'discard' | null>(null)
   const [discarding, setDiscarding] = useState(false)
+  const terminalProblem = useTerminalProblem()
 
   const load = useCallback(() => api.getPlanDraft(id).then(setDraft, (e: Error) => setError(e.message)), [id])
   useEffect(() => {
@@ -164,7 +166,7 @@ export function PlanDraftView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs:
             <button className="btn btn-danger" disabled={busy !== null} onClick={() => setDiscarding(true)}>Discard</button>
           )}
           <span className="slice-actions-end">
-            <button className="btn" disabled={busy !== null} title="Open the agent's session in a Rex tab" onClick={inTerminal}>
+            <button className="btn" disabled={busy !== null || terminalProblem !== null} title={terminalProblem ?? "Open the agent's session in a Rex tab"} onClick={inTerminal}>
               <TerminalIcon size={16} />
               {busy === 'terminal' ? 'Opening…' : draft.status === 'terminal' ? 'Show terminal' : 'Continue in terminal'}
             </button>

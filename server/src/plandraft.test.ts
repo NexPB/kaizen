@@ -46,6 +46,7 @@ const fakeTerminal = () => {
   const opened: string[][] = [];
   let live: string | null = null;
   const terminal: Terminal = {
+    problem: () => null,
     open: async (_title, _cwd, _env, argv) => {
       opened.push(argv);
       live = `block:${opened.length}`;
@@ -213,6 +214,14 @@ test("a terminal that does not open leaves no draft behind", async () => {
   await expect(startPlanDraft(repo, "me/checkout", "x", broken)).rejects.toThrow("no Rex");
   expect(await git(repo.clonePath, ["branch", "--list", "me/checkout"])).toBe("");
   expect((await startPlanDraft(repo, "me/checkout", "x", fakeTerminal().terminal)).status).toBe("terminal");
+});
+
+test("no draft starts when no terminal can open", async () => {
+  const repo = await repoWithConfig();
+  const { terminal, opened } = fakeTerminal();
+  await expect(startPlanDraft(repo, "me/checkout", "x", { ...terminal, problem: () => "no Rex" })).rejects.toThrow("no Rex");
+  expect(opened).toEqual([]);
+  expect(listOpenPlanDrafts().filter((d) => d.repo === repo.repo)).toEqual([]);
 });
 
 test("the slices of an earlier plan do not count for the next one", async () => {
