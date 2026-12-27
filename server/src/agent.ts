@@ -48,7 +48,7 @@ import type {
 } from "./types.ts";
 
 // An `Edit` rule also covers Write, and a `Write(path)` rule matches nothing.
-export const ALLOWED_TOOLS = [
+const ALLOWED_TOOLS = [
   "Read(./**)",
   "Edit(./**)",
   "Glob",
@@ -63,7 +63,7 @@ export const ALLOWED_TOOLS = [
 
 // git takes any unambiguous prefix of a long option, so `--forc` forces and `--fil` names a message file.
 // A short option clustered after others passes, except `-F` after one flag: `-Af` and `-asF` still run.
-export const DISALLOWED_TOOLS = [
+const DISALLOWED_TOOLS = [
   "Bash(git push:*)",
   // Forced, `git add` stages an ignored file, such as a seeded `.env`.
   "Bash(git add -f*)",

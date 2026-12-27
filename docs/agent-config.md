@@ -28,8 +28,8 @@ A file that is not valid JSON, or not in this shape, fails the run with `<path> 
 | `allowedTools` | none | comment agent, code review | Tool rules added to the permissions of the base branch's `.claude/settings.json`, for example `mcp__docs`. |
 | `env` | none | agents, mise, test check | Names of more environment variables to pass on, with their values from Kaizen's environment. |
 | `seedEnvFile` | `false` | worktrees, test checkouts | `true` copies the clone's ignored `.env` files into each checkout. |
-| `sandbox.enabled` | `true` | agents' Bash, mise, test check | `false` runs them without the sandbox. Each run then logs "Not sandboxed". |
-| `sandbox.allowedDomains` | none | agents' Bash, mise, test check | Hosts added to the sandbox's network allowlist. |
+| `sandbox.enabled` | `true` | agents' Bash, mise, test check of pull requests | `false` runs them without the sandbox. Each run then logs "Not sandboxed". |
+| `sandbox.allowedDomains` | none | agents' Bash, mise, test check of pull requests | Hosts added to the sandbox's network allowlist. |
 | `checks` | none | checks | Only under `repos`. The steps **Run checks** runs. See [Checks](#checks). |
 | `plan` | none | plans | Only under `repos`. The plan whose slices agents work through. See [Plan](#plan). |
 | `repos` | none | one repository | Keys for one repository, under `"owner/repo"` (case is ignored). |
@@ -119,7 +119,7 @@ The sandbox does not apply to these containers. The compose file sets their limi
 - Give a token only to a step that runs no code of the PR or its packages, for example `pnpm install --ignore-scripts --ignore-pnpmfile`.
 - Mount only `CHECKOUT` and volumes.
 
-Agents cannot install packages. With `lock`, a slice's agent edits the manifest, and Kaizen updates the lockfile before the checks:
+With `lock`, Kaizen updates the lockfile before the checks when a slice changes the manifest or the lockfile:
 
 ```json
 "lock": { "step": "lock", "manifest": "web/package.json", "lockfile": "web/pnpm-lock.yaml" }
@@ -167,9 +167,9 @@ The plan needs a table with the columns `Slice` and `Status`, and `#` for the sl
 
 Slices go in order, one at a time. A slice is done when its status is `done` or its pull request is merged. A row without a number stops the plan until its status is `done`.
 
-The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Nothing leaves your machine until you click **Open draft pull request**. While that pull request is open you can still reply to the agent on the slice's page, and **Push to pull request** adds its new commits. When the slice changes more in a mise config than versions of tools in mise's registry, the page asks for your approval before the agent goes on. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
+The agent works in a worktree and commits there. It stops to ask when a decision is yours. When it reports the slice as done, Kaizen runs the repository's [checks](#checks) and sends a failure back to it, up to three attempts in all. Kaizen pushes nothing until you click **Open draft pull request**. While that pull request is open you can still reply to the agent on the slice's page, and **Push to pull request** adds its new commits. When the slice changes more in a mise config than versions of tools in mise's registry, the page asks for your approval before the agent goes on. The checks do not run when the slice changes a file that can send a token of `checks.env` to another host, such as `.npmrc`.
 
-The agent runs in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes), without the sandbox: it can run commands and read files and the web as you, and a classifier refuses what looks unsafe. It cannot `git push`, `gh pr create` or `gh pr merge`. It gets no tokens beyond the names in `env`.
+The agent runs in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes), without the sandbox: it can run commands and read files and the web as you, and a classifier refuses what looks unsafe. Commands that start with `git push`, `gh pr create` or `gh pr merge` are refused; other ways to push are left to the classifier. Its environment holds no tokens beyond the names in `env`, but it can read credentials in your files.
 
 **Continue in terminal** opens the agent's session as a normal Claude Code session in a tab of the Rex session that runs Kaizen. It is in auto mode too, but can ask you. The slice's page shows that tab live under **Terminal**, and you can work in either: the terminal takes the size of the one you use. **Hand back** closes the tab, and the agent and the checks go on from there.
 
@@ -181,6 +181,6 @@ The agent runs in Claude Code's [auto mode](https://code.claude.com/docs/en/perm
 - `docs/plans/checkout/NOTES.md`: decisions and findings.
 - `.claude/skills/checkout/SKILL.md`: the skill that agents follow on each slice. Kaizen writes it whole.
 
-**Hand back** closes the tab and shows the committed plan, its slices and what keeps it from being created. **Create plan** pushes the branch and adds the entry to `agents.json`; nothing leaves your machine before that. It keeps the file's other keys, but may change its layout.
+**Hand back** closes the tab and shows the committed plan, its slices and what keeps it from being created. **Create plan** pushes the branch and adds the entry to `agents.json`; Kaizen pushes nothing before that. It keeps the file's other keys, but may change its layout.
 
 A repository has one plan at a time: a new one can start when every slice of the current one is done, and its entry replaces the old one. Kaizen does not write the compose file for [checks](#checks).
