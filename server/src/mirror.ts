@@ -264,8 +264,10 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
       if (changed) showStatus().catch(() => {});
     }
     if (message.type !== "response") return;
-    waiting.get(message.id!)?.(message);
+    const answer = waiting.get(message.id!);
     waiting.delete(message.id!);
+    // CodeQL's js/unvalidated-dynamic-method-call accepts only this form of the check.
+    if (typeof answer === "function") answer(message);
   };
   return ready;
 }
