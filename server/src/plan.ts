@@ -1,5 +1,5 @@
 import type { PlanConfig } from "./agentconfig.ts";
-import { getPullRequest, listSlices, pullRequestIdsByUrl } from "./db.ts";
+import { getPullRequest, listSlices, pullRequestIdsByUrl, upsertPullRequest } from "./db.ts";
 import { baseRefOf, fetchBase, git } from "./git.ts";
 import { fetchPullRequestMeta } from "./github.ts";
 import { canonicalUrl, parsePullRequestUrl } from "./prurl.ts";
@@ -66,9 +66,9 @@ export function nextSlice(items: PlanItem[]): Pick<Plan, "next" | "blocker"> {
 
 /**
  * Reads the plan of `repo` from its branch as last fetched. With `refresh`, fetches the branch first and asks GitHub
- * for the state of the open pull requests the plan's rows wait on.
+ * for the pull requests the plan's rows wait on, and stores those that Kaizen has.
  */
-export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean): Promise<Plan> {
+export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean, fetchMeta = fetchPullRequestMeta): Promise<Plan> {
   const { owner, repo: name, clonePath } = repo;
   const plan = { owner, repo: name, branch: config.branch, url: `https://github.com/${owner}/${name}/blob/${config.branch}/${config.path}` };
   const ref = baseRefOf(config.branch);
@@ -93,9 +93,10 @@ export async function readPlan(repo: Repo, config: PlanConfig, refresh: boolean)
   const states = new Map(
     await Promise.all(
       urls.map(async (url): Promise<[string, PrState]> => {
-        const stored = ids.has(url) ? getPullRequest(ids.get(url)!)!.state : null;
-        const fetched = refresh ? await fetchPullRequestMeta(parsePullRequestUrl(url)!).then((m) => m.state, () => null) : null;
-        return [url, (fetched ?? stored) as PrState];
+        const stored = ids.has(url) ? getPullRequest(ids.get(url)!) : null;
+        const fetched = refresh ? await fetchMeta(parsePullRequestUrl(url)!).catch(() => null) : null;
+        if (stored && fetched) upsertPullRequest(stored.url, stored, fetched);
+        return [url, ((fetched ?? stored)?.state ?? null) as PrState];
       }),
     ),
   );

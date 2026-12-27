@@ -49,10 +49,10 @@ function branchOf(plan: PlanConfig, number: number, name: string): string {
  * Starts an agent on slice `number` of the repo's plan, on a new branch from the plan's branch, and returns the slice
  * without waiting. Throws `SliceError` when the plan's next slice is another one or cannot start.
  */
-export async function startSlice(repo: Repo, number: number): Promise<Slice> {
+export async function startSlice(repo: Repo, number: number, fetchMeta = fetchPullRequestMeta): Promise<Slice> {
   const { config } = await loadAgentConfig(repo.owner, repo.repo);
   if (!config.plan) throw new SliceError(`agents.json names no plan for ${repo.owner}/${repo.repo}`);
-  const plan = await readPlan(repo, config.plan, true);
+  const plan = await readPlan(repo, config.plan, true, fetchMeta);
   if (plan.error) throw new SliceError(plan.error);
   if (plan.next !== number) throw new SliceError(plan.blocker ?? `The next slice is ${plan.next}, not ${number}`);
   const { name } = plan.items.find((i) => i.number === number)!;
@@ -658,4 +658,3 @@ export function startPrompt(slice: Slice, config: AgentConfig, plan: Plan): stri
     "could not run out of the description: it is read after the checks.",
   ].join("\n");
 }
-

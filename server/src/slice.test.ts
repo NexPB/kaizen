@@ -286,6 +286,25 @@ test("a reply after the pull request is opened goes on in the same session and i
   expect(() => replyToSlice(id, "x")).toThrow("pull request is merged");
 });
 
+test("the next slice starts after a merge on GitHub that left commits unpushed", async () => {
+  const work = (file: string) => `${commit(file)}; ${report(true)}`;
+  const repo = await repoWithPlan([work("good"), work("more"), work("good")]);
+  const { id, branch, endSha } = await settled((await startSlice(repo, 1)).id);
+  const github = {
+    title: "T", author: "a", state: "OPEN", isDraft: true, baseRef: "work", headRef: branch, headSha: endSha!,
+    isCrossRepository: false, headRepo: `o/${repo.repo}`, maintainerCanModify: false, body: "s",
+  };
+  const fetchMeta = async () => github;
+  await openSlicePullRequest(id, async () => `https://github.com/o/${repo.repo}/pull/7`, fetchMeta);
+  replyToSlice(id, "more");
+  expect((await settled(id)).status).toBe("ready");
+
+  github.state = "MERGED";
+  const next = await startSlice(repo, 2, fetchMeta);
+  expect((await settled(next.id)).status).toBe("ready");
+  expect(getSlice(id)!.status).toBe("opened");
+});
+
 test("a slice's agent runs in auto mode without a sandbox, and a plain tool version needs no approval", async () => {
   const tools = `printf '[tools]\\ncaddy = "2.10.2"\\n' > mise.toml; git add . >&2; git commit -qm tools >&2`;
   const repo = await repoWithPlan([`${tools}; ${report(false, "A or B?")}`, `${commit("good")}; ${report(true)}`]);
