@@ -1,8 +1,8 @@
-import { AlertIcon, XIcon } from '@primer/octicons-react'
+import { AlertIcon, CheckCircleIcon, XIcon } from '@primer/octicons-react'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { dismiss, getToasts, MAX_SHOWN, subscribe, type Toast, type Tone } from './toast.ts'
 
-const LIFETIME: Record<Tone, number> = { danger: 8000, attention: 6000 }
+const LIFETIME: Record<Tone, number> = { danger: 8000, attention: 6000, success: 6000 }
 const GAP = 8
 const PEEK = 14
 
@@ -101,7 +101,7 @@ function ToastItem({ item, index, offset, clampTo, paused, onHeight }: ToastItem
       style={style}
     >
       <div className="toast-body" ref={setBody}>
-        <AlertIcon size={16} />
+        {item.tone === 'success' ? <CheckCircleIcon size={16} /> : <AlertIcon size={16} />}
         <span className="toast-message">{item.message}</span>
         <button className="toast-close" aria-label="Dismiss" onClick={() => dismiss(item.id)}>
           <XIcon size={16} />

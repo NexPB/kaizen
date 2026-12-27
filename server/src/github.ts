@@ -238,6 +238,31 @@ export async function postPullRequestComment(ref: PullRequestRef, body: string):
   return JSON.parse(json).html_url;
 }
 
+/** Opens a draft pull request from `head` into `base`, both branches of `repo`, and returns its URL, or that of the one already open. */
+export async function createDraftPullRequest(
+  { owner, repo }: Pick<PullRequestRef, "owner" | "repo">,
+  { base, head, title, body }: { base: string; head: string; title: string; body: string },
+): Promise<string> {
+  const args = ["pr", "create", "--draft", "--repo", `${owner}/${repo}`, "--base", base, "--head", head, "--title", title, "--body-file", "-"];
+  const out = await exec(["gh", ...args], { stdin: body }).catch((e: Error) => {
+    const open = openPullRequestIn(e.message);
+    if (!open) throw e;
+    return open;
+  });
+  return out.trim().split("\n").at(-1)!;
+}
+
+/** Returns the URL in `gh pr create`'s refusal of a branch that has an open pull request, null for another error. */
+export function openPullRequestIn(message: string): string | null {
+  return message.match(/already exists:\s*(https:\/\/\S+)/)?.[1] ?? null;
+}
+
+/** Sets the title and the description of pull request `ref`. */
+export async function describePullRequest({ owner, repo, number }: PullRequestRef, title: string, body: string): Promise<void> {
+  const input = JSON.stringify({ title, body });
+  await exec(["gh", "api", "--method", "PATCH", `repos/${owner}/${repo}/pulls/${number}`, "--input", "-"], { stdin: input });
+}
+
 /** A link to lines `startLine` (null for one line) to `line` of `path` at `commitSha`, which GitHub shows as a snippet. */
 export function permalink(ref: PullRequestRef, comment: Omit<LineComment, "body">): string {
   const { commitSha, path, startLine, line } = comment;

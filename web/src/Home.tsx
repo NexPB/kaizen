@@ -9,10 +9,11 @@ import { PullRequestList } from './PullRequestList.tsx'
 import { PullRequestStateIcon } from './PullRequestState.tsx'
 import { timeAgo } from './time.ts'
 import { toast } from './toast.ts'
+import { getWorkspace, setWorkspace as saveWorkspace } from './workspace.ts'
+import { WorkspaceSwitch } from './WorkspaceSwitch.tsx'
 
 export type HomeTab = 'needs-you' | 'created' | 'review-requests' | 'kaizen'
 
-const WORKSPACE_KEY = 'kaizen.workspace'
 const dashboardKey = (workspace: Workspace) => `kaizen.dashboard.${workspace}`
 
 // GitHub's search takes seconds, so the page renders the last answer at once and asks again behind it.
@@ -89,15 +90,13 @@ function Section({ section, tab }: { section: DashboardSection; tab: 'created' |
 
 /** The home page: what waits for the user, their open PRs on GitHub, and the PRs opened in Kaizen (`list`), in the workspace last picked. */
 export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; page: number; search: string } }) {
-  const [workspace, setWorkspace] = useState<Workspace>(() =>
-    localStorage.getItem(WORKSPACE_KEY) === 'personal' ? 'personal' : 'work',
-  )
+  const [workspace, setWorkspace] = useState(getWorkspace)
   const [dashboard, setDashboard] = useState(() => lastDashboard(workspace))
   const [error, setError] = useState<string | null>(null)
   const [waiting, setWaiting] = useState<KaizenWaiting | null>(null)
 
   function changeWorkspace(next: Workspace) {
-    localStorage.setItem(WORKSPACE_KEY, next)
+    saveWorkspace(next)
     setWorkspace(next)
     setDashboard(lastDashboard(next))
     setWaiting(null)
@@ -135,7 +134,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
       <nav className="tabs" aria-label="Pull requests">
         <a className="tab" href="#/" aria-current={tab === 'needs-you' ? 'page' : undefined}>
           <InboxIcon size={16} /> Needs you
-          {needs && dashboard && <span className="counter">{needs.needs.length}</span>}
+          {needs && dashboard && <span className="counter">{needs.needs.length + waiting.slices.length}</span>}
         </a>
         <a className="tab" href="#/kaizen" aria-current={tab === 'kaizen' ? 'page' : undefined}>
           <IterationsIcon size={16} /> Opened in Kaizen
@@ -149,13 +148,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
           {dashboard && <span className="counter">{dashboard.reviewRequested.total}</span>}
         </a>
         <div className="tabs-actions">
-          <div className="segmented" role="group" aria-label="Workspace">
-            {(['work', 'personal'] as const).map((w) => (
-              <button key={w} className="segmented-item" aria-pressed={workspace === w} onClick={() => changeWorkspace(w)}>
-                {w === 'work' ? 'Work' : 'Personal'}
-              </button>
-            ))}
-          </div>
+          <WorkspaceSwitch workspace={workspace} onChange={changeWorkspace} />
         </div>
       </nav>
 
@@ -165,7 +158,7 @@ export function Home({ tab, list }: { tab: HomeTab; list: { archived: boolean; p
         <>
           {error && <p className="flash flash-danger">Could not load what needs you: {error}</p>}
           {needs ? (
-            <NeedsYou {...needs} loading={!dashboard && !error} />
+            <NeedsYou slices={waiting!.slices} {...needs} loading={!dashboard && !error} />
           ) : (
             !error && (
               <div className="box" aria-busy="true">

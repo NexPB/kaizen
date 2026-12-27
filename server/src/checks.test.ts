@@ -41,7 +41,7 @@ afterAll(() => {
   delete process.env.CHECK_TOKEN;
 });
 
-const config = (steps: string[], env: string[] = []): ChecksConfig => ({ compose: join(bin, "checks.yml"), steps, env });
+const config = (steps: string[], env: string[] = []): ChecksConfig => ({ compose: join(bin, "checks.yml"), steps, env, lock: null });
 
 let number = 0;
 async function pullRequest(files: Record<string, string>, author = "a") {

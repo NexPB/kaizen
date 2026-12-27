@@ -1,6 +1,10 @@
+import { GitPullRequestIcon, TasklistIcon } from '@primer/octicons-react'
 import { useEffect, useState } from 'react'
 import { Home, OpenPullRequest, type HomeTab } from './Home.tsx'
+import { PlanDraftView } from './PlanDraftView.tsx'
+import { Plans } from './Plans.tsx'
 import { PullRequestView, type Tab } from './PullRequestView.tsx'
+import { SliceView } from './SliceView.tsx'
 import { Toaster } from './Toaster.tsx'
 
 function useHashRoute(): string {
@@ -30,7 +34,12 @@ export type Crumb = { label: string; href?: string }
 export default function App() {
   const [path, query] = useHashRoute().split('?')
   const route = path.match(/^#\/prs\/(\d+)(\/files(?:\/(\d+))?|\/commits\/([0-9a-f]{40})|\/reviews|\/discussion)?$/)
+  const sliceRoute = path.match(/^#\/slices\/(\d+)(\/terminal)?$/)
+  const sliceId = sliceRoute ? Number(sliceRoute[1]) : null
+  const draftId = Number(path.match(/^#\/plans\/drafts\/(\d+)$/)?.[1]) || null
+  const inPlans = path === '#/plans' || sliceId !== null || draftId !== null
   const [crumbs, setCrumbs] = useState<Crumb[]>([])
+  const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const prId = route ? Number(route[1]) : null
   const tab: Tab =
     route?.[2] === '/reviews' ? 'reviews' : route?.[2] === '/discussion' ? 'discussion' : route?.[2] ? 'files' : 'rounds'
@@ -44,11 +53,11 @@ export default function App() {
   const homeTab = homeTabs[path] ?? 'needs-you'
 
   useEffect(() => {
-    if (prId === null) {
+    if (prId === null && sliceId === null && draftId === null) {
       setCrumbs([])
-      document.title = 'Pull requests · Kaizen'
+      document.title = inPlans ? 'Plans · Kaizen' : 'Pull requests · Kaizen'
     }
-  }, [prId])
+  }, [prId, sliceId, draftId, inPlans])
 
   return (
     <>
@@ -56,21 +65,39 @@ export default function App() {
         <a href="#/" className="app-mark" aria-label="Kaizen home">
           <KaizenMark />
         </a>
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <a className="crumb" href="#/">Pull requests</a>
-          {crumbs.map((c) => [
-            <span key={`${c.label}/`} className="sep" aria-hidden="true">/</span>,
-            c.href ? (
-              <a key={c.label} className="crumb" href={c.href}>{c.label}</a>
-            ) : (
-              <span key={c.label} className="crumb">{c.label}</span>
-            ),
-          ])}
+        <nav className="app-nav" aria-label="Kaizen">
+          <a className="app-nav-item" href="#/" aria-label="Pull requests" aria-current={inPlans ? undefined : 'true'}>
+            <GitPullRequestIcon size={16} />
+            <span>Pull requests</span>
+          </a>
+          <a className="app-nav-item" href="#/plans" aria-label="Plans" aria-current={inPlans ? 'true' : undefined}>
+            <TasklistIcon size={16} />
+            <span>Plans</span>
+          </a>
         </nav>
+        {crumbs.length > 0 && (
+          <nav className="crumbs" aria-label="Breadcrumb">
+            {crumbs.map((c, i) => [
+              i > 0 && <span key={`${c.label}/`} className="sep" aria-hidden="true">/</span>,
+              c.href ? (
+                <a key={c.label} className="crumb" href={c.href}>{c.label}</a>
+              ) : (
+                <span key={c.label} className="crumb">{c.label}</span>
+              ),
+            ])}
+          </nav>
+        )}
+        <div className="app-header-end" ref={setHeaderEnd} />
       </header>
       <main>
         {prId !== null ? (
           <PullRequestView id={prId} tab={tab} roundRunId={roundRunId} commitSha={commitSha} focusComment={focusComment} focusThread={focusThread} focusRound={focusRound} onCrumbs={setCrumbs} />
+        ) : sliceId !== null ? (
+          <SliceView key={sliceId} id={sliceId} terminalOpen={sliceRoute?.[2] !== undefined} headerEnd={headerEnd} onCrumbs={setCrumbs} />
+        ) : draftId !== null ? (
+          <PlanDraftView key={draftId} id={draftId} onCrumbs={setCrumbs} />
+        ) : path === '#/plans' ? (
+          <Plans />
         ) : path === '#/open' && params.get('url') ? (
           <OpenPullRequest key={params.get('url')} url={params.get('url')!} />
         ) : (

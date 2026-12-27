@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { PullRequestMeta } from "./github.ts";
 import type { PullRequestRef } from "./prurl.ts";
 import { searchCondition } from "./search.ts";
@@ -33,6 +33,11 @@ import type {
   RunOutcome,
   RunStatus,
   Side,
+  PlanDraft,
+  PlanDraftStatus,
+  Slice,
+  SliceEvent,
+  SliceStatus,
   SkippedFile,
   ViewedChange,
   ViewedFile,
@@ -304,6 +309,68 @@ addColumn("discussions", "approval_id", "INTEGER REFERENCES approvals (id) ON DE
 // When the reviewer last saw the discussion's newest reply; null before they first did.
 addColumn("discussions", "seen_at", "TEXT");
 
+// A plan's slice; its agent's work lives in `worktree_path` and in Claude session `session_id`.
+db.run(`
+  CREATE TABLE IF NOT EXISTS slices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL COLLATE NOCASE,
+    repo TEXT NOT NULL COLLATE NOCASE,
+    number INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    base_ref TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    start_sha TEXT,
+    end_sha TEXT,
+    title TEXT,
+    summary TEXT,
+    error TEXT,
+    pr_id INTEGER REFERENCES pull_requests (id) ON DELETE SET NULL,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
+addColumn("slices", "terminal_block", "TEXT");
+// The commit the slice became ready on; null once its agent works again.
+addColumn("slices", "ready_sha", "TEXT");
+addColumn("slices", "approved_mise", "TEXT");
+addColumn("slices", "described", "TEXT");
+db.run("UPDATE slices SET described = summary WHERE pr_id IS NOT NULL AND described IS NULL");
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS slice_events (
+    slice_id INTEGER NOT NULL REFERENCES slices (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (slice_id, seq)
+  )
+`);
+db.run(`
+  UPDATE slices SET status = 'failed', error = 'Server stopped while the agent worked', updated_at = datetime('now')
+  WHERE status = 'running'
+`);
+
+// A plan being written in Claude session `session_id`, before agents.json names it.
+db.run(`
+  CREATE TABLE IF NOT EXISTS plan_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner TEXT NOT NULL COLLATE NOCASE,
+    repo TEXT NOT NULL COLLATE NOCASE,
+    base_ref TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    terminal_block TEXT,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+
 // A run still marked running at startup lost its process when the server stopped.
 db.run(`
   UPDATE agent_runs
@@ -487,13 +554,21 @@ export function getPullRequest(id: number): PullRequest | null {
   return row ? toPullRequest(row) : null;
 }
 
+/** Returns the repo, whatever the case of `owner` and `repo`, in its stored spelling; null when no clone is set. */
 export function getRepo(owner: string, repo: string): Repo | null {
-  const row = db
-    .query<{ clone_path: string; test_command: string | null }, [string, string]>(
-      "SELECT clone_path, test_command FROM repos WHERE owner = ? AND repo = ?",
+  return db
+    .query<Repo, [string, string, string, string]>(
+      `SELECT owner, repo, clone_path AS clonePath, test_command AS testCommand FROM repos
+       WHERE owner = ? COLLATE NOCASE AND repo = ? COLLATE NOCASE ORDER BY owner = ? AND repo = ? DESC`,
     )
-    .get(owner, repo);
-  return row ? { owner, repo, clonePath: row.clone_path, testCommand: row.test_command } : null;
+    .get(owner, repo, owner, repo);
+}
+
+/** Lists the repos that have a clone, by name. */
+export function listRepos(): Repo[] {
+  return db
+    .query<Repo, []>("SELECT owner, repo, clone_path AS clonePath, test_command AS testCommand FROM repos ORDER BY owner, repo")
+    .all();
 }
 
 /** Sets the repo's clone path and keeps its test command. */
@@ -508,7 +583,7 @@ export function saveRepo({ owner, repo, clonePath }: Omit<Repo, "testCommand">):
 
 /** Sets the command that runs the repo's tests; null infers it from the repo's files. Returns null when no clone is set. */
 export function setTestCommand(owner: string, repo: string, testCommand: string | null): Repo | null {
-  db.run("UPDATE repos SET test_command = ? WHERE owner = ? AND repo = ?", [testCommand, owner, repo]);
+  db.run("UPDATE repos SET test_command = ? WHERE owner = ? COLLATE NOCASE AND repo = ? COLLATE NOCASE", [testCommand, owner, repo]);
   return getRepo(owner, repo);
 }
 
@@ -810,6 +885,7 @@ export function listRuns(prId: number): AgentRun[] {
 
 /** The error of a run the reviewer stopped. */
 export const STOPPED = "You stopped the round";
+export const STOPPED_SLICE = "You stopped the slice";
 
 /** The rounds that wait for the reviewer (see `WaitingRound`), the longest waiting first. With `scope`, only its workspace's. */
 type Scope = { workspace: Workspace; login: string };
@@ -1206,4 +1282,142 @@ export function appendDiscussionEvent(discussionId: number, kind: DiscussionEven
      VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM discussion_events WHERE discussion_id = ?), ?, ?)`,
     [discussionId, discussionId, kind, text],
   );
+}
+
+/**
+ * `terminalBlock` is the Rex block the slice was last opened in; `readySha` is null unless its agent last left it ready;
+ * `approvedMise` is the digest of the mise config the reviewer approved; `described` is the summary Kaizen last gave the
+ * slice's pull request as its description.
+ */
+type StoredSlice = Slice & {
+  sessionId: string;
+  terminalBlock: string | null;
+  readySha: string | null;
+  approvedMise: string | null;
+  described: string | null;
+};
+
+/** Returns `slice` without what only the server uses. */
+export function publicSlice({ sessionId: _, terminalBlock: __, readySha: ___, approvedMise: ____, described: _____, ...slice }: StoredSlice): Slice {
+  return slice;
+}
+
+const SLICE_COLUMNS = `id, owner, repo, number, name, base_ref AS baseRef, branch, session_id AS sessionId, status,
+  start_sha AS startSha, end_sha AS endSha, title, summary, error, pr_id AS prId, started_at AS startedAt,
+  updated_at AS updatedAt, terminal_block AS terminalBlock, ready_sha AS readySha,
+  approved_mise AS approvedMise, described`;
+
+/** Records a new running slice, or returns null while the repo has one that is not opened or discarded. */
+export const insertSlice = db.transaction(
+  (slice: Pick<StoredSlice, "owner" | "repo" | "number" | "name" | "baseRef" | "branch" | "sessionId">): StoredSlice | null => {
+    if (listSlices(slice.owner, slice.repo).some((s) => s.status !== "opened")) return null;
+    const { id } = db
+      .query<{ id: number }, string[]>(
+        `INSERT INTO slices (owner, repo, number, name, base_ref, branch, session_id, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running') RETURNING id`,
+      )
+      .get(slice.owner, slice.repo, String(slice.number), slice.name, slice.baseRef, slice.branch, slice.sessionId)!;
+    return getSlice(id);
+  },
+);
+
+export function getSlice(id: number): StoredSlice | null {
+  return db.query<StoredSlice, [number]>(`SELECT ${SLICE_COLUMNS} FROM slices WHERE id = ?`).get(id);
+}
+
+/** Returns the slice opened as pull request `prId`, null when there is none. */
+export function getSliceOfPullRequest(prId: number): Pick<Slice, "id" | "number"> | null {
+  return db.query<Pick<Slice, "id" | "number">, [number]>("SELECT id, number FROM slices WHERE pr_id = ? ORDER BY id DESC").get(prId);
+}
+
+/** Lists the repo's slices that were not discarded, oldest first. */
+export function listSlices(owner: string, repo: string): StoredSlice[] {
+  return db
+    .query<StoredSlice, [string, string]>(
+      `SELECT ${SLICE_COLUMNS} FROM slices WHERE owner = ? AND repo = ? AND status <> 'discarded' ORDER BY id`,
+    )
+    .all(owner, repo);
+}
+
+/** Lists the slices of `scope` that wait for the reviewer: a question, work to review, or a failure they did not cause. */
+export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
+  const slices = db
+    .query<StoredSlice, [string]>(
+      `SELECT ${SLICE_COLUMNS} FROM slices
+       WHERE status IN ('asking', 'ready', 'failed', 'terminal') AND coalesce(error, '') <> ? ORDER BY updated_at, id`,
+    )
+    .all(STOPPED_SLICE);
+  const personal = (s: Slice) => s.owner.toLowerCase() === login.toLowerCase();
+  return slices.filter((s) => personal(s) === (workspace === "personal")).map(publicSlice);
+}
+
+/** Sets the given fields of slice `id`; the others keep their value. */
+export function updateSlice(
+  id: number,
+  change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> &
+    Partial<Pick<StoredSlice, "sessionId" | "readySha" | "approvedMise" | "described">> & { status?: SliceStatus; terminalBlock?: string },
+): void {
+  const next = { ...getSlice(id)!, ...change };
+  db.run(
+    `UPDATE slices SET session_id = ?, status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
+       terminal_block = ?, ready_sha = ?, approved_mise = ?, described = ?, updated_at = datetime('now') WHERE id = ?`,
+    [next.sessionId, next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha,
+      next.approvedMise, next.described, id],
+  );
+}
+
+export function appendSliceEvent(id: number, kind: SliceEvent["kind"], text: string): void {
+  db.run(
+    `INSERT INTO slice_events (slice_id, seq, kind, text)
+     VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM slice_events WHERE slice_id = ?), ?, ?)`,
+    [id, id, kind, text],
+  );
+}
+
+export function listSliceEvents(id: number): SliceEvent[] {
+  return db
+    .query<SliceEvent, [number]>("SELECT seq, kind, text, at FROM slice_events WHERE slice_id = ? ORDER BY seq")
+    .all(id);
+}
+
+/** `terminalBlock` is the Rex block the draft was last opened in, null before the first. */
+export type StoredPlanDraft = PlanDraft & { sessionId: string; terminalBlock: string | null };
+
+const PLAN_DRAFT_COLUMNS = `id, owner, repo, base_ref AS baseRef, branch, goal, session_id AS sessionId, status,
+  terminal_block AS terminalBlock, started_at AS startedAt, updated_at AS updatedAt`;
+
+/** Records a new plan draft, or returns null while the repo has one that is not created or discarded. */
+export const insertPlanDraft = db.transaction(
+  (draft: Pick<StoredPlanDraft, "owner" | "repo" | "baseRef" | "branch" | "goal" | "sessionId">): StoredPlanDraft | null => {
+    const same = (d: PlanDraft) => `${d.owner}/${d.repo}`.toLowerCase() === `${draft.owner}/${draft.repo}`.toLowerCase();
+    if (listOpenPlanDrafts().some(same)) return null;
+    const { id } = db
+      .query<{ id: number }, string[]>(
+        `INSERT INTO plan_drafts (owner, repo, base_ref, branch, goal, session_id, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'terminal') RETURNING id`,
+      )
+      .get(draft.owner, draft.repo, draft.baseRef, draft.branch, draft.goal, draft.sessionId)!;
+    return getPlanDraft(id);
+  },
+);
+
+export function getPlanDraft(id: number): StoredPlanDraft | null {
+  return db.query<StoredPlanDraft, [number]>(`SELECT ${PLAN_DRAFT_COLUMNS} FROM plan_drafts WHERE id = ?`).get(id);
+}
+
+/** Lists the plan drafts of every repo that are not created or discarded, oldest first. */
+export function listOpenPlanDrafts(): PlanDraft[] {
+  return db
+    .query<StoredPlanDraft, []>(`SELECT ${PLAN_DRAFT_COLUMNS} FROM plan_drafts WHERE status IN ('terminal', 'review') ORDER BY id`)
+    .all()
+    .map(({ sessionId: _, terminalBlock: __, ...draft }) => draft);
+}
+
+export function updatePlanDraft(id: number, change: { status: PlanDraftStatus; terminalBlock?: string }): void {
+  const next = { ...getPlanDraft(id)!, ...change };
+  db.run("UPDATE plan_drafts SET status = ?, terminal_block = ?, updated_at = datetime('now') WHERE id = ?", [
+    next.status,
+    next.terminalBlock,
+    id,
+  ]);
 }

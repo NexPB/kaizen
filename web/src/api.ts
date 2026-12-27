@@ -16,8 +16,13 @@ import type {
   PullRequest,
   PullRequestDetail,
   PullRequestPage,
+  Plan,
+  PlanDraft,
+  PlanDraftDetail,
   Repo,
   ReviewComment,
+  Slice,
+  SliceDetail,
   TestCheck,
   TriageStatus,
   ViewedChange,
@@ -111,6 +116,55 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ ...lines, body }),
     }),
+  /** The plans agents.json names, from the clones; `refresh` asks GitHub first, which takes seconds. */
+  listPlans: (workspace: Workspace, refresh: boolean) => request<Plan[]>(`/plans?workspace=${workspace}${refresh ? '&refresh' : ''}`),
+  /** The repositories with a local clone. */
+  listRepos: (workspace: Workspace) => request<Repo[]>(`/repos?workspace=${workspace}`),
+  /** The plans being written, not yet created or discarded. */
+  listPlanDrafts: (workspace: Workspace) => request<PlanDraft[]>(`/plan-drafts?workspace=${workspace}`),
+  /** Makes `branch` and opens an agent in a Rex tab to write a plan there. */
+  startPlanDraft: (owner: string, repo: string, branch: string, goal: string) =>
+    request<PlanDraft>('/plan-drafts', { method: 'POST', body: JSON.stringify({ owner, repo, branch, goal }) }),
+  getPlanDraft: (id: number) => request<PlanDraftDetail>(`/plan-drafts/${id}`),
+  /** Opens the draft's session in a Rex tab, or shows the tab it is open in. */
+  continuePlanDraft: (id: number) => request<PlanDraft>(`/plan-drafts/${id}/terminal`, { method: 'POST' }),
+  handBackPlanDraft: (id: number) => request<PlanDraft>(`/plan-drafts/${id}/hand-back`, { method: 'POST' }),
+  /** Pushes the plan's branch at `sha`, the commit on screen, and adds the plan to agents.json. */
+  createPlan: (id: number, sha: string) =>
+    request<PlanDraft>(`/plan-drafts/${id}/create`, { method: 'POST', body: JSON.stringify({ sha }) }),
+  /** Deletes the draft's worktree and branch, with its commits. */
+  discardPlanDraft: (id: number) => request<null>(`/plan-drafts/${id}/discard`, { method: 'POST' }),
+  /** Starts an agent on the plan's next slice, which `number` must be; it works on after this returns. */
+  startSlice: (owner: string, repo: string, number: number) =>
+    request<Slice>('/slices', { method: 'POST', body: JSON.stringify({ owner, repo, number }) }),
+  /** `refresh` asks GitHub for the state of the slice's pull request first. */
+  getSlice: (id: number, refresh = false) => request<SliceDetail>(`/slices/${id}${refresh ? '?refresh' : ''}`),
+  getSliceFiles: (id: number) => request<FileDiff[]>(`/slices/${id}/files`),
+  /** Sends `body` to the slice's agent, which works on after this returns. */
+  replyToSlice: (id: number, body: string) =>
+    request<Slice>(`/slices/${id}/reply`, { method: 'POST', body: JSON.stringify({ body }) }),
+  /** Opens the agent's session in a Rex tab, after stopping the agent, or shows the tab it is open in. */
+  continueInTerminal: (id: number) => request<Slice>(`/slices/${id}/terminal`, { method: 'POST' }),
+  /** Sizes the terminal the slice is open in to the page; null gives it back to Rex. */
+  sizeSliceTerminal: (id: number, size: { cols: number; rows: number } | null) =>
+    request<void>(`/slices/${id}/terminal/size`, size ? { method: 'PUT', body: JSON.stringify(size) } : { method: 'DELETE' }),
+  /** Types into the terminal the slice is open in; `data` holds escape sequences for keys that are not text. */
+  typeInSlice: (id: number, data: string) =>
+    request<void>(`/slices/${id}/terminal/input`, { method: 'POST', body: JSON.stringify({ data }) }),
+  /** Closes the slice's tab; its agent reports, then the checks run. */
+  handBackSlice: (id: number) => request<Slice>(`/slices/${id}/hand-back`, { method: 'POST' }),
+  stopSlice: (id: number) => request<void>(`/slices/${id}/stop`, { method: 'POST' }),
+  /** Approves the slice's mise config that `digest` names; the agent then gets the replies that waited for it. */
+  approveSliceMise: (id: number, digest: string) =>
+    request<Slice>(`/slices/${id}/mise`, { method: 'POST', body: JSON.stringify({ digest }) }),
+  /** Pushes the slice's branch and opens a draft pull request on GitHub, unless the slice has one. */
+  openSlicePullRequest: (id: number) => request<PullRequest>(`/slices/${id}/open`, { method: 'POST' }),
+  /** Deletes the slice's worktree and branch, with its commits. */
+  discardSlice: (id: number) => request<null>(`/slices/${id}/discard`, { method: 'POST' }),
+  openSliceInEditor: (id: number, path: string, line?: number) =>
+    request<void>(`/slices/${id}/editor`, { method: 'POST', body: JSON.stringify({ path, line }) }),
+  /** `problem` says why the server cannot open terminals, null when it can. */
+  getTerminalProblem: () => request<{ problem: string | null }>('/terminal'),
   /** Null when agents.json names no checks for the PR's repo. */
   getChecks: (prId: number) => request<Checks | null>(`/prs/${prId}/checks`),
   /** Starts the checks at the PR's head; they run on after this returns. */

@@ -29,7 +29,7 @@ test("a missing config gives no MCP server, no extra tool and the sandbox on", a
   const missing = join(mkdtempSync(join(tmpdir(), "kaizen-config-")), "agents.json");
   const loaded = await loadAgentConfig("o", "r", missing);
   expect(loaded).toEqual({
-    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] }, checks: null },
+    config: { mcpServers: {}, allowedTools: [], env: [], seedEnvFile: false, sandbox: { enabled: true, allowedDomains: [] }, checks: null, plan: null },
     problems: [],
   });
   expect(mcpConfigArgs(loaded.config)).toEqual([]);
@@ -53,6 +53,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
     checks: null,
+    plan: null,
   });
   expect(mcpConfigArgs(app.config)).toEqual(["--mcp-config", JSON.stringify({ mcpServers: app.config.mcpServers })]);
 
@@ -64,6 +65,7 @@ test("a repo's entry adds to the global servers and tools, and replaces a server
     seedEnvFile: false,
     sandbox: { enabled: true, allowedDomains: [] },
     checks: null,
+    plan: null,
   });
 });
 
@@ -191,6 +193,11 @@ test("checks come from the repo's own entry, and one that a PR could change or d
 
   expect((await load(checks)).config).toMatchObject({ checks, env: [] });
   expect((await load({ compose: "/c/checks.yml", steps: ["e2e"] })).config.checks?.env).toEqual([]);
+  const lock = { step: "lock", manifest: "web/package.json", lockfile: "web/pnpm-lock.yaml" };
+  expect((await load(checks)).config.checks?.lock).toBeNull();
+  expect((await load({ ...checks, lock })).config.checks?.lock).toEqual(lock);
+  expect(load({ ...checks, lock: { ...lock, step: "-v" } })).rejects.toThrow('"repos.o/r.checks.lock.step" must be a service name');
+  expect(load({ ...checks, lock: { ...lock, lockfile: "../x" } })).rejects.toThrow('"repos.o/r.checks.lock.lockfile" must be a path');
   expect(load({ ...checks, compose: "checks.yml" })).rejects.toThrow('"repos.o/r.checks.compose" must be the absolute path');
   expect(load({ ...checks, steps: [] })).rejects.toThrow('"repos.o/r.checks.steps" must be an array of one or more');
   expect(load({ ...checks, steps: ["--privileged"] })).rejects.toThrow('"repos.o/r.checks.steps" must be an array of one or more');

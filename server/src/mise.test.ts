@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "./git.ts";
-import { isMiseConfig, miseConfigChange } from "./mise.ts";
+import { isMiseConfig, miseConfigChange, setsOnlyVersions } from "./mise.ts";
 
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -120,4 +120,25 @@ test("the digest names the checkout's config alone, and changes with it", async 
   expect(otherBase!.digest).toBe(first!.digest);
   expect(changed!.digest).not.toBe(first!.digest);
   expect(renamed!.digest).not.toBe(first!.digest);
+});
+
+test("only plain versions of registry tools count as a version change", async () => {
+  const base = '[tools]\nbun = "1.4"\n"npm:x" = "1"\n[env]\nA = "1"\n';
+  const only = async (head: Record<string, string>) => setsOnlyVersions(await checkout({ "mise.toml": base }, head), "HEAD", "base");
+  const tools = (line: string) => ({ "mise.toml": base.replace("[env]", `${line}\n[env]`) });
+  expect(await only(tools('caddy = "2.10.2"\nnode = ["24", "lts"]'))).toBe(true);
+  expect(await only({ "mise.toml": base.replace("1.4", "1.5").replace('"npm:x" = "1"\n', "") })).toBe(true);
+  for (const line of [
+    '"npm:y" = "1"',
+    '"npm:x" = "2"',
+    'node = "path:/tmp/x"',
+    `node = "{{ exec(command='id') }}"`,
+    'node = { version = "24", postinstall = "id" }',
+    'node = "24"\n[hooks]\nenter = "id"',
+  ]) {
+    expect(await only(line.startsWith('"npm:x"') ? { "mise.toml": base.replace('"npm:x" = "1"', line) } : tools(line))).toBe(false);
+  }
+  expect(await only({ "mise.toml": base.replace('A = "1"', 'A = "2"') })).toBe(false);
+  expect(await only({ "mise.toml": base, ".tool-versions": "node 24\n" })).toBe(false);
+  expect(await only({ "mise.toml": "not toml" })).toBe(false);
 });

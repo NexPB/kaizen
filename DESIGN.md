@@ -190,16 +190,22 @@ Flat. Depth comes from 1px borders and the muted canvas, never from shadows. The
 ### Containers
 - **Box:** 1px border, 6px radius, muted 16px header, rows separated by muted borders; rows tint on hover.
 - **Flash:** full 1px border with a tinted fill and a leading Octicon. Attention for setup steps that need input, danger for a load failure that leaves nothing else to show.
-- **Toast:** the failure of an action, or a warning that arrives after the page has rendered, never pushes content down. It floats bottom-centre on `--bgColor-emphasis` (danger: `--bgColor-danger-emphasis`) with white text, a leading `alert` Octicon and a close button, at 12px radius. Up to 3 stack as a deck, the newest in front and the older ones peeking above it; hovering or focusing the deck fans them out and pauses them. Each closes itself after 6s (attention) or 8s (danger), and a message already shown is not repeated.
+- **Toast:** the failure of an action, a warning that arrives after the page has rendered, or the success of an action on GitHub that moves to another page, never pushes content down. It floats bottom-centre on `--bgColor-emphasis` (danger: `--bgColor-danger-emphasis`, success: `--bgColor-success-emphasis`) with white text, a leading `alert` Octicon (success: `check-circle`) and a close button, at 12px radius. Up to 3 stack as a deck, the newest in front and the older ones peeking above it; hovering or focusing the deck fans them out and pauses them. Each closes itself after 6s (attention, success) or 8s (danger), and a message already shown is not repeated.
 
 ### Inputs
 - **Style:** 32px, 1px control border, inset shadow, 6px radius. Textareas sit on the muted canvas and turn white on focus.
 - **Focus:** accent border plus Primer's focus outline.
 
 ### Navigation
-- **App header:** Kaizen mark (a French bulldog cut out of a 32px circle, after GitHub's Octocat mark) and a breadcrumb: Pull requests / owner/repo / #number.
-- **Mobile header:** the crumbs stay on one line; the "Pull requests" crumb hides (the mark links there) and long crumbs truncate with an ellipsis.
+- **App header:** Kaizen mark (a French bulldog cut out of a 32px circle, after GitHub's Octocat mark), the two sections with their icons (Pull requests, Plans; the current one on a neutral fill), then behind a divider the breadcrumb of the open page: owner/repo / #number.
+- **Mobile header:** the crumbs stay on one line; beside crumbs the sections show only their icons, and long crumbs truncate with an ellipsis.
 - **Tabs:** GitHub underline nav: 48px items, a hover wash, a semibold label and a coral underline on the current tab, a counter on each.
+
+### Slice terminal
+While a slice is open in a terminal, the app header's right end holds a two-part switch, Slice and Terminal; Ctrl+` flips it. Terminal fills everything under the header, in the colours the terminal has in Rex, which are the one exception to the light theme and to Primer's palette. The switch's current part takes the terminal's colours too, with Show in Rex and Hand back beside it. Escape belongs to the program and closes nothing. The slice page shows what the program waits for as a strip in the same colours, which leads back in.
+
+### Slice history
+The right end of a slice's meta row says in a few words how the checks ended, or what the agent does now, cut with an ellipsis when long; beside it a small default button with the `history` Octicon opens the history under the header, folded by default. The history has one timeline entry per turn of the agent with its checks folded inside, one per reply, and one per visit to the terminal; visits that changed nothing merge into one. A failed check that stopped the slice shows its row and output under the header, and nothing for the ones that passed.
 
 ### Diff
 GitHub's Files changed view: collapsible file boxes with a sticky muted header (chevron, +/− diffstat, path, status label), a hunk row in accent wash, two line-number gutters, and a `+`/`−` marker column. Hovering a row shows GitHub's blue add-comment button over the marker; clicking either gutter also opens the composer. Comment threads open inline under their line, capped at 760px.

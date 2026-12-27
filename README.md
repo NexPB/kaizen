@@ -18,11 +18,14 @@ Kaizen is a local web app for reviewing pull requests that Claude Code agents wr
 
 Comments stay in a local SQLite database. Agent commits stay local until you approve them.
 
+In *Plans*, agents work through a plan one slice at a time, and each slice becomes a pull request. See [Plan](docs/agent-config.md#plan).
+
 ## Requirements
 
 - [Bun](https://bun.sh) 1.4 (`mise install`)
 - [`gh`](https://cli.github.com), signed in
 - [`claude`](https://docs.claude.com/en/docs/claude-code), signed in
+- For **New plan** and **Continue in terminal**: `rex`, with Kaizen started in a Rex session
 
 ## Run
 

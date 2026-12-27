@@ -39,6 +39,37 @@ export async function miseConfigChange(cwd: string, baseRef: string, signal?: Ab
   return changeFrom(await readCheckout(cwd), cwd, baseRef, signal);
 }
 
+/** Returns whether the mise config committed on `ref` differs from `baseRef`'s only in versions of tools in mise's registry. */
+export async function setsOnlyVersions(cwd: string, ref: string, baseRef: string, signal?: AbortSignal): Promise<boolean> {
+  const [head, base] = await Promise.all([readTree(cwd, ref, signal), readTree(cwd, baseRef, signal)]);
+  const text = (blob: string | undefined) => (blob ? git(cwd, ["cat-file", "blob", blob], signal) : "");
+  for (const path of new Set([...head.keys(), ...base.keys()])) {
+    if (head.get(path) === base.get(path)) continue;
+    if (!path.endsWith(".toml") || !changesOnlyVersions(await text(base.get(path)), await text(head.get(path)))) return false;
+  }
+  return true;
+}
+
+// A backend such as `npm:`, `path:` or `asdf:` runs code of the package it names, a table can hold `postinstall`, and mise
+// runs `exec` in a `{{ }}` template; a name of mise's registry with a version does none of that.
+const TOOL = /^[a-z0-9][\w.-]*$/i;
+const VERSION = /^[\w.+-]+$/;
+
+function changesOnlyVersions(before: string, after: string): boolean {
+  try {
+    const [from, to] = [Bun.TOML.parse(before), Bun.TOML.parse(after)] as Record<string, unknown>[];
+    const { tools: old = {}, ...rest } = from!;
+    const { tools = {}, ...restAfter } = to!;
+    if (!Bun.deepEquals(rest, restAfter, true)) return false;
+    return Object.entries(tools as object).every(([name, version]) => {
+      if (Bun.deepEquals((old as Record<string, unknown>)[name], version, true)) return true;
+      return TOOL.test(name) && [version].flat().every((v) => typeof v === "string" && VERSION.test(v));
+    });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `miseConfigChange` for the files committed on `ref` in place of a checkout's, with the digest a checkout of `ref`
  * gets when it holds no other mise config file and no symlinked one.

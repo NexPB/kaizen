@@ -104,7 +104,7 @@ export function Checks({ prId, blocker, onEnded }: { prId: number; blocker: stri
           </summary>
           <ol className="checks">
             {checks.steps.map((step) => (
-              <Step key={step.name} step={step} />
+              <CheckStepRow key={step.name} step={step} />
             ))}
           </ol>
         </details>
@@ -113,7 +113,8 @@ export function Checks({ prId, blocker, onEnded }: { prId: number; blocker: stri
   )
 }
 
-function Step({ step }: { step: CheckStep }) {
+/** A step's row, with its output when it failed. */
+export function CheckStepRow({ step }: { step: CheckStep }) {
   return (
     <li className={`check check-${step.status === 'passed' ? 'succeeded' : step.status}`}>
       {ICONS[step.status]}

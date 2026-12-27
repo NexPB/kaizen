@@ -10,7 +10,7 @@ type State = 'open' | 'draft' | 'merged' | 'closed'
 
 type HasState = Pick<PullRequest, 'state' | 'isDraft'>
 
-function stateOf(pr: HasState): State {
+export function stateOf(pr: HasState): State {
   if (pr.state === 'MERGED') return 'merged'
   if (pr.state === 'CLOSED') return 'closed'
   return pr.isDraft ? 'draft' : 'open'

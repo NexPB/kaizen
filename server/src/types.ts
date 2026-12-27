@@ -83,7 +83,7 @@ export type UnsentComments = { pr: PullRequest; count: number; lastAt: string };
 export type UnseenDiscussion = { pr: PullRequest; discussionId: number; repliedAt: string };
 
 /** What waits for the reviewer in Kaizen itself, in the order each began to wait. */
-export type KaizenWaiting = { rounds: WaitingRound[]; unsent: UnsentComments[]; discussions: UnseenDiscussion[] };
+export type KaizenWaiting = { rounds: WaitingRound[]; unsent: UnsentComments[]; discussions: UnseenDiscussion[]; slices: Slice[] };
 
 /** One page of the active or the archived PRs; `active` and `archived` count every PR, not only this page's. */
 export type PullRequestPage = {
@@ -352,6 +352,8 @@ export type PullRequestDetail = {
   testCheck: TestCheck;
   /** Why Kaizen refuses to push a round to the PR's head branch; null when it can push. */
   pushRefusal: string | null;
+  /** The open slice this PR came from, whose agent the reviewer can reply to; null when there is none. */
+  slice: { id: number; number: number } | null;
   cached: boolean;
 };
 
@@ -446,6 +448,127 @@ export type CheckStep = {
   seconds: number | null;
   output: string | null;
 };
+
+/** A plan's row; `number` is null on a gate between slices, such as a release. `prUrl` is the PR the plan names. */
+export type PlanRow = { number: number | null; name: string; status: string; prUrl: string | null };
+
+/**
+ * `state` adds what Kaizen and GitHub know to the plan's `status`: `review` waits on its pull request, `active` on the
+ * agent or the reviewer in Kaizen. `sliceId` is the slice Kaizen last started for the row and did not discard.
+ */
+export type PlanItem = PlanRow & { state: "todo" | "active" | "review" | "done"; sliceId: number | null };
+
+/**
+ * A repo's plan as its branch last held it. `next` is the number of the slice that can start now; when it is null,
+ * `blocker` says why. `behind` counts the default branch's commits that `branch` lacks, null when not known.
+ */
+export type Plan = {
+  owner: string;
+  repo: string;
+  branch: string;
+  url: string;
+  items: PlanItem[];
+  next: number | null;
+  blocker: string | null;
+  behind: number | null;
+  error: string | null;
+};
+
+/** A repo's `plan` in agents.json. */
+export type PlanEntry = { branch: string; path: string; skill: string | null; tests: string[] };
+
+/** `terminal`: the reviewer writes it with an agent. `review`: handed back. `created`: pushed and in agents.json. */
+export type PlanDraftStatus = "terminal" | "review" | "created" | "discarded";
+
+/** A plan that is written on `branch`, made from `baseRef`, and not pushed before it is created. */
+export type PlanDraft = {
+  id: number;
+  owner: string;
+  repo: string;
+  baseRef: string;
+  branch: string;
+  goal: string;
+  status: PlanDraftStatus;
+  startedAt: string;
+  updatedAt: string;
+};
+
+/**
+ * The draft as commit `sha` holds it: the plan, its notes and its skill, in that order and as far as committed, the rows
+ * of the plan's table, and the entry agents.json gets.
+ * `problems` says what keeps it from being created.
+ */
+export type PlanDraftDetail = PlanDraft & {
+  sha: string | null;
+  files: { path: string; text: string }[];
+  rows: PlanRow[];
+  problems: string[];
+  entry: PlanEntry | null;
+};
+
+/**
+ * `asking`: the agent stopped with a question. `ready`: the work is committed and passed the checks. `failed`: it
+ * stopped before that. `terminal`: the reviewer works with the agent in a terminal. `opened`: its pull request `prId`
+ * has all its commits; the other states can have a `prId` too, once the reviewer replies after that.
+ */
+export type SliceStatus = "running" | "asking" | "ready" | "failed" | "terminal" | "opened" | "discarded";
+
+/** A plan's slice that an agent works on in `branch`, made from `baseRef` at `startSha`; `summary` is Markdown. */
+export type Slice = {
+  id: number;
+  owner: string;
+  repo: string;
+  number: number;
+  name: string;
+  baseRef: string;
+  branch: string;
+  status: SliceStatus;
+  startSha: string | null;
+  endSha: string | null;
+  title: string | null;
+  summary: string | null;
+  error: string | null;
+  prId: number | null;
+  startedAt: string;
+  updatedAt: string;
+};
+
+/**
+ * A run event, the reviewer's reply (`user`), a check step's start or end, a `CheckStep` as JSON (`check`), or the
+ * slice's move to or from a terminal (`terminal`).
+ */
+export type SliceEvent = Omit<RunEvent, "kind" | "at"> & { kind: RunEvent["kind"] | "user" | "check" | "terminal"; at: string };
+
+/**
+ * `testsChanged` lists the files of the plan's `tests` that existed before the slice and that it changed or deleted; `pr`
+ * is the pull request the slice was opened as, null before that; `packages` lists the direct dependencies it changed.
+ */
+export type SliceDetail = Slice & {
+  events: SliceEvent[];
+  testsChanged: string[];
+  packages: PackageChange[];
+  pr: PullRequest | null;
+  mise: MiseChange | null;
+};
+
+/** The slice's mise config, which the reviewer must approve by `digest` before mise runs on it. */
+export type MiseChange = { digest: string; details: ApprovalDetails["mise-config"] };
+
+/** The version ranges a manifest had and has for a package; null where it does not name it. */
+export type PackageChange = { name: string; from: string | null; to: string | null };
+
+/**
+ * What a mirrored terminal does; `data` is base64 of terminal output. `screen` replaces all that came before it,
+ * scrollback included. A `theme` color is `#rrggbb`, or null for the built-in one, and `palette` pairs an index with one.
+ * `status` is what the program last reported about itself: `blocked` waits for the reviewer, for a `permission`, a
+ * `question` or `auth`.
+ */
+export type TerminalEvent =
+  | { kind: "screen" | "output"; data: string }
+  | { kind: "resize"; cols: number; rows: number }
+  | { kind: "theme"; foreground: string | null; background: string | null; cursor: string | null; palette: [number, string][] }
+  | { kind: "status"; state: string; waitsFor: string | null; message: string | null }
+  | { kind: "closed" };
 
 /** The checks agents.json names for the PR's repo, in containers. */
 export type Checks = {

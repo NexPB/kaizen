@@ -430,6 +430,7 @@ export function PullRequestView(props: Props) {
             <strong>{pr.author}</strong> wants to merge into <span className="ref">{pr.baseRef}</span> from{' '}
             <span className="ref">{pr.headRef}</span>
           </span>
+          {detail.slice && <a href={`#/slices/${detail.slice.id}`} title="Reply to the agent that made this pull request">Slice {detail.slice.number}</a>}
           <Description markdown={detail.description} />
           <ActionMenu
             label="Pull request actions"

@@ -91,6 +91,14 @@ const DISALLOWED_TOOLS = [
   "Bash(git commit *--tem*)",
 ];
 
+const CONFINED = ["--permission-mode", "acceptEdits", "--disallowedTools", ...DISALLOWED_TOOLS];
+
+/** The flags of an agent of a plan: Claude Code's auto mode, less what puts work on GitHub, which the reviewer does. */
+export const AUTO_MODE = [
+  "--permission-mode", "auto",
+  "--disallowedTools", "Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)",
+];
+
 // Without these, `claude -p` runs the hooks and MCP servers a checkout's `.claude/settings.json` and `.mcp.json` name,
 // even in a folder never trusted.
 export const NO_PROJECT_CONFIG = ["--setting-sources", "user", "--strict-mcp-config"];
@@ -104,23 +112,24 @@ export type Session = { args: string[]; allowedTools: string[]; problems: string
 /**
  * Fetches `pr`'s base branch into the clone `cwd` belongs to and returns its permissions, skills, agents and commands
  * as a `Session`, with the MCP servers, tools and sandbox of `loaded`, a `loadAgentConfig` result for `pr`'s repo.
- * Bash runs in that sandbox, apart from `excludedCommands`.
+ * Bash runs in that sandbox, apart from `excludedCommands`; with `auto`, for a session with `AUTO_MODE`, there is no
+ * sandbox and file tools leave the working directory.
  * Throws `SandboxUnavailableError` when the sandbox is on and cannot start.
  */
 export async function openSession(
   cwd: string,
-  pr: PullRequest,
+  pr: Pick<PullRequest, "baseRef">,
   { config, problems }: { config: AgentConfig; problems: string[] },
   signal?: AbortSignal,
-  excludedCommands: string[] = [],
+  { excludedCommands = [], auto = false }: { excludedCommands?: string[]; auto?: boolean } = {},
 ): Promise<Session> {
-  const note = await sandboxNote(config.sandbox);
-  const sandbox = config.sandbox.enabled ? claudeSandbox(config.sandbox, await gitCommonDir(cwd), excludedCommands) : null;
+  const note = auto ? null : await sandboxNote(config.sandbox);
+  const sandbox = !auto && config.sandbox.enabled ? claudeSandbox(config.sandbox, await gitCommonDir(cwd), excludedCommands) : null;
   const permissions = await basePermissions(cwd, pr.baseRef, signal);
   const plugin = await basePlugin(cwd, pr.baseRef, signal);
   return {
     args: [
-      ...settingsArgs(permissions, sandbox),
+      ...(auto ? ["--settings", JSON.stringify({ permissions: permissions ?? {} })] : settingsArgs(permissions, sandbox)),
       ...(plugin.dir === null ? [] : ["--plugin-dir", plugin.dir]),
       ...mcpConfigArgs(config),
     ],
@@ -252,9 +261,15 @@ async function execute(
     setup("Start the agent");
     const session = await openSession(repo.clonePath, pr, loaded, signal);
     for (const problem of session.problems) appendRunEvent(run.id, "text", problem);
-    const outcome = await runClaude(run.id, run.worktreePath, env, session, buildPrompt(pr, comments), signal).finally(
-      session.dispose,
-    );
+    const outcome = await runClaude({
+      cwd: run.worktreePath,
+      env,
+      args: [...session.args, "--json-schema", JSON.stringify(REPORT_SCHEMA)],
+      permissionArgs: [...CONFINED, "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools],
+      prompt: buildPrompt(pr, comments),
+      onEvent: (event) => appendRunEvent(run.id, event.kind, event.text),
+      signal,
+    }).finally(session.dispose);
     const endSha = await headSha(run.worktreePath);
     // A round that committed keeps its comments, as a successful one does; discarding its commits releases them.
     const fail = (error: string) => {
@@ -473,26 +488,28 @@ type Outcome =
   | { ok: true; result: string | null; report?: unknown }
   | { ok: false; result: string | null; error: string };
 
-async function runClaude(
-  runId: number,
-  cwd: string,
-  env: Record<string, string>,
-  session: Session,
-  prompt: string,
-  signal: AbortSignal,
-): Promise<Outcome> {
+type ClaudeRun = {
+  cwd: string;
+  env: Record<string, string>;
+  args: string[];
+  /** The permission mode, and the tools allowed and refused. */
+  permissionArgs: string[];
+  prompt: string;
+  onEvent: (event: AgentEvent) => void;
+  signal: AbortSignal;
+};
+
+/** Runs `claude -p` in `cwd` until it exits. */
+export async function runClaude({ cwd, env, args, permissionArgs, prompt, onEvent, signal }: ClaudeRun): Promise<Outcome> {
   const proc = Bun.spawn(
     [
       "claude",
       "-p",
       ...NO_PROJECT_CONFIG,
-      ...session.args,
+      ...args,
       "--output-format", "stream-json",
       "--verbose",
-      "--permission-mode", "acceptEdits",
-      "--disallowedTools", ...DISALLOWED_TOOLS,
-      "--json-schema", JSON.stringify(REPORT_SCHEMA),
-      "--allowedTools", ...ALLOWED_TOOLS, ...session.allowedTools,
+      ...permissionArgs,
     ],
     { cwd, env, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe", signal },
   );
@@ -509,7 +526,7 @@ async function runClaude(
     } catch {
       continue;
     }
-    for (const event of toEvents(message, cwd)) appendRunEvent(runId, event.kind, event.text);
+    for (const event of toEvents(message, cwd)) onEvent(event);
     if (message.type === "result") {
       result = message.result ?? null;
       report = message.structured_output;
@@ -518,6 +535,8 @@ async function runClaude(
   }
 
   const code = await proc.exited;
+  // A command the killed agent started can hold stderr open long after it.
+  if (signal.aborted) return { ok: false, result, error: "Stopped" };
   if (code !== 0) return { ok: false, result, error: (await stderr).trim() || `claude exited with ${code}` };
   if (isError) return { ok: false, result, error: "The agent ended with an error" };
   return { ok: true, result, report };
