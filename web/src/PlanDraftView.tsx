@@ -33,7 +33,17 @@ export function PlanDraftView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs:
   const [discarding, setDiscarding] = useState(false)
   const terminalProblem = useTerminalProblem()
 
-  const load = useCallback(() => api.getPlanDraft(id).then(setDraft, (e: Error) => setError(e.message)), [id])
+  const load = useCallback(
+    () =>
+      api.getPlanDraft(id).then(
+        (next) => {
+          setDraft(next)
+          setError(null)
+        },
+        (e: Error) => setError(e.message),
+      ),
+    [id],
+  )
   useEffect(() => {
     void load()
     addEventListener('focus', load)
@@ -47,7 +57,7 @@ export function PlanDraftView({ id, onCrumbs }: { id: number; onCrumbs: (crumbs:
     document.title = `${branch} · Plan draft · Kaizen`
   }, [repo, branch, onCrumbs])
 
-  if (error) {
+  if (error && !draft) {
     return (
       <p className="flash flash-danger">
         <AlertIcon size={16} />

@@ -554,13 +554,14 @@ export function getPullRequest(id: number): PullRequest | null {
   return row ? toPullRequest(row) : null;
 }
 
+/** Returns the repo, whatever the case of `owner` and `repo`, in its stored spelling; null when no clone is set. */
 export function getRepo(owner: string, repo: string): Repo | null {
-  const row = db
-    .query<{ clone_path: string; test_command: string | null }, [string, string]>(
-      "SELECT clone_path, test_command FROM repos WHERE owner = ? AND repo = ?",
+  return db
+    .query<Repo, [string, string, string, string]>(
+      `SELECT owner, repo, clone_path AS clonePath, test_command AS testCommand FROM repos
+       WHERE owner = ? COLLATE NOCASE AND repo = ? COLLATE NOCASE ORDER BY owner = ? AND repo = ? DESC`,
     )
-    .get(owner, repo);
-  return row ? { owner, repo, clonePath: row.clone_path, testCommand: row.test_command } : null;
+    .get(owner, repo, owner, repo);
 }
 
 /** Lists the repos that have a clone, by name. */
@@ -582,7 +583,7 @@ export function saveRepo({ owner, repo, clonePath }: Omit<Repo, "testCommand">):
 
 /** Sets the command that runs the repo's tests; null infers it from the repo's files. Returns null when no clone is set. */
 export function setTestCommand(owner: string, repo: string, testCommand: string | null): Repo | null {
-  db.run("UPDATE repos SET test_command = ? WHERE owner = ? AND repo = ?", [testCommand, owner, repo]);
+  db.run("UPDATE repos SET test_command = ? WHERE owner = ? COLLATE NOCASE AND repo = ? COLLATE NOCASE", [testCommand, owner, repo]);
   return getRepo(owner, repo);
 }
 
@@ -1354,13 +1355,13 @@ export function listWaitingSlices({ workspace, login }: Scope): Slice[] {
 export function updateSlice(
   id: number,
   change: Partial<Pick<Slice, "startSha" | "endSha" | "title" | "summary" | "error" | "prId">> &
-    Partial<Pick<StoredSlice, "readySha" | "approvedMise" | "described">> & { status?: SliceStatus; terminalBlock?: string },
+    Partial<Pick<StoredSlice, "sessionId" | "readySha" | "approvedMise" | "described">> & { status?: SliceStatus; terminalBlock?: string },
 ): void {
   const next = { ...getSlice(id)!, ...change };
   db.run(
-    `UPDATE slices SET status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
+    `UPDATE slices SET session_id = ?, status = ?, start_sha = ?, end_sha = ?, title = ?, summary = ?, error = ?, pr_id = ?,
        terminal_block = ?, ready_sha = ?, approved_mise = ?, described = ?, updated_at = datetime('now') WHERE id = ?`,
-    [next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha,
+    [next.sessionId, next.status, next.startSha, next.endSha, next.title, next.summary, next.error, next.prId, next.terminalBlock, next.readySha,
       next.approvedMise, next.described, id],
   );
 }

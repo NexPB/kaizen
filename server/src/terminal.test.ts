@@ -17,13 +17,16 @@ test("a terminal that does not open leaves no script with the agent's variables"
   Object.assign(process.env, { PATH: bin, TMPDIR: temp });
   const open = () => rex.open("t", "/", { TOKEN: "secret" }, ["claude"]);
 
-  expect(rex.problem()).toContain("no `rex`");
+  expect(await rex.problem()).toContain("no `rex`");
   await expect(open()).rejects.toThrow("rex");
   expect(readdirSync(temp)).toEqual([]);
 
-  writeFileSync(join(bin, "rex"), "#!/bin/sh\necho refused >&2; exit 1\n");
+  writeFileSync(join(bin, "rex"), "#!/bin/sh\n[ $1 = whoami ] && exit 0\necho refused >&2; exit 1\n");
   chmodSync(join(bin, "rex"), 0o755);
-  expect(rex.problem()).toBeNull();
+  expect(await rex.problem()).toBeNull();
   await expect(open()).rejects.toThrow("refused");
   expect(readdirSync(temp)).toEqual([]);
+
+  writeFileSync(join(bin, "rex"), "#!/bin/sh\necho no server >&2; exit 1\n");
+  expect(await rex.problem()).toContain("does not answer: no server");
 });

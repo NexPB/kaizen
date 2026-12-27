@@ -3,8 +3,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentConfigPath } from "./agentconfig.ts";
-import { getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts";
+import { getRepo, getSlice, listSliceEvents, listWaitingSlices, saveRepo } from "./db.ts";
 import { git } from "./git.ts";
+import { openPullRequestIn } from "./github.ts";
 import { runtime } from "./sandbox.ts";
 import { approveSliceMise, continueInTerminal, discardSlice, handBack, openSlicePullRequest, replyToSlice, showSlice, sliceWorktree, startSlice, stopSlice } from "./slice.ts";
 import { rex } from "./terminal.ts";
@@ -88,7 +89,8 @@ async function repoWithPlan(scripts: string[], check = "test -f good", files: Re
   await git(origin, ["commit", "-q", "-m", "base"]);
   await git(origin, ["branch", "work"]);
   const clonePath = join(mkdtempSync(join(tmpdir(), "kaizen-clone-")), "c");
-  await git(origin, ["clone", "-q", origin, clonePath]);
+  // A local clone links the files in .git, and fails when a tool such as git-ai writes there after the commit.
+  await git(origin, ["clone", "-q", "--no-local", origin, clonePath]);
   // Agents do not get the `GIT_*` variables above.
   await git(clonePath, ["config", "user.name", "t"]);
   await git(clonePath, ["config", "user.email", "t@example.com"]);
@@ -407,6 +409,118 @@ test("the agent works on when no terminal can open", async () => {
   const repo = await repoWithPlan([`sleep 1; ${commit("good")}; ${report(true)}`]);
   const { id } = await startSlice(repo, 1);
   while (!listSliceEvents(id).some((e) => e.kind === "text")) await Bun.sleep(20);
-  await expect(continueInTerminal(id, { ...rex, problem: () => "no Rex" })).rejects.toThrow("no Rex");
+  await expect(continueInTerminal(id, { ...rex, problem: async () => "no Rex" })).rejects.toThrow("no Rex");
   expect((await settled(id)).status).toBe("ready");
+});
+
+/** A slice with a pull request on GitHub, whose state `github` holds, and a commit made after it that was not pushed. */
+async function sliceBehindItsPullRequest(...after: string[]) {
+  const work = (file: string) => `${commit(file)}; ${report(true)}`;
+  const repo = await repoWithPlan([work("good"), work("more"), ...after]);
+  const { id, branch, endSha } = await settled((await startSlice(repo, 1)).id);
+  const github = {
+    title: "T", author: "a", state: "OPEN", isDraft: true, baseRef: "work", headRef: branch, headSha: endSha!,
+    isCrossRepository: false, headRepo: `o/${repo.repo}`, maintainerCanModify: false, body: "s",
+  };
+  const fetchMeta = async () => github;
+  await openSlicePullRequest(id, async () => `https://github.com/o/${repo.repo}/pull/8`, fetchMeta);
+  replyToSlice(id, "more");
+  const ready = await settled(id);
+  return { repo, id, branch, ready, github, fetchMeta };
+}
+
+test("a slice whose pull request closed ends on refresh and keeps its commits, which a new start does not reset", async () => {
+  const { repo, id, branch, ready, github, fetchMeta } = await sliceBehindItsPullRequest();
+  github.state = "CLOSED";
+  const ended = await showSlice(id, true, fetchMeta);
+  expect(ended).toMatchObject({ status: "opened", error: expect.stringContaining(`local branch ${branch}`) });
+  expect(existsSync(sliceWorktree(ready))).toBe(false);
+
+  await git(repo.origin, ["branch", "-D", branch]);
+  await expect(startSlice(repo, 1, fetchMeta)).rejects.toThrow("has 1 commit that GitHub lacks");
+  expect((await git(repo.clonePath, ["rev-parse", branch])).trim()).toBe(ready.endSha!);
+});
+
+test("a merged slice with loose changes stays until it is discarded, which keeps its branch", async () => {
+  const { repo, id, branch, ready, github, fetchMeta } = await sliceBehindItsPullRequest();
+  writeFileSync(join(sliceWorktree(ready), "loose"), "1");
+  github.state = "MERGED";
+  expect((await showSlice(id, true, fetchMeta))!.status).toBe("ready");
+  await discardSlice(id);
+  expect(getSlice(id)!.status).toBe("opened");
+  expect((await git(repo.clonePath, ["rev-parse", branch])).trim()).toBe(ready.endSha!);
+});
+
+test("what the base branch brought into a slice is not the slice's own change", async () => {
+  const { repo, id, branch, github, fetchMeta } = await sliceBehindItsPullRequest(`${commit("last")}; ${report(true)}`);
+  await openSlicePullRequest(id, async () => "", fetchMeta, async () => {});
+  await git(repo.origin, ["checkout", "-q", "work"]);
+  writeFileSync(join(repo.origin, ".npmrc"), "x");
+  writeFileSync(join(repo.origin, "tests/old.ts"), "2");
+  await git(repo.origin, ["add", "."]);
+  await git(repo.origin, ["commit", "-q", "-m", "reviewed"]);
+  await git(repo.origin, ["checkout", "-q", branch]);
+  await git(repo.origin, ["merge", "-q", "--no-edit", "work"]);
+  github.headSha = (await git(repo.origin, ["rev-parse", "HEAD"])).trim();
+  await git(repo.origin, ["checkout", "-q", "main"]);
+
+  replyToSlice(id, "last");
+  expect(await settled(id)).toMatchObject({ status: "ready", error: null, testsChanged: [] });
+});
+
+test("a mise config that no commit holds can be approved", async () => {
+  const repo = await repoWithPlan([`printf '[env]\\nA = "1"\\n' > mise.toml; ${report(false, "?")}`, `${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  const { mise } = await settled(id);
+  expect(mise!.details.files.map((f) => f.path)).toEqual(["mise.toml"]);
+  replyToSlice(id, "go on");
+  expect((await settled(id)).error).toContain("Approve the change");
+  await approveSliceMise(id, mise!.digest);
+  expect(await settled(id)).toMatchObject({ status: "ready", mise: null });
+});
+
+test("an agent stopped before it did anything starts again in a new session", async () => {
+  const repo = await repoWithPlan([`${commit("good")}; ${report(true)}`]);
+  program("mise", "#!/bin/sh\nsleep 1; [ \"$1\" = env ] && echo '{}'\nexit 0\n");
+  const { id } = await startSlice(repo, 1);
+  const { sessionId } = getSlice(id)!;
+  await expect(continueInTerminal(id)).rejects.toThrow("has not started");
+  expect(getSlice(id)!.status).toBe("running");
+  stopSlice(id);
+  await settled(id);
+  program("mise", "#!/bin/sh\n[ \"$1\" = env ] && echo '{}'\nexit 0\n");
+  replyToSlice(id, "again");
+  expect((await settled(id)).status).toBe("ready");
+  expect(args(1)[args(1).indexOf("--session-id") + 1]).toBe(getSlice(id)!.sessionId);
+  expect(getSlice(id)!.sessionId).not.toBe(sessionId);
+});
+
+test("an agent goes on when the terminal it was stopped for does not open", async () => {
+  const repo = await repoWithPlan(["exec sleep 30", `${commit("good")}; ${report(true)}`]);
+  const { id } = await startSlice(repo, 1);
+  while (!listSliceEvents(id).some((e) => e.kind === "text")) await Bun.sleep(20);
+  await expect(continueInTerminal(id, { ...rex, open: () => Promise.reject(new Error("no session")) })).rejects.toThrow("no session");
+  expect((await settled(id)).status).toBe("ready");
+  expect(prompt(2)).toStartWith("Kaizen interrupted you");
+}, 15_000);
+
+test("a slice being discarded cannot be handed back", async () => {
+  const repo = await repoWithPlan([`${commit("good")}; ${report(true)}`]);
+  const { id } = await settled((await startSlice(repo, 1)).id);
+  await continueInTerminal(id);
+  const discarded = discardSlice(id);
+  await expect(handBack(id)).rejects.toThrow("still opening, discarding");
+  await discarded;
+  expect(getSlice(id)!.status).toBe("discarded");
+});
+
+test("the pull request gh says is already open is found in its message", () => {
+  const url = "https://github.com/o/r/pull/3";
+  expect(openPullRequestIn(`a pull request for branch "x" into branch "y" already exists:\n${url}`)).toBe(url);
+  expect(openPullRequestIn("HTTP 502")).toBeNull();
+});
+
+test("a repo is found whatever the case of its name", async () => {
+  const repo = await repoWithPlan([]);
+  expect(getRepo("O", repo.repo.toUpperCase())).toMatchObject({ owner: "o", repo: repo.repo });
 });

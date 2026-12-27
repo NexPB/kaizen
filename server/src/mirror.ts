@@ -10,6 +10,7 @@ const DATA_PROTOCOL = "rex.data.terminal.v1";
 const WELCOME = 0x81;
 const TIMEOUT_MS = 10_000;
 const SCREEN_ATTEMPTS = 5;
+const REREAD_MS = 1000;
 
 type Reply = { type: string; id?: string; payload?: unknown; error?: { message: string } };
 type SessionEvent = { payload: { type: string; payload: { event?: { type: string; payload: { block_id?: string; name?: string } } } } };
@@ -86,10 +87,12 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
   const { promise: ready, resolve, reject } = Promise.withResolvers<void>();
   const waiting = new Map<string, (reply: Reply) => void>();
   let over = false;
+  let reread: ReturnType<typeof setTimeout> | undefined;
   const end = (error?: Error) => {
     if (over) return;
     over = true;
     clearTimeout(timer);
+    clearTimeout(reread);
     signal.removeEventListener("abort", abort);
     for (const ws of sockets) ws.close(1000);
     for (const answer of waiting.values()) answer({ type: "response", error: { message: "the terminal closed" } });
@@ -160,6 +163,7 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
       outputWhileReading = true;
       return;
     }
+    clearTimeout(reread);
     reading = true;
     mirroring = false;
     let screen = "";
@@ -174,6 +178,8 @@ export async function mirrorTerminal(blockId: string, emit: (event: TerminalEven
     mirroring = true;
     mirrors.set(blockId, (mirrors.get(blockId) ?? new Set()).add(mirror));
     clearTimeout(timer);
+    // The screen may lack output of a program that never paused, so it is read again until one read is quiet.
+    if (outputWhileReading) reread = setTimeout(() => void showScreen().catch(lost), REREAD_MS);
     resolve();
   }
 

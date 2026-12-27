@@ -27,7 +27,7 @@ export function draftWorktree({ owner, repo, id }: Pick<PlanDraft, "owner" | "re
  * draft, the branch or its files exist, or no terminal can open.
  */
 export async function startPlanDraft(repo: Repo, branch: string, goal: string, terminal: Terminal = rex): Promise<PlanDraft> {
-  requireTerminal(terminal);
+  await requireTerminal(terminal);
   const { clonePath } = repo;
   const files = planFiles(branch);
   try {
@@ -74,7 +74,7 @@ export async function startPlanDraft(repo: Repo, branch: string, goal: string, t
 
 /** Shows the terminal draft `id` is open in, or opens its session in a new one. */
 export async function continuePlanDraft(id: number, terminal: Terminal = rex): Promise<PlanDraft> {
-  requireTerminal(terminal);
+  await requireTerminal(terminal);
   const { draft, repo } = requireOpen(id);
   return exclusive(id, async () => {
     if (draft.status === "terminal" && draft.terminalBlock && (await terminal.show(draft.terminalBlock))) return publicDraft(draft);
@@ -210,8 +210,8 @@ async function openTerminal(draft: StoredPlanDraft, repo: Repo, terminal: Termin
   return publicDraft(getPlanDraft(draft.id)!);
 }
 
-function requireTerminal(terminal: Terminal): void {
-  const problem = terminal.problem();
+async function requireTerminal(terminal: Terminal): Promise<void> {
+  const problem = await terminal.problem();
   if (problem) throw new PlanDraftError(problem);
 }
 

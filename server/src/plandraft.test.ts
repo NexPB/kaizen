@@ -46,7 +46,7 @@ const fakeTerminal = () => {
   const opened: string[][] = [];
   let live: string | null = null;
   const terminal: Terminal = {
-    problem: () => null,
+    problem: async () => null,
     open: async (_title, _cwd, _env, argv) => {
       opened.push(argv);
       live = `block:${opened.length}`;
@@ -70,7 +70,8 @@ async function repoWithConfig(config: Record<string, unknown> = {}): Promise<Rep
   await git(origin, ["add", "."]);
   await git(origin, ["commit", "-q", "-m", "base"]);
   const clonePath = join(mkdtempSync(join(tmpdir(), "kaizen-clone-")), "c");
-  await git(origin, ["clone", "-q", origin, clonePath]);
+  // A local clone links the files in .git, and fails when a tool such as git-ai writes there after the commit.
+  await git(origin, ["clone", "-q", "--no-local", origin, clonePath]);
   mkdirSync(dirname(agentConfigPath()), { recursive: true });
   writeFileSync(agentConfigPath(), JSON.stringify({ env: ["KEPT"], repos: { [`O/${name}`]: config } }));
   return { ...saveRepo({ owner: "o", repo: name, clonePath }), origin };
@@ -219,7 +220,7 @@ test("a terminal that does not open leaves no draft behind", async () => {
 test("no draft starts when no terminal can open", async () => {
   const repo = await repoWithConfig();
   const { terminal, opened } = fakeTerminal();
-  await expect(startPlanDraft(repo, "me/checkout", "x", { ...terminal, problem: () => "no Rex" })).rejects.toThrow("no Rex");
+  await expect(startPlanDraft(repo, "me/checkout", "x", { ...terminal, problem: async () => "no Rex" })).rejects.toThrow("no Rex");
   expect(opened).toEqual([]);
   expect(listOpenPlanDrafts().filter((d) => d.repo === repo.repo)).toEqual([]);
 });

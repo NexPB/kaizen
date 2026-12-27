@@ -106,19 +106,20 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
   }, [id, running])
 
   const opened = slice?.status === 'opened'
+  const hasPr = slice != null && slice.pr !== null
   const merged = slice?.pr?.state === 'MERGED'
   // Another window, or a page left before its request ended, can move the slice on; GitHub, its pull request.
   useEffect(() => {
     if (running || merged) return
     let current = true
-    const onFocus = () => void api.getSlice(id, opened).then((next) => current && setSlice(next), () => {})
-    if (opened) onFocus()
+    const onFocus = () => void api.getSlice(id, hasPr).then((next) => current && setSlice(next), () => {})
+    if (hasPr) onFocus()
     addEventListener('focus', onFocus)
     return () => {
       current = false
       removeEventListener('focus', onFocus)
     }
-  }, [id, running, opened, merged])
+  }, [id, running, hasPr, merged])
 
   const inTerminalNow = slice?.status === 'terminal'
   const open = inTerminalNow && terminalOpen
@@ -202,7 +203,6 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
       await load()
       if (terminalOpen) location.replace(`#/slices/${id}`)
     })
-  const hasPr = slice.pr !== null
   const openPullRequest = () =>
     act('open', async () => {
       const pr = await api.openSlicePullRequest(id)
@@ -229,9 +229,11 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
     toast('Added to your reply to the agent', 'attention')
   }
 
-  const discardButtons = hasPr ? null : discarding ? (
+  const started = slice.events.some((e) => e.kind === 'tool' || e.kind === 'text')
+  const terminalRefusal = terminalProblem ?? (started ? null : 'The agent has not started on this slice yet')
+  const discardButtons = slice.pr?.state === 'OPEN' ? null : discarding ? (
     <>
-      <span>Discard the slice and its commits?</span>
+      <span>{hasPr ? 'Discard the changes that no commit holds?' : 'Discard the slice and its commits?'}</span>
       <button className="btn" disabled={busy !== null} onClick={() => setDiscarding(false)}>Cancel</button>
       <button className="btn btn-danger" disabled={busy !== null} onClick={discard} autoFocus>
         {busy === 'discard' ? 'Discarding…' : 'Discard slice'}
@@ -315,7 +317,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
             <SliceStanding slice={slice} open={historyOpen} onToggle={() => setHistoryOpen(!historyOpen)} />
             {running && (
               <>
-                <button className="btn btn-sm" disabled={busy !== null || terminalProblem !== null} title={terminalProblem ?? 'Stop the agent and open its session in a Rex tab'} onClick={inTerminal}>
+                <button className="btn btn-sm" disabled={busy !== null || terminalRefusal !== null} title={terminalRefusal ?? 'Stop the agent and open its session in a Rex tab'} onClick={inTerminal}>
                   <TerminalIcon size={16} />
                   {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
                 </button>
@@ -417,7 +419,7 @@ export function SliceView({ id, terminalOpen, headerEnd, onCrumbs }: {
           <div className="slice-actions">
             {discardButtons}
             <span className="slice-actions-end">
-              <button className="btn" disabled={busy !== null || slice.mise !== null || terminalProblem !== null} title={terminalProblem ?? (slice.mise ? 'Approve the mise config first' : "Open the agent's session in a Rex tab")} onClick={inTerminal}>
+              <button className="btn" disabled={busy !== null || slice.mise !== null || terminalRefusal !== null} title={terminalRefusal ?? (slice.mise ? 'Approve the mise config first' : "Open the agent's session in a Rex tab")} onClick={inTerminal}>
                 <TerminalIcon size={16} />
                 {busy === 'terminal' ? 'Opening…' : 'Continue in terminal'}
               </button>

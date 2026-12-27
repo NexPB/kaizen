@@ -74,8 +74,8 @@ beforeEach(() => {
 });
 
 const text = (event: TerminalEvent) => ("data" in event ? `${event.kind}: ${Buffer.from(event.data, "base64")}` : event.kind);
-async function until(done: () => boolean) {
-  for (let i = 0; i < 200 && !done(); i++) await Bun.sleep(5);
+async function until(done: () => boolean, tries = 200) {
+  for (let i = 0; i < tries && !done(); i++) await Bun.sleep(5);
 }
 
 test("a mirror shows the screen, then the output without Rex's messages, and leaves when aborted", async () => {
@@ -106,6 +106,20 @@ test("output that arrives while the screen is read makes the mirror read it agai
   };
   await mirrorTerminal("block:1", (e) => events.push(e), stop.signal);
   expect(events.map(text)).toEqual(["resize", "screen: new"]);
+  stop.abort();
+});
+
+test("a screen that never held still is read again once it does", async () => {
+  const events: TerminalEvent[] = [];
+  const stop = new AbortController();
+  fake.screens = ["1", "2", "3", "4", "5", "still"];
+  fake.onRead = () => {
+    if (fake.screens.length > 1) send("busy");
+  };
+  await mirrorTerminal("block:1", (e) => events.push(e), stop.signal);
+  expect(text(events.at(-1)!)).toBe("screen: 5");
+  await until(() => text(events.at(-1)!) === "screen: still", 400);
+  expect(text(events.at(-1)!)).toBe("screen: still");
   stop.abort();
 });
 

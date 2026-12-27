@@ -18,7 +18,7 @@ import {
   updateSlice,
   upsertPullRequest,
 } from "./db.ts";
-import { fetchBase, git, headSha, seedIgnored, uncommittedPaths, withoutGitHooks } from "./git.ts";
+import { baseRefOf, fetchBase, git, headSha, seedIgnored, uncommittedPaths, withoutGitHooks } from "./git.ts";
 import { createDraftPullRequest, describePullRequest, fetchPullRequestMeta } from "./github.ts";
 import { committedMiseConfigChange, miseConfigChange, setsOnlyVersions } from "./mise.ts";
 import { readPlan } from "./plan.ts";
@@ -61,6 +61,12 @@ export async function startSlice(repo: Repo, number: number, fetchMeta = fetchPu
     throw new SliceError(`${branch} is already on GitHub. Delete it, or finish the slice there`);
   }
   await settleClosed(repo);
+  const unpushed = Number(await git(repo.clonePath, ["rev-list", "--count", `refs/heads/${branch}`, "--not", "--remotes=origin"]).catch(() => 0));
+  if (unpushed > 0) {
+    throw new SliceError(
+      `The local branch ${branch} has ${unpushed} ${unpushed === 1 ? "commit" : "commits"} that GitHub lacks. Rename or delete it in ${repo.clonePath} first`,
+    );
+  }
   const slice = insertSlice({
     owner: repo.owner,
     repo: repo.repo,
@@ -75,13 +81,25 @@ export async function startSlice(repo: Repo, number: number, fetchMeta = fetchPu
   return publicSlice(getSlice(slice.id)!);
 }
 
-/** Ends the slices whose pull request was merged or closed before their last commits were pushed to it. */
-async function settleClosed(repo: Repo): Promise<void> {
+/**
+ * Ends the repo's slices whose pull request was merged or closed, as Kaizen last fetched it, before their last commits
+ * were pushed. Those commits stay on the local branch; a slice with changes no commit holds stays open.
+ */
+export async function settleClosed(repo: Repo): Promise<void> {
   for (const slice of listSlices(repo.owner, repo.repo)) {
     const settled = slice.status === "ready" || slice.status === "asking" || slice.status === "failed";
-    if (!settled || slice.prId === null || getPullRequest(slice.prId)?.state === "OPEN") continue;
-    updateSlice(slice.id, { status: "opened", error: null });
-    await removeWorktree(repo, slice);
+    if (!settled || slice.prId === null || closing.has(slice.id)) continue;
+    const pr = getPullRequest(slice.prId);
+    if (!pr || pr.state === "OPEN") continue;
+    closing.add(slice.id);
+    try {
+      if (!(await isClean(sliceWorktree(slice)))) continue;
+      const kept = `The pull request was ${pr.state.toLowerCase()} before the slice's last commits were pushed. They are on the local branch ${slice.branch}`;
+      await removeWorktree(repo, slice);
+      updateSlice(slice.id, { status: "opened", error: slice.endSha === pr.headSha ? null : kept });
+    } finally {
+      closing.delete(slice.id);
+    }
   }
 }
 
@@ -97,6 +115,10 @@ export function replyToSlice(id: number, body: string): Slice {
   return resumeSlice(slice, unsentReplies(id).join("\n\n"));
 }
 
+function agentStarted(id: number): boolean {
+  return listSliceEvents(id).some((e) => e.kind === "tool" || e.kind === "text");
+}
+
 /** Returns the reviewer's replies since the agent last worked, oldest first. */
 function unsentReplies(id: number): string[] {
   const events = listSliceEvents(id);
@@ -106,10 +128,9 @@ function unsentReplies(id: number): string[] {
 
 function resumeSlice(slice: StoredSlice, body: string): Slice {
   const { id } = slice;
-  const events = listSliceEvents(id);
   updateSlice(id, { status: "running", error: null });
-  // A slice that failed in setup has no session to resume, so its next run starts over with the reply in the prompt.
-  const resume = events.some((e) => e.kind === "tool" || e.kind === "text");
+  // A slice whose agent did nothing yet starts over with the reply in the prompt.
+  const resume = agentStarted(id);
   const repo = getRepo(slice.owner, slice.repo)!;
   if (resume) {
     run(slice, repo, body, true);
@@ -120,7 +141,9 @@ function resumeSlice(slice: StoredSlice, body: string): Slice {
       const plan = await readPlan(repo, config.plan, false);
       return `${startPrompt(slice, config, plan)}\n\nThe reviewer adds:\n${body}`;
     };
-    run(slice, repo, again, false);
+    // Claude Code refuses to start a session under an id it has seen, even one stopped before its first message.
+    updateSlice(id, { sessionId: crypto.randomUUID() });
+    run(getSlice(id)!, repo, again, false);
   }
   return publicSlice(getSlice(id)!);
 }
@@ -140,14 +163,37 @@ export async function approveSliceMise(id: number, digest: string): Promise<Slic
   return publicSlice(getSlice(id)!);
 }
 
-/** Returns the mise config slice `slice` committed, when it differs from the one it started from and is not approved. */
+/** Returns the mise config in the worktree of `slice`, or else as committed, when the reviewer must approve it first. */
 async function miseChange(slice: StoredSlice): Promise<MiseChange | null> {
   const repo = getRepo(slice.owner, slice.repo);
-  if (!repo || !slice.startSha || !slice.endSha || slice.startSha === slice.endSha) return null;
-  const need = await committedMiseConfigChange(repo.clonePath, slice.endSha, slice.startSha);
+  if (!repo || !slice.startSha || slice.status === "running") return null;
+  const cwd = sliceWorktree(slice);
+  const head = existsSync(cwd) ? await headSha(cwd) : slice.endSha;
+  if (!head) return null;
+  const base = await compareBase(repo, slice, head);
+  const need = existsSync(cwd) ? await unapprovedMise(slice, cwd, base) : await committedMiseConfigChange(repo.clonePath, head, base);
   if (need?.kind !== "mise-config" || need.digest === slice.approvedMise) return null;
-  if (await setsOnlyVersions(repo.clonePath, slice.endSha, slice.startSha)) return null;
+  if (!existsSync(cwd) && (await setsOnlyVersions(repo.clonePath, head, base))) return null;
   return { digest: need.digest, details: { ...need.details, baseRef: slice.baseRef } };
+}
+
+/** Returns what the reviewer must approve before mise runs in `cwd`, null when it is approved or sets only versions. */
+async function unapprovedMise(slice: StoredSlice, cwd: string, base: string, signal?: AbortSignal) {
+  const mise = await miseConfigChange(cwd, base, signal);
+  if (!mise || mise.digest === slice.approvedMise) return null;
+  // mise also reads files no commit holds, which `setsOnlyVersions` does not see.
+  const committed = await committedMiseConfigChange(cwd, "HEAD", base, signal);
+  return committed?.digest === mise.digest && (await setsOnlyVersions(cwd, "HEAD", base, signal)) ? null : mise;
+}
+
+/**
+ * Returns the commit that what `slice` changed up to `sha` counts from: where it started, or the last commit of its base
+ * branch that was merged into it since.
+ */
+export async function compareBase(repo: Repo, slice: Slice, sha: string): Promise<string> {
+  const start = slice.startSha!;
+  const merged = (await git(repo.clonePath, ["merge-base", sha, baseRefOf(slice.baseRef)]).catch(() => start)).trim();
+  return git(repo.clonePath, ["merge-base", "--is-ancestor", start, merged]).then(() => merged, () => start);
 }
 
 const MISE_CHANGED = "The slice changed the mise config, which runs commands. Approve the change below to go on";
@@ -158,21 +204,32 @@ const HAND_BACK =
 
 /**
  * Opens the agent's session of slice `id` in a terminal in its worktree, after stopping the agent if it works, or
- * shows the terminal it is already open in. Throws `SliceError` when the agent never started, or no terminal can open.
+ * shows the terminal it is already open in. An agent it stopped goes on when the terminal does not open. Throws `SliceError` when the agent never started, or no terminal can open.
  */
 export async function continueInTerminal(id: number, terminal: Terminal = rex): Promise<Slice> {
-  const problem = terminal.problem();
+  const problem = await terminal.problem();
   if (problem) throw new SliceError(problem);
   const running = stops.get(id);
+  if (running && !agentStarted(id)) throw new SliceError("The agent has not started on this slice yet. Wait until it has");
   running?.stop.abort();
   await running?.settled;
+  const stopped = running !== undefined && getSlice(id)?.error === STOPPED_SLICE;
+  try {
+    return await openInTerminal(id, terminal);
+  } catch (e) {
+    if (stopped && getSlice(id)?.status === "failed") resumeSlice(getSlice(id)!, unsentReplies(id).join("\n\n") || INTERRUPTED);
+    throw e;
+  }
+}
+
+const INTERRUPTED = "Kaizen interrupted you. Go on with the slice from where you were.";
+
+async function openInTerminal(id: number, terminal: Terminal): Promise<Slice> {
   const current = getSlice(id);
   if (current?.status === "terminal" && current.terminalBlock && (await terminal.show(current.terminalBlock))) return publicSlice(current);
   return closeSlice(id, async (_, repo) => {
     const slice = getSlice(id)!;
-    if (!listSliceEvents(id).some((e) => e.kind === "tool" || e.kind === "text")) {
-      throw new SliceError("The agent has not started on this slice yet. Reply to it instead");
-    }
+    if (!agentStarted(id)) throw new SliceError("The agent has not started on this slice yet. Reply to it instead");
     const { cwd, env, loaded } = await prepare(slice, repo, true, () => {}, new AbortController().signal);
     const session = await openSession(repo.clonePath, slice, loaded, undefined, { auto: true });
     const argv = [
@@ -197,6 +254,17 @@ export async function continueInTerminal(id: number, terminal: Terminal = rex): 
 export async function handBack(id: number, terminal: Terminal = rex): Promise<Slice> {
   const slice = getSlice(id);
   if (slice?.status !== "terminal") throw new SliceError("The slice is not open in a terminal");
+  if (closing.has(id)) throw new SliceError("Kaizen is still opening, discarding or handing back the slice");
+  closing.add(id);
+  try {
+    return await takeBack(slice, terminal);
+  } finally {
+    closing.delete(id);
+  }
+}
+
+async function takeBack(slice: StoredSlice, terminal: Terminal): Promise<Slice> {
+  const { id } = slice;
   updateSlice(id, { status: "running" });
   try {
     if (slice.terminalBlock) await terminal.close(slice.terminalBlock);
@@ -241,11 +309,14 @@ export function stopSlice(id: number): boolean {
  * it, or with `refresh` as GitHub has it now; null when there is no such slice.
  */
 export async function showSlice(id: number, refresh = false, fetchMeta = fetchPullRequestMeta): Promise<SliceDetail | null> {
-  const stored = getSlice(id);
-  if (!stored) return null;
-  const slice = publicSlice(stored);
-  const known = slice.prId === null ? null : getPullRequest(slice.prId);
+  const before = getSlice(id);
+  if (!before) return null;
+  const known = before.prId === null ? null : getPullRequest(before.prId);
   const pr = known && refresh ? upsertPullRequest(known.url, known, await fetchMeta(known)) : known;
+  const repo = getRepo(before.owner, before.repo);
+  if (repo && pr && pr.state !== "OPEN") await settleClosed(repo);
+  const stored = getSlice(id)!;
+  const slice = publicSlice(stored);
   return { ...slice, events: listSliceEvents(id), testsChanged: await testsChanged(slice), packages: await packagesChanged(slice), pr, mise: await miseChange(stored) };
 }
 
@@ -255,7 +326,7 @@ async function testsChanged(slice: Slice): Promise<string[]> {
   const paths = config.plan?.tests ?? [];
   const repo = getRepo(slice.owner, slice.repo);
   if (paths.length === 0 || !repo) return [];
-  const range = [slice.startSha, slice.endSha];
+  const range = [await compareBase(repo, slice, slice.endSha), slice.endSha];
   const args = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=a", ...range, "--"];
   const listed = await git(repo.clonePath, [...args, ...paths.map((p) => `:(literal)${p}`)]).catch(() => "");
   return listed.split("\0").filter(Boolean);
@@ -268,7 +339,7 @@ async function packagesChanged(slice: Slice): Promise<PackageChange[]> {
   const manifest = config.checks?.lock?.manifest;
   if (!manifest || !repo) return [];
   const packagesAt = async (sha: string) => parsePackages(await git(repo.clonePath, ["show", `${sha}:${manifest}`]).catch(() => "{}"));
-  const [from, to] = await Promise.all([packagesAt(slice.startSha), packagesAt(slice.endSha)]);
+  const [from, to] = await Promise.all([packagesAt(await compareBase(repo, slice, slice.endSha)), packagesAt(slice.endSha)]);
   const names = [...new Set([...from.keys(), ...to.keys()])].sort();
   const changes = names.map((name) => ({ name, from: from.get(name) ?? null, to: to.get(name) ?? null }));
   return changes.filter((c) => c.from !== c.to);
@@ -311,7 +382,10 @@ export function openSlicePullRequest(
     });
     const ref = parsePullRequestUrl(url);
     if (!ref) throw new Error(`gh did not answer with a pull request URL: ${url}`);
-    const pr = upsertPullRequest(canonicalUrl(ref), ref, await fetchMeta(ref));
+    const meta = await fetchMeta(ref).catch((e: Error) => {
+      throw new Error(`${url} is open, but Kaizen could not read it from GitHub. Try again to add it: ${e.message}`);
+    });
+    const pr = upsertPullRequest(canonicalUrl(ref), ref, meta);
     updateSlice(id, { status: "opened", prId: pr.id, error: null, described: slice.summary });
     await removeWorktree(repo, slice);
     return pr;
@@ -348,12 +422,17 @@ async function pushToPullRequest(
   return pr;
 }
 
-/** Removes the worktree and the local branch of slice `id`, with its commits, so that the plan can start it again. */
+/**
+ * Removes the worktree and the local branch of slice `id`, with its commits, so that the plan can start it again. Once
+ * its pull request is merged or closed, the branch stays and the slice ends as opened. Throws `SliceError` before that.
+ */
 export function discardSlice(id: number, terminal: Terminal = rex): Promise<void> {
   return closeSlice(id, async (slice, repo) => {
-    if (slice.prId !== null) throw new SliceError("The slice has a pull request. Close that on GitHub instead");
+    const pr = slice.prId === null ? null : getPullRequest(slice.prId);
+    if (pr?.state === "OPEN") throw new SliceError("The slice has a pull request. Close that on GitHub instead");
     if (slice.status === "terminal" && slice.terminalBlock) await terminal.close(slice.terminalBlock);
     await removeWorktree(repo, slice);
+    if (pr) return updateSlice(id, { status: "opened", error: null });
     await git(repo.clonePath, ["branch", "-D", slice.branch]).catch(() => {});
     updateSlice(id, { status: "discarded" });
   });
@@ -382,7 +461,7 @@ function requireOpen(id: number) {
     if (state !== "open") throw new SliceError(`The slice's pull request is ${state}`);
   }
   if (slice.status === "running" || stops.has(id)) throw new SliceError("The agent is still working on the slice");
-  if (closing.has(id)) throw new SliceError("The slice is being opened or discarded");
+  if (closing.has(id)) throw new SliceError("Kaizen is still opening, discarding or handing back the slice");
   return slice;
 }
 
@@ -427,16 +506,13 @@ async function prepare(slice: StoredSlice, repo: Repo, resume: boolean, onStep: 
   updateSlice(slice.id, { startSha });
   if (slice.prId !== null) {
     onStep(`Get the commits of ${slice.branch} on GitHub`);
+    await fetchBase(repo.clonePath, slice.baseRef, signal);
     // Commits on both sides stay for the reviewer to merge; the push names them.
     await git(cwd, ["merge", "--ff-only", "-q", await fetchBase(repo.clonePath, slice.branch, signal)], signal).catch(() => {});
     signal.throwIfAborted();
   }
-  const mise = await miseConfigChange(cwd, startSha, signal);
-  if (mise && mise.digest !== slice.approvedMise) {
-    // mise also reads files no commit holds, which `setsOnlyVersions` does not see.
-    const committed = await committedMiseConfigChange(cwd, "HEAD", startSha, signal);
-    if (committed?.digest !== mise.digest || !(await setsOnlyVersions(cwd, "HEAD", startSha, signal))) throw new Error(MISE_CHANGED);
-  }
+  const base = await compareBase(repo, { ...slice, startSha }, await headSha(cwd));
+  if (await unapprovedMise(slice, cwd, base, signal)) throw new Error(MISE_CHANGED);
   onStep("Copy ignored dependencies from the clone");
   await seedIgnored(repo.clonePath, cwd, { envFile: config.seedEnvFile }, signal);
   onStep("Install tools with mise");
@@ -498,12 +574,13 @@ async function findProblem(
     return { title: "The slice still has no commits", prompt: "You reported the slice as done, but made no commits. Do the work and commit it." };
   }
   if (!config.checks) return null;
-  await refuseRegistryChange(repo, config.checks.env, startSha, endSha);
+  const base = await compareBase(repo, { ...slice, startSha }, endSha);
+  await refuseRegistryChange(repo, config.checks.env, base, endSha);
   const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
   const record = (step: CheckStep) => appendSliceEvent(slice.id, "check", JSON.stringify(step));
   const target = { ...repo, name: "slice", sha: endSha };
   const { lock } = config.checks;
-  if (lock && (await changedPaths(repo, startSha, endSha, [lock.manifest, lock.lockfile])).length > 0) {
+  if (lock && (await changedPaths(repo, base, endSha, [lock.manifest, lock.lockfile])).length > 0) {
     const failed = await runSteps(target, { ...config.checks, steps: [lock.step] }, record, limit);
     if (failed) return checkProblem(failed);
     await commitLockfile(target, lock.lockfile, cwd);

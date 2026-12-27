@@ -66,12 +66,14 @@ import {
   ReviewError,
 } from "./review.ts";
 import {
-  continueInTerminal,
   approveSliceMise,
+  compareBase,
+  continueInTerminal,
   discardSlice,
   handBack,
   openSlicePullRequest,
   replyToSlice,
+  settleClosed,
   showSlice,
   SliceError,
   sliceWorktree,
@@ -202,7 +204,13 @@ async function listPlans(workspace: Workspace, refresh: boolean): Promise<Plan[]
       };
       const clone = getRepo(owner, repo);
       if (!clone) return failed("Open one of its pull requests and set a local clone first");
-      return loadAgentConfig(owner, repo).then(({ config }) => readPlan(clone, config.plan!, refresh)).catch((e: Error) => failed(e.message));
+      return loadAgentConfig(owner, repo)
+        .then(async ({ config }) => {
+          const plan = await readPlan(clone, config.plan!, refresh);
+          if (refresh) await settleClosed(clone);
+          return plan;
+        })
+        .catch((e: Error) => failed(e.message));
     }),
   );
 }
@@ -680,6 +688,7 @@ const server = Bun.serve({
         const params = new URL(req.url).searchParams;
         const workspace = params.get("workspace");
         if (!isWorkspace(workspace)) return error(400, "workspace must be work or personal");
+        server.timeout(req, SETUP_SECONDS);
         return onPlanWork(() => listPlans(workspace, params.has("refresh")));
       },
     },
@@ -714,7 +723,10 @@ const server = Bun.serve({
       },
     },
     "/api/plan-drafts/:id/hand-back": {
-      POST: (req) => onPlanWork(() => handBackPlanDraft(Number(req.params.id))),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => handBackPlanDraft(Number(req.params.id)));
+      },
     },
     "/api/plan-drafts/:id/create": {
       POST: async (req) => {
@@ -725,13 +737,16 @@ const server = Bun.serve({
       },
     },
     "/api/plan-drafts/:id/discard": {
-      POST: (req) => onPlanWork(() => discardPlanDraft(Number(req.params.id))),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => discardPlanDraft(Number(req.params.id)));
+      },
     },
     "/api/slices": {
       POST: async (req) => {
         const { owner, repo, number } = (await req.json()) as Record<string, unknown>;
         if (typeof owner !== "string" || typeof repo !== "string" || !isRepoName(owner, repo)) return badRepoName();
-        if (!isLine(number)) return error(400, "Expected a slice number");
+        if (typeof number !== "number" || !Number.isInteger(number) || number < 0) return error(400, "Expected a slice number");
         const clone = getRepo(owner, repo);
         if (!clone) return error(409, `Set a local clone for ${owner}/${repo} first`);
         server.timeout(req, SETUP_SECONDS);
@@ -740,6 +755,7 @@ const server = Bun.serve({
     },
     "/api/slices/:id": {
       GET: async (req) => {
+        server.timeout(req, SETUP_SECONDS);
         const slice = await showSlice(Number(req.params.id), new URL(req.url).searchParams.has("refresh")).catch((e: Error) => e);
         if (slice instanceof Error) return error(409, slice.message);
         return slice ? Response.json(slice) : error(404, "Slice not found");
@@ -750,7 +766,7 @@ const server = Bun.serve({
         const slice = getSlice(Number(req.params.id));
         const repo = slice && getRepo(slice.owner, slice.repo);
         if (!repo || !slice.startSha || !slice.endSha) return error(404, "The slice has no commits yet");
-        return onPlanWork(async () => parseUnifiedDiff(await diffRange(repo.clonePath, slice.startSha!, slice.endSha!)));
+        return onPlanWork(async () => parseUnifiedDiff(await diffRange(repo.clonePath, await compareBase(repo, slice, slice.endSha!), slice.endSha!)));
       },
     },
     "/api/slices/:id/reply": {
@@ -833,7 +849,10 @@ const server = Bun.serve({
       DELETE: (req) => onTerminal(Number(req.params.id), (block) => sizeTerminal(block, null)),
     },
     "/api/slices/:id/hand-back": {
-      POST: (req) => onPlanWork(() => handBack(Number(req.params.id)), 202),
+      POST: (req) => {
+        server.timeout(req, SETUP_SECONDS);
+        return onPlanWork(() => handBack(Number(req.params.id)), 202);
+      },
     },
     "/api/slices/:id/open": {
       POST: (req) => {
@@ -857,7 +876,7 @@ const server = Bun.serve({
       POST: (req) => trustRoute(Number(req.params.id)),
     },
     "/api/terminal": {
-      GET: () => Response.json({ problem: rex.problem() }),
+      GET: async () => Response.json({ problem: await rex.problem() }),
     },
     "/api/repos": {
       GET: async (req) => {
