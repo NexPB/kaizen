@@ -1,0 +1,23 @@
+server/src/slice.ts
+  s_d15326bc6a0a6c::t_03573603d87fa7 632
+server/src/agentconfig.ts
+  s_d15326bc6a0a6c::t_03573603d87fa7 30
+server/src/db.ts
+  s_d15326bc6a0a6c::t_03573603d87fa7 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e1a0ca666cec4b939a13a3404310747367032a71",
+  "prompts": {},
+  "sessions": {
+    "s_d15326bc6a0a6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "78872a28-72b6-4fe7-9d68-9e7a2a66ef10",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "NexPB <lorenzo@nexp.be>"
+    }
+  }
+}
